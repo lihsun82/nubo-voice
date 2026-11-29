@@ -20,6 +20,7 @@ import {
   type FunctionCall,
 } from "@/lib/browser-nubo-tools-line";
 import { runLocalVoiceCommand } from "@/lib/local-voice-commands";
+import { queueNuboArrivalTranscript } from "@/lib/nubo-arrival-alert-client";
 import { sendTranscriptToNameAlert } from "@/lib/nubo-name-alert-client";
 import { NuboRealtimeEcoGate, type NuboEcoMode } from "@/lib/nubo-realtime-eco";
 import { notifyNuboVoicePhase } from "@/lib/nubo-voice-phase";
@@ -266,6 +267,11 @@ export function OpenAIRealtimeVoiceConsole({
         result = { ok: true, shown: true, floor };
       } else if (event.name === BOOKING_HANDOFF_TOOL.name) {
         result = bookingHandoff.request(args, bookingUrlRef.current);
+      } else if (event.name === "notify_arrival_intent") {
+        void executeNuboBrowserTool({ id: callId, name: event.name, args }).catch(() => {
+          console.warn("[frontdesk] arrival notification failed");
+        });
+        result = { notificationStatus: "pending", sent: false };
       } else {
         result = await executeNuboBrowserTool({ id: callId, name: event.name, args } as FunctionCall);
       }
@@ -337,6 +343,7 @@ export function OpenAIRealtimeVoiceConsole({
       reportNuboKioskSpeech(text, event.language);
       recordNuboQuestion(text);
       setTranscript(text);
+      queueNuboArrivalTranscript(text);
       void sendTranscriptToNameAlert(text);
       void runLocalVoiceCommand(text).catch(() => {
         // Realtime conversation continues even if a local shortcut fails.

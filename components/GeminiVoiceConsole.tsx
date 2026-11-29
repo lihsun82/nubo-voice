@@ -30,7 +30,7 @@ import {
   getNuboGuestSpeechLanguage, reportNuboKioskSpeech, type NuboKioskLanguage,
 } from "@/lib/nubo-kiosk-language";
 import { NUBO_KIOSK_LANGUAGE_INSTRUCTION } from "@/lib/nubo-native-language";
-import { classifyNuboArrivalIntent } from "@/lib/nubo-arrival-intent";
+import { classifyNuboArrivalIntent, isNuboArrivalCancellation, isPlainBookingRequest } from "@/lib/nubo-arrival-intent";
 import { floorsForRequiredAmenities, hasPmsFloorScope } from "@/lib/pms-facility-floors";
 import {
   correctNuboGuestFollowUp,
@@ -235,6 +235,8 @@ export function GeminiVoiceConsole() {
   const [error, setError] = useState("");
   const [transcript, setTranscript] = useState("");
   const [kioskResponse, setKioskResponse] = useState("");
+  const bookingAckAudioRef = useRef("");
+  const bookingAckPlayedRef = useRef(false);
   const lookupCueAudioRef = useRef<Partial<Record<LookupCueLanguage, string>>>({});
   const kioskResponseBufferRef = useRef("");
   const lastQuestionRef = useRef("");
@@ -305,12 +307,14 @@ export function GeminiVoiceConsole() {
     void fetch("/api/gemini-token?warm=1", { cache: "no-store" }).catch(() => {
       // Token prewarm is optional. NUBO can still request a token when connecting.
     });
-    for (const language of ["nan", "zh"] as const) {
-      void fetch(`/audio/nubo-lookup-${language}.b64`, { cache: "force-cache", priority: "low" })
+    for (const cue of ["booking-ack-zh", "lookup-nan", "lookup-zh"] as const) {
+      void fetch(`/audio/nubo-${cue}.b64`, { cache: "force-cache" })
         .then(async (response) => {
           if (!response.ok) return;
           const pcm = (await response.text()).trim();
-          if (/^[A-Za-z0-9+/]+={0,2}$/u.test(pcm)) lookupCueAudioRef.current[language] = pcm;
+          if (!/^[A-Za-z0-9+/]+={0,2}$/u.test(pcm)) return;
+          if (cue === "booking-ack-zh") bookingAckAudioRef.current = pcm;
+          else lookupCueAudioRef.current[cue === "lookup-zh" ? "zh" : "nan"] = pcm;
         })
         .catch(() => undefined);
     }
@@ -687,7 +691,8 @@ export function GeminiVoiceConsole() {
       followUpRef.current = null;
       kioskResponseBufferRef.current = "";
       setKioskResponse("");
-      if (!isReconnect) guestKeywordNoticeRef.current = null;
+      guestKeywordNoticeRef.current = null;
+      bookingAckPlayedRef.current = false;
       bookingHandoff.reset();
       resetBookingLink();
     }
@@ -976,7 +981,7 @@ export function GeminiVoiceConsole() {
             const qr = /(?:找|聯絡|聯繫|通知|呼叫|請|轉接|叫)(?:一下|你們|館方|飯店|酒店|旅館|現場|值班|真人)*(?:服務人員|飯店人員|工作人員|櫃檯|人員|經理|客服|真人)|(?:飯店|酒店|館方|櫃檯)(?:的)?(?:聯絡方式|LINE)|官方LINE|加(?:入)?(?:你們|飯店|酒店|館方|櫃檯|官方)*(?:LINE|賴)|LINE(?:怎麼加|如何加|可以加|好友|QRCode|二維碼|帳號)|(?:加|加入)(?:好友|官方帳號)/iu.test(phrase);
             if (qr || phone) setContactCard(performance.now());
             const keywords = new Set(phrase.match(/訂房|住宿|入住|休息|退房/gu) ?? []);
-            const arrivalIntent = classifyNuboArrivalIntent(userText);
+            const arrivalIntent = classifyNuboArrivalIntent(guestTranscriptForClosing);
             if (arrivalIntent) keywords.add(ARRIVAL_KEYWORDS[arrivalIntent]);
             if (/チェックアウト|체크아웃|trả phòng|\bcheck[ -]?out\b/iu.test(userText)) keywords.add("退房");
             if (/休憩利用|ショートステイ|대실|thuê phòng theo giờ|\b(?:hourly room|day use)\b/iu.test(userText)) keywords.add("休息");
@@ -984,8 +989,22 @@ export function GeminiVoiceConsole() {
             if (TAIWANESE_OVERNIGHT_REQUEST.test(phrase)) keywords.add("住宿");
             const taiwaneseBooking = TAIWANESE_BOOKING_REQUEST.test(phrase);
             if (taiwaneseBooking) keywords.add("訂房");
-            if (keywords.size) void notifyGuestKeywords([...keywords].join("／"));
+            if (keywords.size && !isNuboArrivalCancellation(guestTranscriptForClosing)) {
+              void notifyGuestKeywords([...keywords].join("／"), guestTranscriptForClosing);
+            }
             if (asksForRoomPhotos(userText)) showRoomPhotos();
+          }
+          // Use the already-open call speaker as soon as both the words and end
+          // of speech are known. Either event can arrive first.
+          const bookingSpeechFinished = activity === "ACTIVITY_END" || serverContent?.inputTranscription?.finished ||
+            (guestActivityEndedAt > 0 && typeof userText === "string");
+          if (bookingSpeechFinished && !bookingAckPlayedRef.current && bookingAckAudioRef.current &&
+              !closingRef.current && !silentUntilWakeRef.current && spokenTurnLanguage === "zh" &&
+              !hasModelAudio && !firstModelAudioAt && !serverContent?.modelTurn && !modelText &&
+              !serverContent?.interrupted && isPlainBookingRequest(guestTranscriptForClosing)) {
+            bookingAckPlayedRef.current = true;
+            setKioskResponse("好的。");
+            void playback.enqueue(bookingAckAudioRef.current, 24_000).catch(() => undefined);
           }
           if (!silentUntilWakeRef.current && (activity === "ACTIVITY_END" || serverContent?.inputTranscription?.finished ||
               (typeof modelText === "string" && modelText.trim()))) bookingHandoff.finishGuestSpeech();

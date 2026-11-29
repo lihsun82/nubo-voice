@@ -52,16 +52,28 @@ const CANCELLATION_PATTERNS: RegExp[] = [
   /キャンセル|취소|ยกเลิก|hủy|huỷ|batalkan|отмен|إلغاء|रद्द/u,
 ];
 
+// The live transcript can contain simplified characters, CJK word spacing,
+// or two repetitions of the same short request in a single breath.
+const plainBookingRequest = /^(?:(?:您好|你好|請問|请问)?(?:我(?:們|们)?(?:想要?|要|需要)|(?:請|请)?[幫帮]我)(?:[預预]?[訂订])(?:一[間间])?房(?:[間间])?){1,2}$/u;
+
+export function isPlainBookingRequest(words: string) {
+  return plainBookingRequest.test(words.normalize("NFKC").replace(/[\s\p{P}]/gu, ""));
+}
+
+function arrivalText(value: string) {
+  return value.normalize("NFKC").trim().toLowerCase().replace(/(?<=\p{Script=Han})\s+(?=\p{Script=Han})/gu, "");
+}
+
 export function isNuboArrivalCancellation(value: string) {
-  const text = value.normalize("NFKC").trim().toLowerCase();
+  const text = arrivalText(value);
   return CANCELLATION_PATTERNS.some((pattern) => pattern.test(text));
 }
 
 export function classifyNuboArrivalIntent(value: string): NuboArrivalIntent | null {
-  const text = value.normalize("NFKC").trim().toLowerCase().replace(/[\s　]+/g, " ");
+  const text = arrivalText(value).replace(/\s+/gu, " ");
   if (!text || isNuboArrivalCancellation(text)) return null;
   if (CHECK_IN_PATTERNS.some((pattern) => pattern.test(text))) return "checkin";
-  if (BOOKING_PATTERNS.some((pattern) => pattern.test(text))) return "booking";
+  if (isPlainBookingRequest(text) || BOOKING_PATTERNS.some((pattern) => pattern.test(text))) return "booking";
   if (LODGING_PATTERNS.some((pattern) => pattern.test(text))) return "lodging";
   return null;
 }
