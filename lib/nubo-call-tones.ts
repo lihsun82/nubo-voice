@@ -1,5 +1,6 @@
 "use client";
 
+import { NuboOpeningInput } from "./nubo-opening-input.ts";
 import type { NuboKioskLanguage } from "./nubo-kiosk-language";
 
 const RING_URL = "/audio/nubo-guest-call-ring.mp3";
@@ -64,6 +65,7 @@ export class NuboCallOpening {
   private readonly media = new Audio();
   private readonly ready: Promise<void>;
   readonly ring: Promise<void>;
+  readonly input = new NuboOpeningInput();
 
   readonly language: NuboKioskLanguage;
 
@@ -102,6 +104,13 @@ export class NuboCallOpening {
         source.connect(context.destination);
         source.onended = finish;
         try {
+          if (typeof buffer.getChannelData === "function") {
+            const mono = buffer.getChannelData(0);
+            const ratio = buffer.sampleRate / 16_000;
+            const samples = new Float32Array(Math.floor(mono.length / ratio));
+            for (let i = 0; i < samples.length; i++) samples[i] = mono[Math.floor(i * ratio)];
+            this.input.reference(samples, performance.now());
+          }
           source.start();
           signal.addEventListener("abort", stop, { once: true });
         } catch (error) {
@@ -119,7 +128,7 @@ export class NuboCallOpening {
     const signal = this.controller.signal;
     if (signal.aborted) return;
     // An ended event means the buffer was rendered. Let the device drain
-    // its output before closing the speaker and switching to microphone mode.
+    // its output before the stored guest speech is delivered to the voice session.
     const latency = (this.context?.baseLatency || 0) + (this.context?.outputLatency || 0);
     await new Promise<void>((resolve) => {
       const timer = window.setTimeout(finish, Math.min(500, Math.max(100, latency * 1000)));

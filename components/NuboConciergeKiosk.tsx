@@ -160,6 +160,7 @@ type Props = {
   transcript?: string;
   error?: string;
   sleeping?: boolean;
+  canCancelDial?: boolean;
   onToggleCall: (language: NuboKioskLanguage) => void;
   bookingUrl?: string;
   bookingBlocked?: boolean;
@@ -172,7 +173,7 @@ type Props = {
 };
 
 export function NuboConciergeKiosk({
-  state, transcript, error, sleeping, onToggleCall, bookingUrl = GUEST_SERVICE_URL,
+  state, transcript, error, sleeping, canCancelDial, onToggleCall, bookingUrl = GUEST_SERVICE_URL,
   bookingBlocked, onBookingClick, contact, roomPhotoRequest, getRoomPhotoFloor, onPhotoBrowsingChange, children,
 }: Props) {
   const { language, preference } = useNuboKioskLanguage();
@@ -212,7 +213,9 @@ export function NuboConciergeKiosk({
   ) : state === "ringing" || state === "connecting" ? "connecting" : state;
   const status = state === "ringing" ? copy.ring
     : sleeping && state === "connected" ? copy.sleeping : copy.phases[PHASE_INDEX[phase]];
-  const busy = state === "ringing" || state === "connecting";
+  const dialing = state === "ringing" || state === "connecting";
+  const inCall = state === "connected" || (canCancelDial && dialing);
+  const busy = dialing && !canCancelDial;
   const contactVisible = contact?.visible ?? localContactAt !== null;
   const openContact = contact?.open ?? (() => setLocalContactAt(performance.now()));
   const closeContact = contact?.close ?? (() => setLocalContactAt(null));
@@ -319,13 +322,13 @@ export function NuboConciergeKiosk({
           <section className="nubo-kiosk-stage" data-phase={phase}>
             <div className="nubo-kiosk-status" role="status"><span aria-hidden="true" />{status}</div>
             <button type="button" className="nubo-kiosk-orb-action" onClick={() => onToggleCall(language)} disabled={busy}
-              aria-label={state === "connected" ? copy.controls[1] : copy.controls[0]}>
+              aria-label={inCall ? copy.controls[1] : copy.controls[0]}>
               <NuboKioskOrb phase={phase} />
             </button>
           </section>
           <div className="nubo-kiosk-dock">
             <a href={bookingUrl} onClick={openBooking} target="_blank" rel="noopener noreferrer">{bookingBlocked ? manualBookingLabel[language] : copy.hints[0]}</a>
-            <NuboPhoneAction state={state} onClick={() => onToggleCall(language)} kioskLabels={copy.controls} />
+            <NuboPhoneAction state={inCall ? "connected" : state} onClick={() => onToggleCall(language)} kioskLabels={copy.controls} />
             <a href={FOOD_MAP_URL} onClick={openDuringCall} target="_blank" rel="noopener noreferrer">{copy.hints[1]}</a>
           </div>
         </div>
@@ -368,7 +371,7 @@ export function NuboConciergeKiosk({
           <div className="nubo-gallery-voice">
             <span role="status">{status}</span>
             <button type="button" disabled={busy} onClick={() => onToggleCall(language)}>
-              {copy.controls[state === "connected" ? 1 : busy ? 2 : 0]}
+              {copy.controls[inCall ? 1 : busy ? 2 : 0]}
             </button>
           </div>
         </NuboRoomPhotoGallery>

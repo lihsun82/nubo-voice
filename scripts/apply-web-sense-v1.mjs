@@ -21,8 +21,8 @@ if (!audio.includes(AUDIO_MARKER)) {
   }
   audio = audio.replace(dispatchAnchor, dispatchReplacement);
 
-  const startAnchor = `    this.preRoll = [];\n    resetNativeSenseBuffer();\n\n    this.stream = await navigator.mediaDevices.getUserMedia({`;
-  const startReplacement = `    this.preRoll = [];\n    resetNativeSenseBuffer();\n    resetWebSenseBuffer();\n    ensureWebSenseWorker();\n\n    this.stream = await navigator.mediaDevices.getUserMedia({`;
+  const startAnchor = `    this.preRoll = [];\n    resetNativeSenseBuffer();`;
+  const startReplacement = `    this.preRoll = [];\n    resetNativeSenseBuffer();\n    resetWebSenseBuffer();\n    ensureWebSenseWorker();`;
   if (!audio.includes(startAnchor)) {
     throw new Error('web sense v1: microphone start anchor missing');
   }

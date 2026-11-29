@@ -1,3 +1,4 @@
+import { NuboOpeningInput } from "./nubo-opening-input";
 import { recordCaptureCallbackGap, recordPlaybackUnderrun } from "@/lib/nubo-voice-diagnostics";
 import { syncNuboPcmPlaybackPhase } from "@/lib/nubo-voice-phase";
 import {
@@ -143,6 +144,30 @@ export class MicrophonePcmStream {
   private hotFrames = 0;
   private preRoll: string[] = [];
 
+  private openingInput: NuboOpeningInput | null = null;
+  private captureToken: object | null = null;
+
+  beginOpening(input: NuboOpeningInput) { this.openingInput = input; }
+
+  private bufferOpening(input: Float32Array, rate: number) {
+    if (!this.openingInput) return false;
+    this.openingInput.capture(downsample(input, rate, 16000), performance.now());
+    return true;
+  }
+
+  finishOpening(sink: MicrophoneAudioSink) {
+    const samples = this.openingInput?.take();
+    this.openingInput = null;
+    if (!samples?.length) return false;
+    // Packetize buffered speech just like the live microphone. The handoff is
+    // synchronous, so live frames cannot overtake or replay the first words.
+    for (let i = 0; i < samples.length; i += 1600) {
+      const chunk = samples.subarray(i, i + 1600);
+      sink(toBase64(floatToPcm16(chunk)), calculateRms(chunk) > 0.01);
+    }
+    return true;
+  }
+
   private browsingRoomPhotos = false;
 
   setRoomPhotoBrowsing(open: boolean) {
@@ -188,7 +213,9 @@ export class MicrophonePcmStream {
     this.preRoll = [];
     resetNativeSenseBuffer();
 
-    this.stream = await navigator.mediaDevices.getUserMedia({
+    const token = {};
+    this.captureToken = token;
+    const stream = await navigator.mediaDevices.getUserMedia({
       audio: {
         echoCancellation: true,
         noiseSuppression: true,
@@ -198,9 +225,16 @@ export class MicrophonePcmStream {
       },
     });
 
+    if (this.captureToken !== token) {
+      stream.getTracks().forEach((track) => track.stop());
+      return;
+    }
+    this.stream = stream;
     this.context = new AudioContext({ latencyHint: "interactive" });
     await disableHardwareOutputForCaptureContext(this.context);
+    if (this.captureToken !== token) return;
     await this.context.resume();
+    if (this.captureToken !== token) return;
     this.source = this.context.createMediaStreamSource(this.stream);
 
     this.processor = this.context.createScriptProcessor(2048, 1, 1);
@@ -210,6 +244,7 @@ export class MicrophonePcmStream {
 
     this.processor.onaudioprocess = (event) => {
       const input = event.inputBuffer.getChannelData(0);
+      if (this.bufferOpening(input, event.inputBuffer.sampleRate)) return;
       const rms = calculateRms(input);
       const threshold = Math.max(0.02, this.noiseFloor * 2.6);
       const now = Date.now();
@@ -288,6 +323,8 @@ export class MicrophonePcmStream {
   async stop() {
     this.detachForegroundListeners();
     if (this.processor) this.processor.onaudioprocess = null;
+    this.captureToken = null;
+    this.openingInput = null;
     this.processor?.disconnect();
     this.source?.disconnect();
     this.mute?.disconnect();

@@ -77,3 +77,14 @@ export function classifyNuboArrivalIntent(value: string): NuboArrivalIntent | nu
   if (LODGING_PATTERNS.some((pattern) => pattern.test(text))) return "lodging";
   return null;
 }
+
+// A noisy first utterance sometimes transcribes 訂房 as 病房. Only flag
+// uncertainty after the spoken hotel reply has actually asked for stay details.
+export function needsBookingSpeechReview(guest: string, reply: string) {
+  const utterance = guest.replace(/[\s\p{P}]/gu, "");
+  const question = reply.replace(/\s/gu, "");
+  const asksCheckInDate = /(?:哪一?天|[什甚]麼時候|哪個日期).{0,8}入住|入住.{0,5}日期/u.test(question);
+  const asksNightsAndGuests = /住[幾几]晚/u.test(question) && /[幾几](?:位|人)|多少人/u.test(question);
+  return /^(?:我想要?|我要)病房$/u.test(utterance) && (asksCheckInDate || asksNightsAndGuests) &&
+    !/醫|医|醫院|医院|病房|就診|就医/u.test(question);
+}
