@@ -54,7 +54,7 @@ const CANCELLATION_PATTERNS: RegExp[] = [
 
 // The live transcript can contain simplified characters, CJK word spacing,
 // or two repetitions of the same short request in a single breath.
-const plainBookingRequest = /^(?:(?:您好|你好|請問|请问)?(?:我(?:們|们)?(?:想要?|要|需要)|(?:請|请)?[幫帮]我)(?:[預预]?[訂订])(?:一[間间])?房(?:[間间])?){1,2}$/u;
+const plainBookingRequest = /^(?:(?:您好|你好|請問|请问)?(?:我(?:們|们)?(?:想要?|要|需要)|(?:請|请)?[幫帮]我)(?:[預预]?[訂订定])(?:一[間间])?房(?:[間间])?){1,2}$/u;
 
 export function isPlainBookingRequest(words: string) {
   return plainBookingRequest.test(words.normalize("NFKC").replace(/[\s\p{P}]/gu, ""));

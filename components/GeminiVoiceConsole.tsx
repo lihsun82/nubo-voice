@@ -721,6 +721,7 @@ export function GeminiVoiceConsole() {
       let guestTurn = 0;
       let hasModelAudio = false;
       let lookupCuePlayed = false;
+      let bookingAckTimer: number | undefined;
       let replyLanguage = greetingLanguageRef.current ?? getNuboGuestSpeechLanguage() ?? "zh";
       let spokenTurnLanguage: string | null = null;
       let awaitingGuestTranscript = false;
@@ -821,7 +822,8 @@ export function GeminiVoiceConsole() {
         const lookupCueInstruction = lookupCueAudioRef.current.zh || lookupCueAudioRef.current.nan
           ? "【查房與查訂單的進度】條件齊全時直接呼叫 PMS。櫃檯會視需要以本輪已辨識的國語或台語播放簡短等待提示，收到結果後用旅客本輪的語言報重點。"
           : "";
-        const sessionInstruction = [NUBO_KIOSK_LANGUAGE_INSTRUCTION, geminiSystemInstruction, sessionClockInstruction, BOOKING_SUPPORT_INSTRUCTION, BOOKING_FLOW, lookupCueInstruction, ROOM_PHOTO_GUIDANCE, GREETING_INSTRUCTION]
+        const sessionInstruction = [NUBO_KIOSK_LANGUAGE_INSTRUCTION, geminiSystemInstruction, sessionClockInstruction, BOOKING_SUPPORT_INSTRUCTION, BOOKING_FLOW, lookupCueInstruction, ROOM_PHOTO_GUIDANCE, GREETING_INSTRUCTION,
+          bookingAckAudioRef.current && "【第一次訂房接待】旅客只說『我要訂房』時，櫃檯已負責應聲。用國語回答時從『請問』開始，直接問缺少的入住資料，省略『好的』『沒問題』等開場。"]
           .filter(Boolean).join("\n\n");
         const tools = geminiFunctionDeclarations
           .filter((tool) => musicEnabled || (tool.name !== "open_youtube" && tool.name !== "control_youtube"))
@@ -851,6 +853,10 @@ export function GeminiVoiceConsole() {
         try {
           const message = await parseSocketMessage(event.data);
           const activity = message.voiceActivity?.type ?? message.voiceActivity?.voiceActivityType;
+          if (activity === "ACTIVITY_START" || message.serverContent?.interrupted) {
+            window.clearTimeout(bookingAckTimer);
+            bookingAckTimer = undefined;
+          }
           if (activity === "ACTIVITY_START") {
             bookingHandoff.guestTurn();
             liveAudioInput?.startCloudActivity();
@@ -998,13 +1004,20 @@ export function GeminiVoiceConsole() {
           // of speech are known. Either event can arrive first.
           const bookingSpeechFinished = activity === "ACTIVITY_END" || serverContent?.inputTranscription?.finished ||
             (guestActivityEndedAt > 0 && typeof userText === "string");
-          if (bookingSpeechFinished && !bookingAckPlayedRef.current && bookingAckAudioRef.current &&
-              !closingRef.current && !silentUntilWakeRef.current && spokenTurnLanguage === "zh" &&
-              !hasModelAudio && !firstModelAudioAt && !serverContent?.modelTurn && !modelText &&
+          if (bookingSpeechFinished && bookingAckTimer === undefined && !bookingAckPlayedRef.current &&
+              bookingAckAudioRef.current && spokenTurnLanguage === "zh" && !serverContent?.modelTurn && !modelText &&
               !serverContent?.interrupted && isPlainBookingRequest(guestTranscriptForClosing)) {
-            bookingAckPlayedRef.current = true;
-            setKioskResponse("好的。");
-            void playback.enqueue(bookingAckAudioRef.current, 24_000).catch(() => undefined);
+            const turn = guestTurn;
+            // If live audio is already on its way, let the real question speak first.
+            bookingAckTimer = window.setTimeout(() => {
+              bookingAckTimer = undefined;
+              if (socketRef.current !== socket || closingRef.current || silentUntilWakeRef.current ||
+                  turn !== guestTurn || firstModelAudioAt || hasModelAudio || spokenTurnLanguage !== "zh" ||
+                  !isPlainBookingRequest(guestTranscriptForClosing)) return;
+              bookingAckPlayedRef.current = true;
+              setKioskResponse("好的。");
+              void playback.enqueue(bookingAckAudioRef.current, 24_000).catch(() => undefined);
+            }, 120);
           }
           if (!silentUntilWakeRef.current && (activity === "ACTIVITY_END" || serverContent?.inputTranscription?.finished ||
               (typeof modelText === "string" && modelText.trim()))) bookingHandoff.finishGuestSpeech();

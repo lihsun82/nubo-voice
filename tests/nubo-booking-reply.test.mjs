@@ -3,7 +3,7 @@ import test from "node:test";
 import { classifyNuboArrivalIntent, isPlainBookingRequest } from "../lib/nubo-arrival-intent.ts";
 
 test("recognizes a direct Mandarin booking before any model tool call", () => {
-  for (const words of ["我要訂房", "我 要 订 房 。", "我想訂一間房", "請幫我預訂房間", "我要訂房，我要訂房"]) {
+  for (const words of ["我要訂房", "我 要 订 房 。", "我 要 定 房 。", "我想訂一間房", "請幫我預訂房間", "我要訂房，我要訂房"]) {
     assert.equal(isPlainBookingRequest(words), true, words);
     assert.equal(classifyNuboArrivalIntent(words), "booking", words);
   }
