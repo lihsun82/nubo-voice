@@ -13,8 +13,10 @@ type LightningArc = {
   intensity: number;
 };
 
-function createShellParticles(rows: number, maxColumns: number) {
+function createShellParticles() {
   const particles = [];
+  const rows = 100;
+  const maxColumns = 135;
   for (let row = 1; row < rows - 1; row++) {
     const phi = row / (rows - 1) * Math.PI;
     const sinPhi = Math.sin(phi);
@@ -42,8 +44,8 @@ function createShellParticles(rows: number, maxColumns: number) {
   return particles;
 }
 
-function createCoreParticles(count: number) {
-  return Array.from({ length: count }, () => {
+function createCoreParticles() {
+  return Array.from({ length: 2340 }, () => {
     const theta = Math.random() * TAU;
     const phi = Math.acos(2 * Math.random() - 1);
     const radiusRatio = Math.pow(Math.random(), 0.62);
@@ -60,8 +62,8 @@ function createCoreParticles(count: number) {
   });
 }
 
-function createAuraParticles(count: number) {
-  return Array.from({ length: count }, () => {
+function createAuraParticles() {
+  return Array.from({ length: 600 }, () => {
     const theta = Math.random() * TAU;
     const phi = Math.acos(2 * Math.random() - 1);
     const radius = SPHERE_RADIUS * (1.03 + Math.random() * 0.26);
@@ -114,12 +116,11 @@ function createGoldenLightning(core: Point, vein: Point, audioLevel: number): Li
 }
 
 // Sphere, particles, and lightning adapted from the uploaded ai (2).html renderer.
-export function createKioskOrbRenderer(ctx: CanvasRenderingContext2D, touchScreen = false) {
-  // Tablet microphone frames arrive every 10 ms on the same main thread.
-  const shellParticles = createShellParticles(touchScreen ? 32 : 100, touchScreen ? 45 : 135);
+export function createKioskOrbRenderer(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D) {
+  const shellParticles = createShellParticles();
   const veinParticles = shellParticles.filter((particle) => particle.veinIntensity > 0.25);
-  const coreParticles = createCoreParticles(touchScreen ? 240 : 2340);
-  const auraParticles = createAuraParticles(touchScreen ? 60 : 600);
+  const coreParticles = createCoreParticles();
+  const auraParticles = createAuraParticles();
   const lightningArcs: LightningArc[] = [];
   let elapsedTime = 0;
   let smoothAudioLevel = 0.04;

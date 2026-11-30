@@ -49,7 +49,15 @@ def includes_syllable(source, captured):
 # Identify the welcome by its actual asset URL. Observe samples on the playback
 # graph feeding the speaker, so screen text and a local acknowledgement cannot pass.
 AUDIO_OBSERVER = """
-window.probe = { questions: 0, mics: 0 };
+window.probe = { questions: 0, mics: 0, orbFrames: 0 };
+const drawImage = CanvasRenderingContext2D.prototype.drawImage;
+CanvasRenderingContext2D.prototype.drawImage = function(...args) {
+  const result = drawImage.apply(this, args);
+  if (args[0] instanceof ImageBitmap && this.canvas.classList.contains('nubo-kiosk-orb')) {
+    probe.orbFrames++;
+  }
+  return result;
+};
 const assetNames = new WeakMap();
 const originalRead = Response.prototype.arrayBuffer;
 Response.prototype.arrayBuffer = async function(...args) {
@@ -193,12 +201,13 @@ async def verify(browser, origin, drop_first, question_wav, answer_pcm):
         await page.wait_for_function("probe.heard && probe.finished", timeout=30000)
         await page.get_by_text(ANSWER, exact=True).first.wait_for(timeout=3000)
         stats = await page.evaluate("""() => ({
-          questions: probe.questions, mics: probe.mics, sameSpeaker: probe.sameSpeaker,
+          questions: probe.questions, mics: probe.mics, sameSpeaker: probe.sameSpeaker, orbFrames: probe.orbFrames,
           readyBeforeGreeting: probe.ready <= probe.greetingStart,
           latency: Math.round(probe.heard - probe.finished)
         })""")
         assert sockets == (2 if drop_first else 1) and reminders == 1, (sockets, reminders)
         assert stats["questions"] == stats["mics"] == 1 and stats["sameSpeaker"], stats
+        assert stats["orbFrames"] > 1, "tablet orb did not animate off the microphone thread"
         assert stats["readyBeforeGreeting"] and 0 < stats["latency"] < 10000, stats
         with wave.open(io.BytesIO(question_wav)) as fixture:
             words = array.array("h", fixture.readframes(fixture.getnframes()))

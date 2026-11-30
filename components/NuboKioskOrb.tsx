@@ -5,6 +5,7 @@ import { createKioskOrbRenderer } from "@/lib/nubo-kiosk-orb-renderer";
 import type { NuboVoicePhase } from "@/lib/nubo-voice-phase";
 
 const SIZE = 220;
+const FRAME_INTERVAL = 1000 / 30;
 
 export function NuboKioskOrb({ phase }: { phase: NuboVoicePhase }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -21,9 +22,9 @@ export function NuboKioskOrb({ phase }: { phase: NuboVoicePhase }) {
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
 
-    const touchScreen = navigator.maxTouchPoints > 0 || window.matchMedia("(pointer: coarse)").matches;
-    const frameInterval = 1000 / (touchScreen ? 15 : 30);
-    const drawOrb = createKioskOrbRenderer(ctx, touchScreen);
+    let drawOrb: ReturnType<typeof createKioskOrbRenderer> | undefined;
+    let worker: Worker | null = null;
+    let rendering = false;
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     const levels = {
       input: { value: 0, at: -Infinity },
@@ -42,12 +43,43 @@ export function NuboKioskOrb({ phase }: { phase: NuboVoicePhase }) {
       }
     };
 
+    // Use the same renderer on tablets. Transfer completed frames rather than
+    // transferring the visible canvas so remounts and fallback keep working.
+    if ((navigator.maxTouchPoints > 0 || window.matchMedia("(pointer: coarse)").matches) &&
+        typeof OffscreenCanvas !== "undefined" && typeof Worker !== "undefined") {
+      try {
+        worker = new Worker(new URL("../lib/nubo-kiosk-orb.worker.ts", import.meta.url), { type: "module" });
+        worker.onmessage = ({ data: bitmap }: MessageEvent<ImageBitmap>) => {
+          rendering = false;
+          if (bitmap.width === canvas.width && bitmap.height === canvas.height) {
+            ctx.clearRect(0, 0, size, size);
+            ctx.drawImage(bitmap, 0, 0, size, size);
+          }
+          bitmap.close();
+          if (needsResize || previousPhase !== phaseRef.current) schedule();
+        };
+        worker.onerror = () => {
+          worker?.terminate();
+          worker = null;
+          rendering = false;
+          needsResize = true;
+          schedule();
+        };
+      } catch {
+        worker = null;
+      }
+    }
+
     function paint(timestamp: number) {
       frame = null;
       if (!onscreen || document.hidden || !ctx) return;
+      if (rendering) {
+        if (!motion.matches) schedule();
+        return;
+      }
       const current = phaseRef.current;
       const elapsed = timestamp - lastPaint;
-      if (needsResize || elapsed >= frameInterval - 0.5 || motion.matches || current !== previousPhase) {
+      if (needsResize || elapsed >= FRAME_INTERVAL - 0.5 || motion.matches || current !== previousPhase) {
         if (needsResize) {
           const { canvas } = ctx;
           const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -65,7 +97,13 @@ export function NuboKioskOrb({ phase }: { phase: NuboVoicePhase }) {
         previousPhase = current;
         const sample = levels[current === "speaking" ? "output" : "input"];
         const measured = timestamp - sample.at < 220 ? sample.value : 0;
-        drawOrb(size, current, measured, delta, motion.matches);
+        if (worker) {
+          rendering = true;
+          worker.postMessage({ pixels: ctx.canvas.width, size, phase: current, level: measured, delta, still: motion.matches });
+        } else {
+          drawOrb ??= createKioskOrbRenderer(ctx);
+          drawOrb(size, current, measured, delta, motion.matches);
+        }
       }
       if (!motion.matches) schedule();
     }
@@ -95,6 +133,7 @@ export function NuboKioskOrb({ phase }: { phase: NuboVoicePhase }) {
     schedule();
 
     return () => {
+      worker?.terminate();
       if (frame !== null) window.cancelAnimationFrame(frame);
       observer.disconnect();
       resizeObserver.disconnect();
