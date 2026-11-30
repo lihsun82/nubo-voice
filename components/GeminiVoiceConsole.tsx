@@ -30,7 +30,7 @@ import {
   getNuboGuestSpeechLanguage, reportNuboKioskSpeech, type NuboKioskLanguage,
 } from "@/lib/nubo-kiosk-language";
 import { NUBO_KIOSK_LANGUAGE_INSTRUCTION } from "@/lib/nubo-native-language";
-import { needsBookingSpeechReview, classifyNuboArrivalIntent, isNuboArrivalCancellation, isPlainBookingRequest } from "@/lib/nubo-arrival-intent";
+import { needsBookingSpeechReview, classifyNuboArrivalIntent, isNuboArrivalCancellation, isPlainFrontDeskRequest } from "@/lib/nubo-arrival-intent";
 import { floorsForRequiredAmenities, hasPmsFloorScope } from "@/lib/pms-facility-floors";
 import {
   correctNuboGuestFollowUp,
@@ -746,6 +746,8 @@ export function GeminiVoiceConsole() {
       let hasModelAudio = false;
       let lookupCuePlayed = false;
       let bookingAckTimer: number | undefined;
+      let ackTranscript = "";
+      let arrivalNoticeTimer: number | undefined;
       const openingLanguage = greetingLanguageRef.current;
       let sentOpeningAudio = false;
       let replyLanguage = greetingLanguageRef.current ?? getNuboGuestSpeechLanguage() ?? "zh";
@@ -768,10 +770,14 @@ export function GeminiVoiceConsole() {
         socket.send(JSON.stringify({ realtimeInput: { audio: { data, mimeType: "audio/pcm;rate=16000" } } }));
         recordSocketBuffer(socket.bufferedAmount);
       }
-      const liveAudioInput = isGemini38Live ? new NuboLiveAudioInput(
+      const liveAudioInput = new NuboLiveAudioInput(
         sendMicrophoneAudio,
-        () => socket.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } })),
-      ) : null;
+        () => {
+          if (socketRef.current === socket && socket.readyState === WebSocket.OPEN && !closingRef.current) {
+            socket.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
+          }
+        },
+      );
 
       // Fetch the optional booking URL while dialing, off the PMS response path.
       void bookingLinkRequest.then((url) => {
@@ -853,7 +859,7 @@ export function GeminiVoiceConsole() {
           : "";
         const sessionInstruction = [NUBO_KIOSK_LANGUAGE_INSTRUCTION, KIOSK_CONCIERGE_INSTRUCTION, sessionClockInstruction, BOOKING_SUPPORT_INSTRUCTION, BOOKING_FLOW, lookupCueInstruction, ROOM_PHOTO_GUIDANCE, GREETING_INSTRUCTION,
           openingLanguage && `The local recording says “${NUBO_KIOSK_GREETINGS[openingLanguage]}”. If that recording is all you hear, stay silent. If a guest speaks over it, answer just the guest.`,
-          bookingAckAudioRef.current && "【第一次訂房接待】旅客只說『我要訂房』時，櫃檯已負責應聲。用國語回答時從『請問』開始，直接問缺少的入住資料，省略『好的』『沒問題』等開場。"]
+          bookingAckAudioRef.current && "旅客只說「我要入住」時，直接問「請問您已經訂好房了嗎？」等他回答。只說「我要訂房」時，直接問缺少的訂房資料。櫃檯會在需要時以國語應聲。"]
           .filter(Boolean).join("\n\n");
         const tools = geminiFunctionDeclarations
           .filter((tool) => isKioskTool(tool.name, musicEnabled))
@@ -887,12 +893,14 @@ export function GeminiVoiceConsole() {
           const activity = message.voiceActivity?.type ?? message.voiceActivity?.voiceActivityType;
           if (activity === "ACTIVITY_START" || message.serverContent?.interrupted) {
             window.clearTimeout(bookingAckTimer);
+            window.clearTimeout(arrivalNoticeTimer);
             bookingAckTimer = undefined;
           }
           if (activity === "ACTIVITY_START") {
             bookingHandoff.guestTurn();
-            liveAudioInput?.startCloudActivity();
+            liveAudioInput.startCloudActivity();
             guestTurn += 1;
+            ackTranscript = "";
             hasModelAudio = false;
             lookupCuePlayed = false;
             spokenTurnLanguage = null;
@@ -914,7 +922,7 @@ export function GeminiVoiceConsole() {
           if (activity === "ACTIVITY_END" && guestActivityStartedAt) {
             guestActivityEndedAt = performance.now();
             guestActivityMs = guestActivityEndedAt - guestActivityStartedAt;
-            const lastSpeechAt = liveAudioInput?.endCloudActivity();
+            const lastSpeechAt = liveAudioInput.endCloudActivity();
             if (lastSpeechAt != null) recordVoiceLatency("speechEnd", guestActivityEndedAt - lastSpeechAt);
           }
 
@@ -948,8 +956,7 @@ export function GeminiVoiceConsole() {
             microphone.setRoomPhotoBrowsing(browsingRoomPhotosRef.current);
             microphoneSinkRef.current = (data, possibleSpeech) => {
               if (socketRef.current !== socket || socket.readyState !== WebSocket.OPEN) return;
-              if (liveAudioInput) liveAudioInput.write(data, possibleSpeech);
-              else sendMicrophoneAudio(data);
+              liveAudioInput.write(data, possibleSpeech);
             };
             if (microphone.hasLiveTrack) {
               await microphone.resume();
@@ -962,7 +969,7 @@ export function GeminiVoiceConsole() {
             }
             reconnectAttemptsRef.current = 0;
             callActiveRef.current = true;
-            sentOpeningAudio = microphone.finishOpening(microphoneSinkRef.current);
+            sentOpeningAudio = microphone.finishOpening(microphoneSinkRef.current, (endsInSilence) => liveAudioInput.finishBufferedSpeech(endsInSilence));
             if (callOpeningRef.current === opening) releaseCallOpening();
             setState("connected");
             notifyNuboVoicePhase("listening");
@@ -1007,29 +1014,48 @@ export function GeminiVoiceConsole() {
             if (TAIWANESE_OVERNIGHT_REQUEST.test(phrase)) keywords.add("住宿");
             const taiwaneseBooking = TAIWANESE_BOOKING_REQUEST.test(phrase);
             if (taiwaneseBooking) keywords.add("訂房");
+            if (userText.trim()) window.clearTimeout(arrivalNoticeTimer);
             if (keywords.size && !isNuboArrivalCancellation(guestTranscriptForClosing)) {
-              void notifyGuestKeywords([...keywords].join("／"), guestTranscriptForClosing);
+              const issue = [...keywords].join("／");
+              const words = guestTranscriptForClosing;
+              if (isPlainFrontDeskRequest(words) && !serverContent.inputTranscription.finished && !guestActivityEndedAt) {
+                // A short unfinished transcript can still be corrected to a negative.
+                const turn = guestTurn;
+                arrivalNoticeTimer = window.setTimeout(() => {
+                  if (socketRef.current === socket && !closingRef.current && turn === guestTurn && words === guestTranscriptForClosing) {
+                    void notifyGuestKeywords(issue, words);
+                  }
+                }, 650);
+              } else {
+                void notifyGuestKeywords(issue, words);
+              }
             }
             if (asksForRoomPhotos(userText)) showRoomPhotos();
           }
-          // Use the already-open call speaker as soon as both the words and end
-          // of speech are known. Either event can arrive first.
-          const bookingSpeechFinished = activity === "ACTIVITY_END" || serverContent?.inputTranscription?.finished ||
-            (guestActivityEndedAt > 0 && typeof userText === "string");
-          if (bookingSpeechFinished && bookingAckTimer === undefined && !bookingAckPlayedRef.current &&
-              bookingAckAudioRef.current && spokenTurnLanguage === "zh" && !serverContent?.modelTurn && !modelText &&
-              !serverContent?.interrupted && isPlainBookingRequest(guestTranscriptForClosing)) {
+          // Some Live models send the words before (or without) a final-turn
+          // event. Only a stable, complete request gets the preloaded reply.
+          const words = typeof userText === "string" && userText.trim()
+            ? guestTranscriptForClosing : interim?.text;
+          if (typeof words === "string" && words.trim() && words.trim() !== ackTranscript) {
+            window.clearTimeout(bookingAckTimer);
+            bookingAckTimer = undefined;
+            ackTranscript = words.trim();
+          }
+          const endOfSpeech = activity === "ACTIVITY_END" || serverContent?.inputTranscription?.finished;
+          if ((words || endOfSpeech) && !silentUntilWakeRef.current && !serverContent?.interrupted &&
+              !bookingAckPlayedRef.current && bookingAckAudioRef.current && isPlainFrontDeskRequest(ackTranscript) &&
+              (endOfSpeech || bookingAckTimer === undefined) && !hasModelAudio) {
             const turn = guestTurn;
-            // If live audio is already on its way, let the real question speak first.
+            window.clearTimeout(bookingAckTimer);
             bookingAckTimer = window.setTimeout(() => {
               bookingAckTimer = undefined;
               if (socketRef.current !== socket || closingRef.current || silentUntilWakeRef.current ||
-                  turn !== guestTurn || firstModelAudioAt || hasModelAudio || spokenTurnLanguage !== "zh" ||
-                  !isPlainBookingRequest(guestTranscriptForClosing)) return;
+                  turn !== guestTurn || hasModelAudio || bookingAckPlayedRef.current ||
+                  !isPlainFrontDeskRequest(ackTranscript)) return;
               bookingAckPlayedRef.current = true;
               setKioskResponse("好的。");
               void playback.enqueue(bookingAckAudioRef.current, 24_000).catch(() => undefined);
-            }, 120);
+            }, endOfSpeech ? 120 : 550);
           }
           if (!silentUntilWakeRef.current && (activity === "ACTIVITY_END" || serverContent?.inputTranscription?.finished ||
               (typeof modelText === "string" && modelText.trim()))) bookingHandoff.finishGuestSpeech();
@@ -1487,6 +1513,9 @@ void runLocalVoiceCommand(trimmedUserText)              .then((command) => {
       };
 
       socket.onclose = (event) => {
+        liveAudioInput.endCloudActivity();
+        window.clearTimeout(bookingAckTimer);
+        window.clearTimeout(arrivalNoticeTimer);
         if (socketRef.current !== socket) return;
         bookingHandoff.invalidate();
         console.warn("NUBO Gemini Live socket closed", {
@@ -1761,7 +1790,7 @@ void runLocalVoiceCommand(trimmedUserText)              .then((command) => {
     callToneRef.current = Promise.all([opening.ring, ready]).then(async () => {
       if (callOpeningRef.current !== opening || closingRef.current) return;
       setIsRinging(false);
-      if (!silentUntilWakeRef.current) {
+      if (!silentUntilWakeRef.current && !opening.input.hasSpeechBeforeGreeting()) {
         setKioskResponse(NUBO_KIOSK_GREETINGS[language]);
         notifyNuboVoicePhase("speaking");
         setState("connected");

@@ -63,6 +63,7 @@ export class NuboCallOpening {
   private context: AudioContext | null = null;
   private readonly controller = new AbortController();
   private readonly media = new Audio();
+  private speakerTimedOut = false;
   private readonly ready: Promise<void>;
   readonly ring: Promise<void>;
   readonly input = new NuboOpeningInput();
@@ -78,15 +79,32 @@ export class NuboCallOpening {
       this.ready = Promise.reject(error);
     }
     preloadNuboCallOpening(language);
-    this.ring = this.play(RING_URL, 4000).catch(() => undefined);
+    this.ring = this.play(RING_URL, 3200).catch(() => undefined);
   }
 
   private async play(url: string, timeout: number) {
-    const signal = this.controller.signal;
+    const deadline = new AbortController();
+    const stop = () => deadline.abort();
+    const parent = this.controller.signal;
+    if (parent.aborted) return;
+    parent.addEventListener("abort", stop, { once: true });
+    const timer = window.setTimeout(() => {
+      this.speakerTimedOut = true;
+      stop();
+    }, timeout);
+    const signal = deadline.signal;
     const context = this.context;
+    // AudioContext.resume() and source.onended can stall on a tablet. The
+    // budget includes loading, decoding, both playback paths and cancellation.
+    let onAbort: () => void;
+    const aborted = new Promise<null>((resolve) => {
+      onAbort = () => resolve(null);
+      signal.addEventListener("abort", onAbort, { once: true });
+    });
     try {
-      const [, buffer] = await Promise.all([this.ready, loadClip(url)]);
-      if (signal.aborted) return;
+      const ready = await Promise.race([Promise.all([this.ready, loadClip(url)]), aborted]);
+      if (!ready || signal.aborted) return;
+      const [, buffer] = ready;
       if (!context || context.state !== "running") throw new Error("Speaker unavailable");
       await new Promise<void>((resolve, reject) => {
         const source = context.createBufferSource();
@@ -119,12 +137,17 @@ export class NuboCallOpening {
         }
       });
     } catch {
-      await playMedia(this.media, url, timeout, signal);
+      if (!signal.aborted) await playMedia(this.media, url, timeout, signal);
+    } finally {
+      window.clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort!);
+      parent.removeEventListener("abort", stop);
     }
   }
 
   async playGreeting() {
-    await this.play(greetingUrl(this.language), 14000);
+    if (this.speakerTimedOut) return;
+    await this.play(greetingUrl(this.language), this.language === "zh" ? 5800 : 8500);
     const signal = this.controller.signal;
     if (signal.aborted) return;
     // An ended event means the buffer was rendered. Let the device drain

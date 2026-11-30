@@ -93,3 +93,18 @@ test("the welcome's changing energy identifies filtered loudspeaker echo while k
   assert.ok(echoOnly.filter(value => Math.abs(value) > 0.004).length < rate / 8);
   assert.ok(capture(true).filter(value => Math.abs(value) > 0.2).length > 2500);
 });
+
+test("independent speech over the ring can skip the welcome and is still delivered exactly once", () => {
+  const ring = Float32Array.from({ length: rate }, (_, i) => 0.2 * Math.sin(i * 0.36));
+  for (const caller of [false, true]) {
+    const input = new NuboOpeningInput();
+    input.reference(ring, 0);
+    for (let pos = 0; pos < ring.length; pos += 640) {
+      const frame = ring.slice(pos, pos + 640).map((v, i) => v * 0.2 + (caller ? 0.3 * Math.sin((pos + i) * 0.08) : 0));
+      input.capture(frame, (pos + frame.length) * 1000 / rate);
+    }
+    assert.equal(input.hasSpeechBeforeGreeting(), caller);
+    assert.equal(input.take(1100).length > 0, caller);
+    assert.equal(input.take().length, 0);
+  }
+});

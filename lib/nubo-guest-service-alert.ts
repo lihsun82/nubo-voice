@@ -1,4 +1,5 @@
-import { isNuboNavigationRequest } from "@/lib/nubo-voice-follow-up";
+import { isPlainFrontDeskRequest } from "./nubo-arrival-intent.ts";
+import { isNuboNavigationRequest } from "./nubo-voice-follow-up.ts";
 
 export type NuboGuestServiceAlert = {
   matched: boolean;
@@ -327,7 +328,7 @@ export function classifyNuboGuestServiceTranscript(
 
   const request = matchedKeywords(text, REQUEST_PHRASES);
   const hotelContext = matchedKeywords(text, HOTEL_CONTEXT_KEYWORDS);
-  if (request.length && hotelContext.length && !isNuboNavigationRequest(text)) {
+  if (request.length && hotelContext.length && !isNuboNavigationRequest(text) && !isPlainFrontDeskRequest(text)) {
     return {
       matched: true,
       category: "general_request",

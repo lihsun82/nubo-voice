@@ -60,6 +60,14 @@ export function isPlainBookingRequest(words: string) {
   return plainBookingRequest.test(words.normalize("NFKC").replace(/[\s\p{P}]/gu, ""));
 }
 
+// Only a standalone request gets the local Mandarin acknowledgement. Keep
+// reservations with dates, questions about check-in and cancellations intact.
+export function isPlainFrontDeskRequest(words: string) {
+  if (isPlainBookingRequest(words)) return true;
+  const phrase = words.normalize("NFKC").replace(/[\s\p{P}]/gu, "");
+  return /^(?:(?:您好|你好|請問|请问)?(?:我(?:們|们)?(?:想要?|要|需要)|(?:請|请)?[幫帮]我)(?:[辦办]理)?入住){1,2}$/u.test(phrase);
+}
+
 function arrivalText(value: string) {
   return value.normalize("NFKC").trim().toLowerCase().replace(/(?<=\p{Script=Han})\s+(?=\p{Script=Han})/gu, "");
 }

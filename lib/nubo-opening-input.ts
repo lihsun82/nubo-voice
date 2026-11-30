@@ -133,6 +133,27 @@ export class NuboOpeningInput {
     return false;
   }
 
+  // If the caller has already spoken over the ring, hand the microphone to
+  // Live immediately. A known reference is required to rule out speaker echo.
+  hasSpeechBeforeGreeting() {
+    const ring = this.recordings[0];
+    if (!this.raw || !ring) return false;
+    const raw = this.raw.subarray(0, this.length);
+    const echo = recordedWelcomeBlocks(raw, this.ends, ring);
+    let voiced = 0;
+    for (let pos = 0; pos + BLOCK <= raw.length; pos += BLOCK) {
+      const block = pos / BLOCK;
+      if (echo[block]) continue;
+      const frame = raw.subarray(pos, pos + BLOCK);
+      let energy = 0;
+      for (const sample of frame) energy += sample * sample;
+      if (energy > BLOCK * 0.012 ** 2 && !this.isRecording(frame, this.ends[block], ring)) {
+        if (++voiced >= 7) return true;
+      }
+    }
+    return false;
+  }
+
   take(at = performance.now()): Float32Array {
     const raw = this.raw;
     if (!raw) return new Float32Array();

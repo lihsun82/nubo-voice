@@ -155,16 +155,24 @@ export class MicrophonePcmStream {
     return true;
   }
 
-  finishOpening(sink: MicrophoneAudioSink) {
+  finishOpening(sink: MicrophoneAudioSink, onBufferedSpeech?: (endsInSilence: boolean) => void) {
     const samples = this.openingInput?.take();
     this.openingInput = null;
     if (!samples?.length) return false;
     // Packetize buffered speech just like the live microphone. The handoff is
     // synchronous, so live frames cannot overtake or replay the first words.
+    let quietTail = 0;
+    let heardSpeech = false;
     for (let i = 0; i < samples.length; i += 1600) {
       const chunk = samples.subarray(i, i + 1600);
-      sink(toBase64(floatToPcm16(chunk)), calculateRms(chunk) > 0.01);
+      const speech = calculateRms(chunk) > 0.01;
+      heardSpeech ||= speech;
+      quietTail = speech ? 0 : quietTail + chunk.length;
+      sink(toBase64(floatToPcm16(chunk)), speech);
     }
+    // The buffered frames reached the socket in one batch, but the recorded
+    // pause was real. Some tablets deliver no further callbacks in silence.
+    if (heardSpeech) onBufferedSpeech?.(quietTail >= 0.55 * 16_000);
     return true;
   }
 

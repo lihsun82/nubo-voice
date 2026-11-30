@@ -65,3 +65,47 @@ test("bursty capture uses elapsed silence and a capture stall restarts the wait"
   frame("quiet", false, 70);
   assert.equal(commands.at(-1), "end");
 });
+
+test("a short tablet utterance ends even if the cloud never sends activity start", (t) => {
+  const { input, commands, frame } = capture(t);
+  frame("isolated noise", true);
+  for (let i = 0; i < 60; i++) frame("quiet");
+  assert.equal(commands.includes("end"), false);
+  for (let i = 0; i < 9; i++) frame("我要入住", true);
+  for (let i = 0; i < 100; i++) frame("quiet");
+  assert.equal(commands.filter(x => x === "end").length, 1);
+  frame("next guest turn", true);
+  assert.equal(commands.at(-1), "next guest turn");
+  input.endCloudActivity();
+  for (let i = 0; i < 60; i++) frame("quiet");
+  assert.equal(commands.filter(x => x === "end").length, 1);
+});
+
+test("buffered words ending in a recorded pause flush once without more microphone callbacks", (t) => {
+  const { input, commands, frame } = capture(t);
+  frame("我要入住", true, 0);
+  frame("recorded tail", false, 0);
+  input.flushCapturedPause();
+  input.flushCapturedPause();
+  assert.deepEqual(commands, ["我要入住", "recorded tail", "end"]);
+  frame("next words", true);
+  assert.equal(commands.at(-1), "next words");
+});
+
+test("a tablet that stops delivering capture callbacks still flushes the recorded opening", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  const sent = [];
+  const input = new NuboLiveAudioInput(pcm => sent.push(pcm), () => sent.push("end"));
+  input.write("buffered words", true);
+  input.finishBufferedSpeech(false);
+  now = 1401;
+  t.mock.timers.tick(1401);
+  assert.deepEqual(sent, ["buffered words", "end"]);
+  input.write("continued words", true);
+  input.endCloudActivity();
+  now = 4000;
+  t.mock.timers.tick(2600);
+  assert.deepEqual(sent, ["buffered words", "end", "continued words"]);
+});

@@ -51,3 +51,31 @@ test("the selected welcome follows the ring on the same speaker and hang-up stop
   await welcome;
   assert.equal(sources[1].stopped, true);
 });
+
+test("a suspended tablet speaker cannot hold microphone handoff indefinitely", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  class StalledOutput {
+    state = "suspended";
+    resume() { return new Promise(() => {}); }
+    async close() { this.state = "closed"; }
+  }
+  for (const [name, value] of Object.entries({
+    AudioContext: StalledOutput, Audio: class {}, window: globalThis,
+    fetch: async () => new Response("sound"),
+    OfflineAudioContext: class { async decodeAudioData() { return {}; } },
+  })) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
+    t.after(() => original ? Object.defineProperty(globalThis, name, original) : delete globalThis[name]);
+  }
+  const opening = new NuboCallOpening("zh");
+  await setImmediate();
+  t.mock.timers.tick(3200);
+  await opening.ring;
+  const welcome = opening.playGreeting();
+  t.mock.timers.tick(5800);
+  await setImmediate();
+  t.mock.timers.tick(500);
+  await welcome;
+  opening.close();
+});
