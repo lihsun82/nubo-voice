@@ -1,0 +1,210 @@
+"""Run against a production build with Python Playwright, Chromium and FFmpeg (flite)."""
+import argparse
+import array
+import asyncio
+import base64
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+from urllib.parse import urlsplit
+
+from playwright.async_api import async_playwright
+
+QUESTION = "What time is check out?"
+ANSWER = "Check out is at eleven A.M."
+
+
+def speech(text, rate, fmt):
+    return subprocess.check_output([
+        "ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", f"flite=text='{text}'",
+        "-ac", "1", "-ar", str(rate), "-f", fmt, "pipe:1",
+    ])
+
+
+# Identify the welcome by its actual asset URL. Observe samples on the playback
+# graph feeding the speaker, so screen text and a local acknowledgement cannot pass.
+AUDIO_OBSERVER = """
+window.probe = { questions: 0, mics: 0 };
+const assetNames = new WeakMap();
+const originalRead = Response.prototype.arrayBuffer;
+Response.prototype.arrayBuffer = async function(...args) {
+  const bytes = await originalRead.apply(this, args);
+  assetNames.set(bytes, this.url);
+  return bytes;
+};
+const decode = OfflineAudioContext.prototype.decodeAudioData;
+OfflineAudioContext.prototype.decodeAudioData = async function(bytes, ...args) {
+  const buffer = await decode.call(this, bytes, ...args);
+  if (assetNames.get(bytes)?.includes('/nubo-jinxin-welcome-')) probe.welcome = buffer;
+  return buffer;
+};
+navigator.mediaDevices.getUserMedia = async () => {
+  probe.mics++;
+  const mic = new AudioContext();
+  await mic.resume();
+  const destination = mic.createMediaStreamDestination();
+  probe.speak = () => {
+    probe.questions++;
+    const source = mic.createBufferSource();
+    source.buffer = probe.words;
+    source.connect(destination);
+    source.onended = () => { probe.finished = performance.now(); };
+    source.start();
+  };
+  return destination.stream;
+};
+const start = AudioBufferSourceNode.prototype.start;
+AudioBufferSourceNode.prototype.start = function(...args) {
+  if (this.buffer === probe.welcome) {
+    probe.greetingStart = performance.now();
+    probe.welcomeSpeaker = this.context;
+    this.addEventListener('ended', () => probe.speak(), {once: true});
+  }
+  return start.apply(this, args);
+};
+const connect = AudioNode.prototype.connect;
+AudioNode.prototype.connect = function(...args) {
+  const result = connect.apply(this, args);
+  if (!(this instanceof AudioWorkletNode) || args[0] !== this.context.destination) return result;
+  const analyser = this.context.createAnalyser();
+  analyser.fftSize = 512;
+  connect.call(this, analyser);
+  const samples = new Float32Array(analyser.fftSize);
+  const interval = setInterval(() => {
+    if (!probe.answerSent) return;
+    analyser.getFloatTimeDomainData(samples);
+    if (!samples.some(sample => Math.abs(sample) > .003)) return;
+    probe.heard = performance.now();
+    probe.sameSpeaker = this.context === probe.welcomeSpeaker;
+    clearInterval(interval);
+  }, 10);
+  return result;
+};
+"""
+
+
+async def verify(browser, origin, drop_first, question_wav, answer_pcm):
+    ctx = await browser.new_context(
+        permissions=["microphone"], service_workers="block", has_touch=True,
+        is_mobile=True, viewport={"width": 1024, "height": 768},
+    )
+    handlers = set()
+    try:
+        page = await ctx.new_page()
+        await page.add_init_script(AUDIO_OBSERVER)
+
+        async def route(req):
+            url = urlsplit(req.request.url)
+            if url.hostname != "127.0.0.1":
+                return await req.abort()
+            if url.path == "/test-question.wav":
+                return await req.fulfill(content_type="audio/wav", body=question_wav)
+            if url.path == "/api/gemini-token":
+                return await req.fulfill(json={"ok": True, "token": "offline", "model": "offline"})
+            if url.path.startswith("/api/") or req.request.method != "GET":
+                return await req.fulfill(json={"ok": True, "sent": False})
+            return await req.continue_()
+
+        await ctx.route("**/*", route)
+        sockets = voiced_frames = reminders = 0
+        transcribed = False
+
+        async def connect(ws):
+            nonlocal sockets
+            sockets += 1
+            if drop_first and sockets == 1:
+                await ws.close(code=1012, reason="Simulated service restart")
+                return
+
+            async def received(raw):
+                nonlocal voiced_frames, transcribed, reminders
+                msg = json.loads(raw)
+                if "setup" in msg:
+                    await asyncio.sleep(8)
+                    await page.evaluate("probe.ready = performance.now()")
+                    ws.send(json.dumps({"setupComplete": {}}))
+                    return
+                frame = msg.get("realtimeInput", {})
+                if "audio" in frame:
+                    samples = array.array("h")
+                    samples.frombytes(base64.b64decode(frame["audio"]["data"]))
+                    if samples and max(samples) > 500:
+                        voiced_frames += 1
+                if frame.get("audioStreamEnd") and voiced_frames >= 3 and not transcribed:
+                    transcribed = True
+                    ws.send(json.dumps({"serverContent": {"inputTranscription": {
+                        "text": QUESTION, "finished": True, "languageCode": "en",
+                    }}}))
+                if frame.get("text") and transcribed:
+                    reminders += 1
+                    if reminders == 1:
+                        await page.evaluate("probe.answerSent = true")
+                        audio = {"mimeType": "audio/pcm;rate=24000",
+                                 "data": base64.b64encode(answer_pcm).decode()}
+                        ws.send(json.dumps({"serverContent": {
+                            "modelTurn": {"parts": [{"inlineData": audio}]},
+                            "outputTranscription": {"text": ANSWER},
+                        }}))
+                        ws.send(json.dumps({"serverContent": {"turnComplete": True}}))
+
+            def dispatch(raw):
+                task = asyncio.create_task(received(raw))
+                handlers.add(task)
+                task.add_done_callback(handlers.discard)
+            ws.on_message(dispatch)
+
+        await page.route_web_socket("**/*", connect)
+        await page.goto(origin, wait_until="domcontentloaded")
+        await page.evaluate("""async () => {
+            const bytes = await (await fetch('/test-question.wav')).arrayBuffer();
+            probe.words = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(bytes);
+        }""")
+        await page.get_by_role("button", name="點我說話", exact=True).first.click()
+        await page.wait_for_function("probe.heard && probe.finished", timeout=30000)
+        await page.get_by_text(ANSWER, exact=True).first.wait_for(timeout=3000)
+        stats = await page.evaluate("""() => ({
+          questions: probe.questions, mics: probe.mics, sameSpeaker: probe.sameSpeaker,
+          readyBeforeGreeting: probe.ready <= probe.greetingStart,
+          latency: Math.round(probe.heard - probe.finished)
+        })""")
+        assert sockets == (2 if drop_first else 1) and reminders == 1, (sockets, reminders)
+        assert stats["questions"] == stats["mics"] == 1 and stats["sameSpeaker"], stats
+        assert stats["readyBeforeGreeting"] and 0 < stats["latency"] < 10000, stats
+        print("First spoken answer", {"retryDuringDial": drop_first, **stats})
+    finally:
+        for task in handlers:
+            task.cancel()
+        await asyncio.gather(*handlers, return_exceptions=True)
+        await ctx.close()
+
+
+async def main():
+    args = argparse.ArgumentParser()
+    args.add_argument("--build", type=Path, default=Path(__file__).resolve().parents[1])
+    build = args.parse_args().build
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    question, answer = speech(QUESTION, 16000, "wav"), speech(ANSWER, 24000, "s16le")
+    with subprocess.Popen(["node", "node_modules/next/dist/bin/next", "start", "-H",
+                           "127.0.0.1", "-p", str(port)], cwd=build,
+                          stdout=subprocess.DEVNULL) as server:
+        try:
+            for _ in range(100):
+                with socket.socket() as sock:
+                    if not sock.connect_ex(("127.0.0.1", port)):
+                        break
+                await asyncio.sleep(.05)
+            async with async_playwright() as pw:
+                browser = await pw.chromium.launch(executable_path=os.getenv("CHROMIUM_EXECUTABLE"))
+                for retry in (False, True):
+                    await verify(browser, f"http://127.0.0.1:{port}", retry, question, answer)
+                await browser.close()
+        finally:
+            server.terminate()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

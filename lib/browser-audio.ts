@@ -363,8 +363,10 @@ export class PcmPlaybackQueue {
   private playbackActive = false;
   private playbackTailTimer: number | null = null;
 
-  constructor() {
+  constructor(speaker?: AudioContext | null) {
+    this.context = speaker ?? null;
     this.claimExclusiveOutput();
+    if (speaker) this.attachForegroundListeners();
   }
 
   private setPlaybackActive(active: boolean) {

@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { preconnect } from "react-dom";
 import { sendTranscriptToNameAlert } from "@/lib/nubo-name-alert-client";
 import { isNuboNameAlertText, startNuboBackgroundNameListener } from "@/lib/nubo-background-name-listener";
+import { NuboFirstGuestReply } from "@/lib/nubo-first-guest-reply";
 import { MicrophonePcmStream, PcmPlaybackQueue } from "@/lib/browser-audio";
 import { GUEST_GUIDE_TOOL, KIOSK_MAP_TOOL, KIOSK_CONCIERGE_INSTRUCTION, isKioskTool, readGuestGuide } from "@/lib/nubo-kiosk-session";
 import { NuboLiveAudioInput } from "@/lib/nubo-live-audio-input";
@@ -194,6 +195,7 @@ export function GeminiVoiceConsole() {
   const closingRef = useRef(false);
   const callActiveRef = useRef(false);
   const microphoneSinkRef = useRef<Parameters<MicrophonePcmStream["start"]>[0] | null>(null);
+  const firstReplyRef = useRef<NuboFirstGuestReply | null>(null);
   const callToneRef = useRef<Promise<void> | null>(null);
   const greetingLanguageRef = useRef<NuboKioskLanguage | null>(null);
   const callOpeningRef = useRef<NuboCallOpening | null>(null);
@@ -640,6 +642,8 @@ export function GeminiVoiceConsole() {
       microphoneSinkRef.current = null;
       void microphoneRef.current?.stop();
       microphoneRef.current = null;
+      void playbackRef.current?.close();
+      playbackRef.current = null;
       setError(`${reason}，已嘗試自動重連5次仍失敗。請重新啟動NUBO或檢查網路/API額度。`);
       setState("error");
       return;
@@ -719,7 +723,8 @@ export function GeminiVoiceConsole() {
     }
     setState("connecting");
     closingRef.current = false;
-    const playback = new PcmPlaybackQueue();
+    const openingPlayback = isReconnect && callOpeningRef.current ? playbackRef.current : null;
+    const playback = openingPlayback ?? new PcmPlaybackQueue(callOpeningRef.current?.shareSpeaker());
     playbackRef.current = playback;
     // Prepare the live reply stream in parallel with the local call opening.
     void playback.prepare().catch(() => undefined);
@@ -770,11 +775,21 @@ export function GeminiVoiceConsole() {
         socket.send(JSON.stringify({ realtimeInput: { audio: { data, mimeType: "audio/pcm;rate=16000" } } }));
         recordSocketBuffer(socket.bufferedAmount);
       }
+      firstReplyRef.current?.stop();
+      const firstReply = new NuboFirstGuestReply(() => {
+        if (socketRef.current !== socket || socket.readyState !== WebSocket.OPEN ||
+            closingRef.current || silentUntilWakeRef.current || !callActiveRef.current) return;
+        socket.send(JSON.stringify({ realtimeInput: { text:
+          "Answer the guest’s most recent spoken question now, in their language. Use the conversation and any completed tool results. Do not repeat an action or a notice. If you heard only the recorded welcome or ambient noise, remain silent.",
+        } }));
+      });
+      firstReplyRef.current = firstReply;
       const liveAudioInput = new NuboLiveAudioInput(
         sendMicrophoneAudio,
         () => {
           if (socketRef.current === socket && socket.readyState === WebSocket.OPEN && !closingRef.current) {
             socket.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
+            firstReply.speechEnded();
           }
         },
       );
@@ -849,6 +864,9 @@ export function GeminiVoiceConsole() {
         }
       }
 
+      const setupTimeout = window.setTimeout(() => {
+        if (socketRef.current === socket) socket.close(4000, "Voice setup timed out");
+      }, 12000);
       socket.onopen = () => {
         if (socketRef.current !== socket) return;
         socketOpenedAt = performance.now();
@@ -897,6 +915,7 @@ export function GeminiVoiceConsole() {
             bookingAckTimer = undefined;
           }
           if (activity === "ACTIVITY_START") {
+            if (guestTurn > 0) firstReply.newTurn();
             bookingHandoff.guestTurn();
             liveAudioInput.startCloudActivity();
             guestTurn += 1;
@@ -922,6 +941,7 @@ export function GeminiVoiceConsole() {
           if (activity === "ACTIVITY_END" && guestActivityStartedAt) {
             guestActivityEndedAt = performance.now();
             guestActivityMs = guestActivityEndedAt - guestActivityStartedAt;
+            firstReply.speechEnded();
             const lastSpeechAt = liveAudioInput.endCloudActivity();
             if (lastSpeechAt != null) recordVoiceLatency("speechEnd", guestActivityEndedAt - lastSpeechAt);
           }
@@ -939,8 +959,10 @@ export function GeminiVoiceConsole() {
           }
 
           if (message.setupComplete) {
+            window.clearTimeout(setupTimeout);
             if (socketOpenedAt) recordVoiceLatency("sessionSetup", performance.now() - socketOpenedAt);
             // Keep the first words locally until both the welcome and the voice session are ready.
+            callOpeningRef.current?.sessionConnected();
             if (callToneRef.current) await callToneRef.current;
             if (socketRef.current !== socket || closingRef.current || socket.readyState !== WebSocket.OPEN) return;
             if (!callActiveRef.current && document.visibilityState !== "visible") {
@@ -956,6 +978,7 @@ export function GeminiVoiceConsole() {
             microphone.setRoomPhotoBrowsing(browsingRoomPhotosRef.current);
             microphoneSinkRef.current = (data, possibleSpeech) => {
               if (socketRef.current !== socket || socket.readyState !== WebSocket.OPEN) return;
+              if (possibleSpeech && !callOpeningRef.current) firstReply.voiceFrame(performance.now());
               liveAudioInput.write(data, possibleSpeech);
             };
             if (microphone.hasLiveTrack) {
@@ -1062,6 +1085,8 @@ export function GeminiVoiceConsole() {
           const quietReply = !hasModelAudio && activeToolRequests === 0 &&
             ((sentOpeningAudio && guestTurn <= 1 && openingLanguage && isNuboOpeningEcho(guestTranscriptForClosing, openingLanguage)) ||
               isNuboConversationCloser(guestTranscriptForClosing, lastQuestionRef.current, guestActivityMs));
+          if (quietReply || isNuboArrivalCancellation(guestTranscriptForClosing)) firstReply.newTurn();
+          else if (typeof userText === "string" && userText.trim() && !silentUntilWakeRef.current) firstReply.transcript();
           if (quietReply && (activity === "ACTIVITY_END" || typeof userText === "string")) {
             lastQuestionRef.current = "";
             notifyNuboVoicePhase("listening");
@@ -1156,6 +1181,7 @@ export function GeminiVoiceConsole() {
                 recordVoiceLatency("playbackBuffer", performance.now() - firstModelAudioAt);
               }
               hasModelAudio = true;
+              firstReply.stop();
               noteVoiceInteraction();
               recordIncomingAudioChunk();
               await playbackRef.current?.enqueue(audio, 24_000);
@@ -1301,6 +1327,7 @@ void runLocalVoiceCommand(trimmedUserText)              .then((command) => {
               })));
               return;
             }
+            firstReply.toolStarted();
             activeToolRequests += 1;
             notifyNuboVoicePhase("thinking");
             const functionResponses = [];
@@ -1499,6 +1526,7 @@ void runLocalVoiceCommand(trimmedUserText)              .then((command) => {
             }
             activeToolRequests -= 1;
             sendToolResponses(functionResponses);
+            firstReply.toolFinished();
           }
         } catch (cause) {
           console.error("NUBO voice message decode failed", cause, event.data);
@@ -1513,6 +1541,8 @@ void runLocalVoiceCommand(trimmedUserText)              .then((command) => {
       };
 
       socket.onclose = (event) => {
+        firstReply.stop();
+        window.clearTimeout(setupTimeout);
         liveAudioInput.endCloudActivity();
         window.clearTimeout(bookingAckTimer);
         window.clearTimeout(arrivalNoticeTimer);
@@ -1531,8 +1561,12 @@ void runLocalVoiceCommand(trimmedUserText)              .then((command) => {
           void microphoneRef.current?.stop();
           microphoneRef.current = null;
         }
-        void playbackRef.current?.close();
-        playbackRef.current = null;
+        // If dialing is retried before the welcome finishes, keep the output
+        // unlocked by the original tap for both the welcome and the reply.
+        if (!(keepMic && callOpeningRef.current)) {
+          void playback.close();
+          playbackRef.current = null;
+        }
         socketRef.current = null;
         if (!closingRef.current) {
           recordUnexpectedDisconnect();
@@ -1556,8 +1590,10 @@ void runLocalVoiceCommand(trimmedUserText)              .then((command) => {
       };
     } catch (cause) {
       if (closingRef.current || playbackRef.current !== playback) return;
-      playbackRef.current = null;
-      void playback.close();
+      if (!(isReconnect && callOpeningRef.current)) {
+        playbackRef.current = null;
+        void playback.close();
+      }
       const message = cause instanceof Error ? cause.message : "即時語音啟動失敗";
       if (isReconnect && !closingRef.current) {
         scheduleReconnect(message);
@@ -1787,7 +1823,7 @@ void runLocalVoiceCommand(trimmedUserText)              .then((command) => {
     const ready = microphone.start((data, speech) => {
       if (microphoneRef.current === microphone) microphoneSinkRef.current?.(data, speech);
     });
-    callToneRef.current = Promise.all([opening.ring, ready]).then(async () => {
+    callToneRef.current = Promise.all([opening.ring, ready, opening.sessionReady]).then(async () => {
       if (callOpeningRef.current !== opening || closingRef.current) return;
       setIsRinging(false);
       if (!silentUntilWakeRef.current && !opening.input.hasSpeechBeforeGreeting()) {

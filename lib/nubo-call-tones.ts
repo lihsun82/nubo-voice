@@ -61,6 +61,9 @@ export function playNuboCallTones() {
 // Start on the dial gesture. Both recordings use this output until the welcome ends.
 export class NuboCallOpening {
   private context: AudioContext | null = null;
+  private speakerShared = false;
+  private resolveSession!: () => void;
+  readonly sessionReady = new Promise<void>((resolve) => { this.resolveSession = resolve; });
   private readonly controller = new AbortController();
   private readonly media = new Audio();
   private speakerTimedOut = false;
@@ -73,7 +76,11 @@ export class NuboCallOpening {
   constructor(language: NuboKioskLanguage) {
     this.language = language;
     try {
-      this.context = new AudioContext({ latencyHint: "playback" });
+      try {
+        this.context = new AudioContext({ latencyHint: "playback", sampleRate: 24000 });
+      } catch {
+        this.context = new AudioContext({ latencyHint: "playback" });
+      }
       this.ready = this.context.resume();
     } catch (error) {
       this.ready = Promise.reject(error);
@@ -81,6 +88,13 @@ export class NuboCallOpening {
     preloadNuboCallOpening(language);
     this.ring = this.play(RING_URL, 3200).catch(() => undefined);
   }
+
+  shareSpeaker() {
+    this.speakerShared = !!this.context;
+    return this.context;
+  }
+
+  sessionConnected() { this.resolveSession(); }
 
   private async play(url: string, timeout: number) {
     const deadline = new AbortController();
@@ -166,6 +180,7 @@ export class NuboCallOpening {
 
   close() {
     this.controller.abort();
-    if (this.context && this.context.state !== "closed") void this.context.close().catch(() => undefined);
+    this.resolveSession();
+    if (!this.speakerShared && this.context && this.context.state !== "closed") void this.context.close().catch(() => undefined);
   }
 }

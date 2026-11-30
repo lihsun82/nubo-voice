@@ -42,6 +42,13 @@ test("the selected welcome follows the ring on the same speaker and hang-up stop
   assert.match(sources[0].buffer, /nubo-guest-call-ring/);
   sources[0].onended();
   await opening.ring;
+  let ready = false;
+  void opening.sessionReady.then(() => { ready = true; });
+  await setImmediate();
+  assert.equal(ready, false);
+  opening.sessionConnected();
+  await opening.sessionReady;
+  const speakerForReply = opening.shareSpeaker();
   const welcome = opening.playGreeting();
   await setImmediate();
   assert.equal(contexts, 1);
@@ -50,6 +57,8 @@ test("the selected welcome follows the ring on the same speaker and hang-up stop
   opening.close();
   await welcome;
   assert.equal(sources[1].stopped, true);
+  assert.equal(speakerForReply.state, "running", "the guest's answer keeps the speaker unlocked on dial");
+  await speakerForReply.close();
 });
 
 test("a suspended tablet speaker cannot hold microphone handoff indefinitely", async (t) => {
