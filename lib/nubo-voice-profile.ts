@@ -89,6 +89,10 @@ LEO LLM 年輕自然語氣 V15.6.11：
 
 export const NUBO_HOTEL_CORE_INSTRUCTION = `${BASE_NUBO_HOTEL_CORE_INSTRUCTION}\n\n${NUBO_JINXIN_REFERENCE}\n\n${NUBO_GENTLE_HUMAN_CONCIERGE_INSTRUCTION}\n\n${NUBO_HOTEL_PARKING_INSTRUCTION}\n\n${NUBO_HOTEL_PRICING_DATE_INSTRUCTION}\n\n${NUBO_CURRENT_AFFAIRS_INSTRUCTION}`.trim();
 
+export function getKioskPersonalityInstruction(personality: BaseNuboPersonalityId) {
+  return `${getBaseNuboPersonalityInstruction(personality, { styleOnly: true })}\n${NUBO_GENTLE_HUMAN_CONCIERGE_INSTRUCTION}`;
+}
+
 export function getNuboPersonalityInstruction(
   personality: BaseNuboPersonalityId,
 ) {

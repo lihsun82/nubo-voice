@@ -7,6 +7,7 @@ import {
 } from "@/lib/nubo-language-mode";
 import {
   getNuboPersonalityInstruction,
+  getKioskPersonalityInstruction,
   readNuboVoiceProfile,
 } from "@/lib/nubo-voice-profile";
 import {
@@ -58,11 +59,13 @@ function configureGeminiSetupPayload(value: string) {
     },
   };
 
-  const personality = getNuboPersonalityInstruction(profile.personality);
   const tuning = readNuboVoiceTuning();
   const performance = buildNuboVoicePerformanceInstruction(tuning);
   const parts = setup.systemInstruction?.parts;
   const includesKioskLanguage = Array.isArray(parts) && parts.some(({ text }) => hasNuboKioskLanguageInstruction(text ?? ""));
+  const personality = includesKioskLanguage
+    ? getKioskPersonalityInstruction(profile.personality)
+    : getNuboPersonalityInstruction(profile.personality);
   const language = includesKioskLanguage ? "" : buildNuboLanguageInstruction(readNuboLanguageMode());
   const sharedInstruction = [
     `${PROFILE_MARKER}\n${personality}`,

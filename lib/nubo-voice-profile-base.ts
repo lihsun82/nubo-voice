@@ -276,6 +276,7 @@ NUBO 核心角色（所有語音模式共同遵守）：
 
 export function getNuboPersonalityInstruction(
   personality: NuboPersonalityId,
+  options: { styleOnly?: boolean } = {},
 ) {
   const common = `
 語音表達共同規則：
@@ -314,6 +315,7 @@ export function getNuboPersonalityInstruction(
 `,
   };
 
+  if (options.styleOnly) return instructions[personality].trim();
   return `${NUBO_HOTEL_CORE_INSTRUCTION}\n\n${common}\n${instructions[personality]}`.trim();
 }
 

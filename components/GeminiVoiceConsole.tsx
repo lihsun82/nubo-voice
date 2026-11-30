@@ -10,12 +10,12 @@ import { preconnect } from "react-dom";
 import { sendTranscriptToNameAlert } from "@/lib/nubo-name-alert-client";
 import { isNuboNameAlertText, startNuboBackgroundNameListener } from "@/lib/nubo-background-name-listener";
 import { MicrophonePcmStream, PcmPlaybackQueue } from "@/lib/browser-audio";
+import { GUEST_GUIDE_TOOL, KIOSK_MAP_TOOL, KIOSK_CONCIERGE_INSTRUCTION, isKioskTool, readGuestGuide } from "@/lib/nubo-kiosk-session";
 import { NuboLiveAudioInput } from "@/lib/nubo-live-audio-input";
 import { finishIncomingAudioTurn, recordIncomingAudioChunk, recordServerInterruption, recordSocketBuffer, recordUnexpectedDisconnect, recordVoiceLatency, resetVoiceReplyLatency, startVoiceDiagnostics } from "@/lib/nubo-voice-diagnostics";
 import {
   executeNuboBrowserTool,
   geminiFunctionDeclarations,
-  geminiSystemInstruction,
   type FunctionCall,
 } from "@/lib/browser-nubo-tools-line";
 import { runLocalVoiceCommand } from "@/lib/local-voice-commands";
@@ -814,10 +814,14 @@ export function GeminiVoiceConsole() {
         return { ok: true, shown: true, floor };
       }
 
+      const musicEnabled = getNuboGuestConfigSnapshot().musicEnabled;
       async function executeVoiceTool(call: FunctionCall) {
+        if (call.name === GUEST_GUIDE_TOOL.name) return readGuestGuide(call.args?.topic);
         if (call.name === BOOKING_HANDOFF_TOOL.name) return bookingHandoff.request(call.args ?? {}, configuredBookingLink);
         if (call.name === ROOM_PHOTO_TOOL.name) return showRoomPhotos(call.args?.roomCode);
-        if (!call.name || !LOOKUP_CUE_TOOLS.has(call.name)) return executeNuboBrowserTool(call);
+        if (!call.name || !isKioskTool(call.name, musicEnabled)) return { ok: false, error: "tool_unavailable" };
+        if (call.name === KIOSK_MAP_TOOL.name && call.args?.app !== "maps") return { ok: false, error: "app_unavailable" };
+        if (!LOOKUP_CUE_TOOLS.has(call.name)) return executeNuboBrowserTool(call);
         const queryStartedAt = performance.now();
         const language = spokenTurnLanguage === "nan" || spokenTurnLanguage === "zh" ? spokenTurnLanguage : null;
         const cue = language && lookupCueAudioRef.current[language];
@@ -843,20 +847,21 @@ export function GeminiVoiceConsole() {
         if (socketRef.current !== socket) return;
         socketOpenedAt = performance.now();
         recordVoiceLatency("webSocket", socketOpenedAt - socketCreatedAt);
-        const musicEnabled = getNuboGuestConfigSnapshot().musicEnabled;
         const sessionClockInstruction = formatNuboSessionClockInstruction(tokenData.clock);
         const lookupCueInstruction = lookupCueAudioRef.current.zh || lookupCueAudioRef.current.nan
           ? "【查房與查訂單的進度】條件齊全時直接呼叫 PMS。櫃檯會視需要以本輪已辨識的國語或台語播放簡短等待提示，收到結果後用旅客本輪的語言報重點。"
           : "";
-        const sessionInstruction = [NUBO_KIOSK_LANGUAGE_INSTRUCTION, geminiSystemInstruction, sessionClockInstruction, BOOKING_SUPPORT_INSTRUCTION, BOOKING_FLOW, lookupCueInstruction, ROOM_PHOTO_GUIDANCE, GREETING_INSTRUCTION,
+        const sessionInstruction = [NUBO_KIOSK_LANGUAGE_INSTRUCTION, KIOSK_CONCIERGE_INSTRUCTION, sessionClockInstruction, BOOKING_SUPPORT_INSTRUCTION, BOOKING_FLOW, lookupCueInstruction, ROOM_PHOTO_GUIDANCE, GREETING_INSTRUCTION,
           openingLanguage && `The local recording says “${NUBO_KIOSK_GREETINGS[openingLanguage]}”. If that recording is all you hear, stay silent. If a guest speaks over it, answer just the guest.`,
           bookingAckAudioRef.current && "【第一次訂房接待】旅客只說『我要訂房』時，櫃檯已負責應聲。用國語回答時從『請問』開始，直接問缺少的入住資料，省略『好的』『沒問題』等開場。"]
           .filter(Boolean).join("\n\n");
         const tools = geminiFunctionDeclarations
-          .filter((tool) => musicEnabled || (tool.name !== "open_youtube" && tool.name !== "control_youtube"))
-          .map((tool) => isGemini38Live && tool.name === "notify_arrival_intent"
-            ? { ...tool, behavior: "NON_BLOCKING" }
-            : tool);
+          .filter((tool) => isKioskTool(tool.name, musicEnabled))
+          .map((tool) => {
+            if (tool.name === KIOSK_MAP_TOOL.name) return KIOSK_MAP_TOOL;
+            if (isGemini38Live && tool.name === "notify_arrival_intent") return { ...tool, behavior: "NON_BLOCKING" };
+            return tool;
+          });
         socket.send(
           JSON.stringify({
             setup: {
@@ -865,7 +870,7 @@ export function GeminiVoiceConsole() {
               systemInstruction: { parts: [{ text: musicEnabled
                 ? sessionInstruction
                 : `旅客模式暫時不提供音樂或 YouTube 播放。被要求播放時，簡短說明目前未開放；不要開啟音樂、影片或相關網站。\n\n${sessionInstruction}` }] },
-              tools: [{ functionDeclarations: [...tools, ROOM_PHOTO_TOOL, BOOKING_HANDOFF_TOOL] }],
+              tools: [{ functionDeclarations: [...tools, ROOM_PHOTO_TOOL, BOOKING_HANDOFF_TOOL, GUEST_GUIDE_TOOL] }],
               inputAudioTranscription: {},
               outputAudioTranscription: {},
               contextWindowCompression: { slidingWindow: {} },
