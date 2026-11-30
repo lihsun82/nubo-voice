@@ -3,11 +3,14 @@ import argparse
 import array
 import asyncio
 import base64
+import io
 import json
+import math
 import os
 from pathlib import Path
 import socket
 import subprocess
+import wave
 from urllib.parse import urlsplit
 
 from playwright.async_api import async_playwright
@@ -21,6 +24,26 @@ def speech(text, rate, fmt):
         "ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", f"flite=text='{text}'",
         "-ac", "1", "-ar", str(rate), "-f", fmt, "pipe:1",
     ])
+
+
+def includes_syllable(source, captured):
+    """Find a voiced 30 ms excerpt even if the capture clock shifts by a few samples."""
+    size = 480
+    if len(source) < size or len(captured) < size:
+        return False
+    start = max(range(0, len(source) - size + 1, 80),
+                key=lambda pos: sum(v * v for v in source[pos:pos + size:8]))
+    reference = source[start:start + size:8]
+    reference_energy = sum(v * v for v in reference)
+    if not reference_energy:
+        return False
+    for pos in range(len(captured) - size + 1):
+        segment = captured[pos:pos + size:8]
+        dot = sum(a * b for a, b in zip(reference, segment))
+        energy = sum(v * v for v in segment)
+        if energy and dot > .8 * math.sqrt(reference_energy * energy):
+            return True
+    return False
 
 
 # Identify the welcome by its actual asset URL. Observe samples on the playback
@@ -67,7 +90,9 @@ AudioBufferSourceNode.prototype.start = function(...args) {
 const connect = AudioNode.prototype.connect;
 AudioNode.prototype.connect = function(...args) {
   const result = connect.apply(this, args);
-  if (!(this instanceof AudioWorkletNode) || args[0] !== this.context.destination) return result;
+  const replyNode = this instanceof AudioWorkletNode ||
+    (probe.answerSent && this instanceof AudioBufferSourceNode);
+  if (!replyNode || args[0] !== this.context.destination) return result;
   const analyser = this.context.createAnalyser();
   analyser.fftSize = 512;
   connect.call(this, analyser);
@@ -110,6 +135,7 @@ async def verify(browser, origin, drop_first, question_wav, answer_pcm):
         await ctx.route("**/*", route)
         sockets = voiced_frames = reminders = 0
         transcribed = False
+        captured = array.array("h")
 
         async def connect(ws):
             nonlocal sockets
@@ -130,6 +156,8 @@ async def verify(browser, origin, drop_first, question_wav, answer_pcm):
                 if "audio" in frame:
                     samples = array.array("h")
                     samples.frombytes(base64.b64decode(frame["audio"]["data"]))
+                    if not transcribed:
+                        captured.extend(samples)
                     if samples and max(samples) > 500:
                         voiced_frames += 1
                 if frame.get("audioStreamEnd") and voiced_frames >= 3 and not transcribed:
@@ -172,6 +200,13 @@ async def verify(browser, origin, drop_first, question_wav, answer_pcm):
         assert sockets == (2 if drop_first else 1) and reminders == 1, (sockets, reminders)
         assert stats["questions"] == stats["mics"] == 1 and stats["sameSpeaker"], stats
         assert stats["readyBeforeGreeting"] and 0 < stats["latency"] < 10000, stats
+        with wave.open(io.BytesIO(question_wav)) as fixture:
+            words = array.array("h", fixture.readframes(fixture.getnframes()))
+        # The recognizer must receive both ends of the question even on a busy tablet.
+        voiced = [i for i, sample in enumerate(words) if abs(sample) > 600]
+        assert voiced, "empty fixture"
+        for pos in (voiced[0], max(voiced[0], voiced[-1] - 3200)):
+            assert includes_syllable(words[pos:pos + 3200], captured), "dropped part of the question"
         print("First spoken answer", {"retryDuringDial": drop_first, **stats})
     finally:
         for task in handlers:

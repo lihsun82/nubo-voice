@@ -5,7 +5,6 @@ import { createKioskOrbRenderer } from "@/lib/nubo-kiosk-orb-renderer";
 import type { NuboVoicePhase } from "@/lib/nubo-voice-phase";
 
 const SIZE = 220;
-const FRAME_INTERVAL = 1000 / 30;
 
 export function NuboKioskOrb({ phase }: { phase: NuboVoicePhase }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -22,7 +21,9 @@ export function NuboKioskOrb({ phase }: { phase: NuboVoicePhase }) {
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
 
-    const drawOrb = createKioskOrbRenderer(ctx);
+    const touchScreen = navigator.maxTouchPoints > 0 || window.matchMedia("(pointer: coarse)").matches;
+    const frameInterval = 1000 / (touchScreen ? 15 : 30);
+    const drawOrb = createKioskOrbRenderer(ctx, touchScreen);
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     const levels = {
       input: { value: 0, at: -Infinity },
@@ -46,7 +47,7 @@ export function NuboKioskOrb({ phase }: { phase: NuboVoicePhase }) {
       if (!onscreen || document.hidden || !ctx) return;
       const current = phaseRef.current;
       const elapsed = timestamp - lastPaint;
-      if (needsResize || elapsed >= FRAME_INTERVAL - 0.5 || motion.matches || current !== previousPhase) {
+      if (needsResize || elapsed >= frameInterval - 0.5 || motion.matches || current !== previousPhase) {
         if (needsResize) {
           const { canvas } = ctx;
           const dpr = Math.min(window.devicePixelRatio || 1, 2);
