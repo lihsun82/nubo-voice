@@ -51,6 +51,9 @@ export async function POST(request: NextRequest) {
     }
     return NextResponse.json(result, { headers });
   } catch (error) {
+    if (error instanceof PmsLiveError && error.code === "room_readiness_unverified") {
+      return NextResponse.json({ error: error.code }, { status: 503, headers });
+    }
     if (!floorQuery && error instanceof PmsLiveError && error.code === "invalid_query") {
       console.warn("[pms/rest-availability] upstream rejected valid rest query");
       const crossesMidnight = restCrossesTaipeiMidnight(body.startAt as string, body.durationMinutes as number, requestedAt);

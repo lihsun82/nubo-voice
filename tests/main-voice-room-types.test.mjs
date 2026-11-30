@@ -11,7 +11,7 @@ const roomTypes = [
   { code: "D", name: "大床雙人房", availableCount: 0 },
   { code: "T", name: "雙床雙人房", availableCount: 2 },
 ];
-const day = offset => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+const day = offset => new Date(Date.now() + 8 * 3600000 + offset * 86400000).toISOString().slice(0, 10);
 
 for (const [path, query, env] of [
   ["availability", { checkIn: day(1), checkOut: day(3), adults: 2 }, "NUBO_PMS_AVAILABILITY_URL"],
@@ -88,3 +88,52 @@ for (const [path, query, env] of [
     assert.equal(fetchMock.mock.callCount(), beforeInvalid);
   });
 }
+
+test("today's guest inventory uses only rooms ready for this stay and never guesses from sellable totals", async t => {
+  process.env.NUBO_PMS_AVAILABILITY_URL = "https://demo-pms.example/availability";
+  process.env.NUBO_PMS_AVAILABILITY_TOKEN = token;
+  process.env.NUBO_PMS_PUSH_TOKEN = token;
+  const { POST } = require("../.next/server/app/api/pms/v1/availability/route.js").routeModule.userland;
+  const query = { checkIn: day(0), checkOut: day(1), adults: 4 };
+  const quad = { code: "NF", name: "星域閣樓四人房", availableCount: 2 };
+  let rows = [quad];
+  t.mock.method(globalThis, "fetch", async (_url, options) => {
+    assert.equal(options.headers["X-Nubo-Readiness"], "front-desk-ready-v1");
+    return Response.json({ ...query, propertyId, covered: true, inventoryView: view,
+      asOf: new Date().toISOString(), roomTypes: rows });
+  });
+  async function lookup() {
+    const req = new Request("https://nubo.ainubo.com/api/pms/v1/availability", {
+      method: "POST", headers: { Origin: "https://nubo.ainubo.com", "Content-Type": "application/json",
+        Accept: "application/vnd.nubosci.room-types.v1+json" }, body: JSON.stringify(query),
+    });
+    req.cookies = new Map();
+    const result = await POST(req);
+    return [result.status, await result.json()];
+  }
+  for (const invalid of [undefined, null, -1, .5, 3]) {
+    rows = [{ ...quad, readyAvailableCount: invalid }];
+    assert.deepEqual(await lookup(), [503, { error: "room_readiness_unverified" }]);
+  }
+  for (const ready of [0, 1, 2]) {
+    rows = [{ ...quad, readyAvailableCount: ready }];
+    const [status, result] = await lookup();
+    assert.equal(status, 200);
+    assert.deepEqual(result.roomTypes, [{ ...quad, availableCount: ready }]);
+  }
+  for (const state of ["departure", "dirty", "occupied", "blocked", "rest", "arrival"]) {
+    rows = [{ ...quad, sellableRoomStates: [state, "dirty"] }];
+    assert.equal((await lookup())[1].roomTypes[0].availableCount, 0, state);
+  }
+  rows = [{ ...quad, sellableRoomStates: ["dirty", "ready"] }];
+  assert.equal((await lookup())[1].roomTypes[0].availableCount, 1);
+  for (const inconsistent of [
+    { sellableRoomStates: ["ready"] }, { sellableRoomStates: ["ready", "unknown"] },
+    { sellableRoomStates: ["dirty", "occupied"], readyAvailableCount: 2 },
+  ]) {
+    rows = [{ ...quad, ...inconsistent }];
+    assert.deepEqual(await lookup(), [503, { error: "room_readiness_unverified" }]);
+  }
+  rows = [{ ...quad, availableCount: 0 }];
+  assert.equal((await lookup())[1].roomTypes[0].availableCount, 0);
+});

@@ -191,6 +191,7 @@ function getJinxinRoomRates(args: Record<string, unknown>) {
   return {
     ok: true,
     type: "reference_rate",
+    inventoryConfirmed: false,
     currency: "TWD",
     date: date || null,
     rooms: rooms.map(([code, name, monThu, fri, sat, sun]) => ({
@@ -301,6 +302,10 @@ export async function executeNuboBrowserTool(call: FunctionCall) {
       return { ...fallback, code: "cross_midnight_rest_needs_confirmation", inventoryConfirmed: false,
         ...(threeHours ? { referenceTwd: 890 } : {}),
         speechText: (threeHours ? "三小時 890 元。" : "") + "這段休息時間跨午夜，請透過右上角的聯絡卡請飯店確認房況。" };
+    }
+    if (result?.error === "room_readiness_unverified") {
+      return { ...fallback, code: result.error, inventoryConfirmed: false,
+        speechText: "目前無法確認已整理好、可以入住的房間，請讓櫃檯為您確認。" };
     }
     if (result?.error === "floor_inventory_unavailable") {
       return { ...fallback, code: result.error, speechText: `目前無法確認符合設備需求的空房，請聯絡櫃檯 ${companyPhone}。` };

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { allowPmsQuery } from "@/lib/pms-query-auth";
 import { consumeHotelKioskInventoryBudget, isHotelKioskInventoryRequest } from "@/lib/pms-kiosk-inventory-auth";
 import { findPmsAvailability, validPmsQueryDateRange } from "@/lib/pms-snapshot";
-import { guestRoomTypeView, queryLivePmsAvailability } from "@/lib/pms-live-availability";
+import { PmsLiveError, guestRoomTypeView, queryLivePmsAvailability } from "@/lib/pms-live-availability";
 import { floorsForRequiredAmenities, guestRoomTypeFloorView } from "@/lib/pms-facility-floors";
 
 export const runtime = "nodejs";
@@ -40,7 +40,10 @@ export async function POST(request: NextRequest) {
   let result;
   try {
     result = await queryLivePmsAvailability(checkIn as string, checkOut as string, adults as number, fetch, true, floors);
-  } catch {
+  } catch (error) {
+    if (error instanceof PmsLiveError && error.code === "room_readiness_unverified") {
+      return NextResponse.json({ error: error.code }, { status: 503, headers });
+    }
     return NextResponse.json({ error: floorQuery ? "floor_inventory_unavailable" : "pms_data_unavailable" }, { status: 503, headers });
   }
   if (floorQuery && (!result?.covered || !result.roomTypes?.length)) {

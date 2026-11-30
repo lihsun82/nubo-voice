@@ -1,5 +1,5 @@
 import { PMS_PROPERTY_ID } from "./pms-snapshot.ts";
-import { guestRoomTypeView, PmsLiveError, rejectPmsResponse, roomTypesFrom } from "./pms-live-availability.ts";
+import { isTaipeiArrivalToday, readyRoomPolicy, guestRoomTypeView, PmsLiveError, rejectPmsResponse, roomTypesFrom } from "./pms-live-availability.ts";
 import { guestRoomTypeFloorView, hasPmsFloorScope } from "./pms-facility-floors.ts";
 
 const START_AT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00(?:Z|[+-]\d{2}:\d{2})$/;
@@ -46,6 +46,7 @@ export async function queryLivePmsRestAvailability(
   const requestedAt = Date.now();
   const floorQuery = floors.length > 0;
   const byRoomType = guestRoomTypes || floorQuery;
+  const requireReady = byRoomType && isTaipeiArrivalToday(startAt, new Date(requestedAt));
   const inventoryView = floorQuery ? guestRoomTypeFloorView : guestRoomTypeView;
   const response = await fetcher(endpoint.url, {
     method: "POST",
@@ -53,6 +54,7 @@ export async function queryLivePmsRestAvailability(
       Authorization: `Bearer ${endpoint.token}`,
       "Content-Type": "application/json",
       Accept: "application/json",
+      ...(requireReady ? { "X-Nubo-Readiness": readyRoomPolicy } : {}),
       ...(byRoomType ? { "X-Nubo-Inventory-View": inventoryView } : {}),
     },
     body: JSON.stringify({ propertyId: PMS_PROPERTY_ID, startAt, durationMinutes, ...(floorQuery ? { floors } : {}) }),
@@ -101,6 +103,6 @@ export async function queryLivePmsRestAvailability(
     asOf: result.asOf,
   };
   return byRoomType
-    ? { ...interval, inventoryView, roomTypes: roomTypesFrom(result.roomTypes, floors), ...(floorQuery ? { floors } : {}) }
+    ? { ...interval, inventoryView, roomTypes: roomTypesFrom(result.roomTypes, floors, requireReady), ...(floorQuery ? { floors } : {}) }
     : { ...interval, availableCount: result.availableCount as number };
 }

@@ -54,6 +54,20 @@ NUBO 主站的住宿與休息查房可傳 `requiredAmenities`。語音伺服器�
 `inventoryView` 及彙總 `roomTypes`。包含可售數為零的房型，讓 NUBO 能區分無房與資料缺漏。
 尚未提供樓層結果時回報無法確認並顯示聯絡卡。憑證、回應欄位與權限仍限唯讀房型存量。
 
+### 當日入住及休息的空房就緒數
+
+台灣當日入住或開始休息的房型查詢會送出 `X-Nubo-Readiness: front-desk-ready-v1`。
+PMS 應先用原查詢的館別、日期範圍、入住人數、樓層、封房及訂單分配找出可售實體房，再逐房與櫃檯房況板核對。
+待退房（含逾期未退）、待整理、已入住、休息使用中、封房、已預留給其他旅客的客房，皆不能算入當下可入住間數。
+前台完成退房、清潔、解除封房後，下次查詢應反映最新異動。
+
+PMS 的每筆 `roomTypes[]` 可提供 `readyAvailableCount`（符合本次條件且已就緒的整數），
+或以 `sellableRoomStates` 提供每間可售候選房的櫃檯狀態碼，兩者皆提供時必須一致。
+狀態碼沿用 PMS 房況板的 `ready`、`departure`、`dirty`、`occupied`、`rest`、`blocked`、`arrival`，
+只有 `ready` 計入。狀態數須與該房型 `availableCount` 相符，不需傳房號或住客資料。
+本次可售數為零可直接確認無房。正數缺少就緒依據時，語音查詢回報 `room_readiness_unverified` 並由櫃檯確認。
+未來房晚仍依該住宿期間的訂單與封房交集判斷。語音房價表僅供報價。
+
 ### 客房照片的樓層
 
 在可售的 `roomTypes[]` 項目中，PMS 可回傳 `photoFloor`（例如 `"6F"`）或實際樓層。若 PMS 回傳 `roomNumber: "601"`，NUBO 伺服器只把 `photoFloor: "6F"` 傳給語音與相簿。多個可售房間跨樓層時，須以 PMS 明確推薦的房間為準。只有房型總數時，相簿讓旅客選擇樓層。已核對的訂單也可透過原有的 PMS 快照提供同一欄位。

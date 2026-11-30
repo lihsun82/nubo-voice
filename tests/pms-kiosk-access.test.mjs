@@ -40,7 +40,7 @@ function responseBody(path) {
     propertyId,
     inventoryView: "guest-room-types-v1",
     asOf: new Date().toISOString(),
-    roomTypes,
+    roomTypes: roomTypes.map(row => ({ ...row, readyAvailableCount: row.availableCount })),
     ...(path === "availability" ? { ...stayQuery, covered: true } :
       { startAt: new Date().toISOString(), durationMinutes: 120 }),
   };
@@ -113,7 +113,7 @@ for (const [path, body] of [
 for (const [path, query] of [["availability", stayQuery], ["rest-availability", restQuery]]) {
   test(path + " returns the verified album floor without the physical room number", async t => {
     t.mock.method(globalThis, "fetch", async () => Response.json({
-      ...responseBody(path), roomTypes: [{code:"CD",name:"智享雙人房",availableCount:1,roomNumber:"601"}],
+      ...responseBody(path), roomTypes: [{code:"CD",name:"智享雙人房",availableCount:1,readyAvailableCount:1,roomNumber:"601"}],
     }));
     const response = await route(path).POST(input(path, query));
     assert.equal(response.status,200);

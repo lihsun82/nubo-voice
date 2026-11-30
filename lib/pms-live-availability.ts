@@ -1,3 +1,4 @@
+import { getNuboClockSnapshot } from "./nubo-clock.ts";
 import { pmsPhotoFloor } from "./pms-photo-floor.ts";
 import type { RoomPhotoFloor } from "./nubo-room-photos.ts";
 import { PMS_PROPERTY_ID } from "./pms-snapshot.ts";
@@ -5,9 +6,18 @@ import { guestRoomTypeFloorView, hasPmsFloorScope } from "./pms-facility-floors.
 
 type RoomType = { code: string; name: string; availableCount: number; photoFloor?: RoomPhotoFloor };
 export const guestRoomTypeView = "guest-room-types-v1";
+export const readyRoomPolicy = "front-desk-ready-v1";
+
+export function isTaipeiArrivalToday(value: string, now = new Date()) {
+  const today = getNuboClockSnapshot("Asia/Taipei", now).localDate;
+  if (value === "now") return true;
+  if (/^\d{4}-\d{2}-\d{2}$/u.test(value)) return value === today;
+  const at = new Date(value);
+  return Number.isFinite(at.getTime()) && getNuboClockSnapshot("Asia/Taipei", at).localDate === today;
+}
 
 export class PmsLiveError extends Error {
-  readonly code: "pms_data_unavailable" | "room_catalogue_incomplete" | "room_type_breakdown_unavailable" | "room_type_allocation_unavailable" | "floor_inventory_unavailable" | "invalid_query" | "rate_limited";
+  readonly code: "pms_data_unavailable" | "room_catalogue_incomplete" | "room_type_breakdown_unavailable" | "room_type_allocation_unavailable" | "floor_inventory_unavailable" | "room_readiness_unverified" | "invalid_query" | "rate_limited";
   constructor(code: PmsLiveError["code"]) {
     super(code);
     this.code = code;
@@ -48,7 +58,29 @@ function configuredEndpoint() {
   return { url: url.toString(), token };
 }
 
-export function roomTypesFrom(value: unknown, floors: readonly number[] = []): RoomType[] {
+// The optional status list covers the PMS's exact allocatable room set for
+// this room type, occupancy, interval and any floor constraints.
+const frontDeskStates = new Set(["ready", "departure", "dirty", "occupied", "blocked", "rest", "arrival"]);
+function readyRoomCount(row: Record<string, unknown>, sellable: number) {
+  let count = row.readyAvailableCount;
+  if (row.sellableRoomStates !== undefined) {
+    const states = row.sellableRoomStates;
+    if (!Array.isArray(states) || states.length !== sellable ||
+        states.some(state => typeof state !== "string" || !frontDeskStates.has(state))) {
+      throw new PmsLiveError("room_readiness_unverified");
+    }
+    const ready = states.filter(state => state === "ready").length;
+    if (count !== undefined && count !== ready) throw new PmsLiveError("room_readiness_unverified");
+    count = ready;
+  }
+  if (count === undefined && sellable === 0) return 0;
+  if (typeof count !== "number" || !Number.isInteger(count) || count < 0 || count > sellable) {
+    throw new PmsLiveError("room_readiness_unverified");
+  }
+  return count;
+}
+
+export function roomTypesFrom(value: unknown, floors: readonly number[] = [], requireReady = false): RoomType[] {
   if (!Array.isArray(value) || value.length > 60) throw new Error("pms_live_invalid_response");
   return value.map((item) => {
     if (!item || typeof item !== "object" || Array.isArray(item)) {
@@ -61,12 +93,15 @@ export function roomTypesFrom(value: unknown, floors: readonly number[] = []): R
         (row.availableCount as number) > 1000) {
       throw new Error("pms_live_invalid_response");
     }
-    const photoFloor = row.availableCount === 0 ? null : pmsPhotoFloor(row, floors);
+    const sellable = row.availableCount as number;
+    const count = requireReady ? readyRoomCount(row, sellable) : sellable;
+    // A photo tied to a merely sellable room may belong to an unready floor.
+    const photoFloor = count > 0 && count === sellable ? pmsPhotoFloor(row, floors) : null;
     return {
       ...(photoFloor ? { photoFloor } : {}),
       code: row.code.trim(),
       name: row.name.trim(),
-      availableCount: row.availableCount as number,
+      availableCount: count,
     };
   });
 }
@@ -83,6 +118,7 @@ export async function queryLivePmsAvailability(
   if (!endpoint) return null;
 
   const floorQuery = floors.length > 0;
+  const requireReady = (guestRoomTypes || floorQuery) && isTaipeiArrivalToday(checkIn);
   const inventoryView = floorQuery ? guestRoomTypeFloorView : guestRoomTypeView;
   const response = await fetcher(endpoint.url, {
     method: "POST",
@@ -90,6 +126,7 @@ export async function queryLivePmsAvailability(
       Authorization: `Bearer ${endpoint.token}`,
       "Content-Type": "application/json",
       Accept: "application/json",
+      ...(requireReady ? { "X-Nubo-Readiness": readyRoomPolicy } : {}),
       ...(guestRoomTypes || floorQuery ? { "X-Nubo-Inventory-View": inventoryView } : {}),
     },
     body: JSON.stringify({ propertyId: PMS_PROPERTY_ID, checkIn, checkOut, adults, ...(floorQuery ? { floors } : {}) }),
@@ -131,7 +168,7 @@ export async function queryLivePmsAvailability(
     ready: true as const,
     covered: true as const,
     asOf: result.asOf,
-    roomTypes: roomTypesFrom(result.roomTypes, floors),
+    roomTypes: roomTypesFrom(result.roomTypes, floors, requireReady),
     source: "live" as const,
     ...(guestRoomTypes || floorQuery ? { inventoryView } : {}),
     ...(floorQuery ? { floors } : {}),

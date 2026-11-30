@@ -35,7 +35,7 @@ test("live PMS lookup requires a matching fresh response and booking link stays 
   const responseBody = () => ({
     propertyId, checkIn, checkOut, adults: 2, asOf: new Date().toISOString(),
     inventoryView: "guest-room-types-v1",
-    roomTypes: [{ code: "TEST", name: "測試房型", availableCount: 2 }],
+    roomTypes: [{ code: "TEST", name: "測試房型", availableCount: 2, readyAvailableCount: 2 }],
   });
 
   await t.test("queries PMS at the time of request", async (t) => {
