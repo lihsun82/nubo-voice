@@ -19,7 +19,7 @@ import {
 } from "@/lib/nubo-kiosk-language";
 import type { NuboVoicePhase } from "@/lib/nubo-voice-phase";
 
-const GUEST_SERVICE_URL = "https://nubosci.ainubohub.com/";
+const HOTEL_WEBSITE_URL = "https://ainubohotels.com/";
 const FOOD_MAP_URL = "https://www.google.com/maps/search/?api=1&query=" +
   encodeURIComponent("台中市北區錦新街18號附近美食");
 const GUEST_WIFI = { network: "NUBO-Hotels🌞", password: "0422231157" };
@@ -161,9 +161,8 @@ type Props = {
   sleeping?: boolean;
   canCancelDial?: boolean;
   onToggleCall: (language: NuboKioskLanguage) => void;
-  bookingUrl?: string;
-  bookingBlocked?: boolean;
-  onBookingClick?: () => void;
+  blockedBookingUrl?: string;
+  onBookingClick?: (url: string) => void;
   roomPhotoRequest?: RoomPhotoRequest | null;
   onPhotoBrowsingChange: (open: boolean) => void;
   getRoomPhotoFloor?: () => RoomPhotoFloor | null;
@@ -172,8 +171,8 @@ type Props = {
 };
 
 export function NuboConciergeKiosk({
-  state, transcript, error, sleeping, canCancelDial, onToggleCall, bookingUrl = GUEST_SERVICE_URL,
-  bookingBlocked, onBookingClick, contact, roomPhotoRequest, getRoomPhotoFloor, onPhotoBrowsingChange, children,
+  state, transcript, error, sleeping, canCancelDial, onToggleCall, blockedBookingUrl,
+  onBookingClick, contact, roomPhotoRequest, getRoomPhotoFloor, onPhotoBrowsingChange, children,
 }: Props) {
   const { language, preference } = useNuboKioskLanguage();
   const openDuringCall = (event: MouseEvent<HTMLAnchorElement>) => {
@@ -181,7 +180,7 @@ export function NuboConciergeKiosk({
     if (tryNativeAndroidLaunch(event.currentTarget.href, "網站")) event.preventDefault();
   };
   const openBooking = (event: MouseEvent<HTMLAnchorElement>) => {
-    onBookingClick?.();
+    onBookingClick?.(event.currentTarget.href);
     openDuringCall(event);
   };
   const manualBookingLabel = { zh: "點此開啟訂房／入住頁", en: "Open booking / check-in", ja: "予約・チェックイン画面を開く",
@@ -326,7 +325,7 @@ export function NuboConciergeKiosk({
             </button>
           </section>
           <div className="nubo-kiosk-dock">
-            <a href={bookingUrl} onClick={openBooking} target="_blank" rel="noopener noreferrer">{bookingBlocked ? manualBookingLabel[language] : copy.hints[0]}</a>
+            <a href={blockedBookingUrl ?? HOTEL_WEBSITE_URL} onClick={openBooking} target="_blank" rel="noopener noreferrer">{blockedBookingUrl ? manualBookingLabel[language] : copy.hints[0]}</a>
             <NuboPhoneAction state={inCall ? "connected" : state} onClick={() => onToggleCall(language)} kioskLabels={copy.controls} />
             <a href={FOOD_MAP_URL} onClick={openDuringCall} target="_blank" rel="noopener noreferrer">{copy.hints[1]}</a>
           </div>
@@ -341,7 +340,7 @@ export function NuboConciergeKiosk({
           <nav aria-labelledby="nubo-kiosk-services-title" className="nubo-kiosk-services">
             <h2 id="nubo-kiosk-services-title">{copy.services}</h2>
             <div className="nubo-kiosk-grid">
-              <a className="nubo-kiosk-tile" href={bookingUrl} onClick={openBooking} target="_blank" rel="noopener noreferrer">{card(0, "key")}</a>
+              <a className="nubo-kiosk-tile" href={HOTEL_WEBSITE_URL} onClick={openBooking} target="_blank" rel="noopener noreferrer">{card(0, "key")}</a>
               <button className="nubo-kiosk-tile nubo-kiosk-cyan" type="button" onClick={openContact}
                 aria-expanded={contactVisible} aria-controls="nubo-kiosk-contact">{card(1, "qr")}</button>
               <a className="nubo-kiosk-tile" href={FOOD_MAP_URL} onClick={openDuringCall} target="_blank" rel="noopener noreferrer">{card(2, "map")}</a>

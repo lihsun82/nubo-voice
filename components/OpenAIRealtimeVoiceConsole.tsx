@@ -676,9 +676,8 @@ export function OpenAIRealtimeVoiceConsole({
       onPhotoBrowsingChange={onPhotoBrowsingChange}
       roomPhotoRequest={roomPhotoRequest}
       getRoomPhotoFloor={() => bookingHandoff.roomPhotoFloor()}
-      bookingUrl={bookingPage.url}
-      bookingBlocked={bookingPage.blocked}
-      onBookingClick={() => bookingHandoff.manual(bookingPage.url)}
+      blockedBookingUrl={bookingPage.blocked ? bookingPage.url : undefined}
+      onBookingClick={(url) => bookingHandoff.manual(url)}
       sleeping={ecoMode === "sleeping"}
       onToggleCall={() => void (state === "connected" ? disconnect() : startWithCallTones())}
     >

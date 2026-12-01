@@ -1842,9 +1842,8 @@ void runLocalVoiceCommand(trimmedUserText)              .then((command) => {
       canCancelDial={callActiveRef.current}
       transcript={kioskResponse}
       error={error}
-      bookingUrl={bookingPage.url}
-      bookingBlocked={bookingPage.blocked}
-      onBookingClick={() => bookingHandoff.manual(bookingPage.url)}
+      blockedBookingUrl={bookingPage.blocked ? bookingPage.url : undefined}
+      onBookingClick={(url) => bookingHandoff.manual(url)}
       onPhotoBrowsingChange={onPhotoBrowsingChange}
       roomPhotoRequest={roomPhotoRequest}
       getRoomPhotoFloor={() => bookingHandoff.roomPhotoFloor()}
