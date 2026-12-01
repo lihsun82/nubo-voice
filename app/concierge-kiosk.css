@@ -58,6 +58,29 @@ body:has(.nubo-concierge-shell)::after {
 
 .nubo-concierge-shell .nubo-kiosk-content { flex: 1 0 auto; }
 
+.nubo-concierge-shell .nubo-kiosk-release {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  margin-block-start: auto;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.nubo-kiosk-release img {
+  display: block;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+}
+
+.nubo-kiosk-release span {
+  color: var(--kiosk-muted);
+  white-space: nowrap;
+}
+
 .nubo-concierge-shell .nubo-kiosk-header {
   display: flex;
   align-items: center;
@@ -76,15 +99,11 @@ body:has(.nubo-concierge-shell)::after {
 }
 
 .nubo-concierge-shell .nubo-kiosk-brand-mark {
-  display: grid;
-  place-items: center;
+  display: block;
   width: 29px;
   height: 29px;
   border-radius: 50%;
   flex: 0 0 auto;
-  color: #171305;
-  background: linear-gradient(135deg, var(--kiosk-gold), var(--kiosk-pale));
-  box-shadow: 0 0 20px #d4af3740;
 }
 
 .nubo-concierge-shell .nubo-kiosk-brand h1 {
@@ -314,7 +333,7 @@ body:has(.nubo-concierge-shell)::after {
   background: var(--tile-tint);
   color: var(--tile-accent);
 }
-.nubo-concierge-shell :is(.nubo-kiosk-tile-icon, .nubo-kiosk-brand-mark) svg {
+.nubo-concierge-shell .nubo-kiosk-tile-icon svg {
   width: 17px;
   height: 17px;
 }

@@ -18,6 +18,11 @@ export default function HomePage() {
       <NuboGuestMusicSlot />
       <NuboVoiceConsole />
       <NuboNearbyResults />
+      <footer className="nubo-kiosk-release">
+        <img src="/images/dunray-mark.webp" alt="DUNRAY" width="32" height="32" />
+        <img src="/images/ainubo-hotels-mark.webp" alt="AINUBO HOTELS" width="32" height="32" />
+        <span>DUNRAY . AINUBO16.8V版</span>
+      </footer>
     </main>
   );
 }

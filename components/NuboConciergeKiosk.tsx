@@ -139,7 +139,6 @@ const TIME = new Intl.DateTimeFormat("en-GB", {
 });
 
 const ICONS = {
-  hotel: "M4 21h16M6 21V5h12v16M10 21v-5h4v5M9 8h1m4 0h1m-6 4h1m4 0h1",
   key: "M15.5 3a5.5 5.5 0 0 0-5 7.8L3 18.3V21h3v-2h2v-2h2.5l3.2-3.2A5.5 5.5 0 1 0 15.5 3zM16 7h.01",
   qr: "M3 3h6v6H3zM15 3h6v6h-6zM3 15h6v6H3zM15 15v3h3v3m3-6v3m-6 3h.01M12 12h.01",
   map: "m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zm6-3v15m6-12v15",
@@ -275,7 +274,7 @@ export function NuboConciergeKiosk({
     <section className="nubo-guest-console nubo-concierge" lang={locale}>
       <header className="nubo-kiosk-header">
         <div className="nubo-kiosk-brand">
-          <span className="nubo-kiosk-brand-mark"><Icon name="hotel" /></span>
+          <img className="nubo-kiosk-brand-mark" src="/images/ainubo-hotels-mark.webp" alt="" width="38" height="38" />
           <div><h1>AINUBO</h1><span>{copy.brandRole}</span></div>
         </div>
         <span className="nubo-kiosk-location">{copy.location}</span>
