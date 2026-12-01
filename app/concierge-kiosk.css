@@ -69,10 +69,12 @@ body:has(.nubo-concierge-shell)::after {
   line-height: 1.4;
 }
 
-.nubo-kiosk-release img {
-  display: block;
-  width: 32px;
-  height: 32px;
+.nubo-kiosk-release .nubo-release-wordmark {
+  width: 96px;
+  height: auto;
+}
+
+.nubo-kiosk-release .nubo-release-round-mark {
   border-radius: 50%;
 }
 
