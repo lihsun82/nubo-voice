@@ -7,6 +7,8 @@ const tools = read("lib/browser-nubo-tools-line.ts");
 const voice = read("components/GeminiVoiceConsole.tsx");
 const light = read("app/api/smart-home/light/route.ts");
 const guest = read("app/api/guest-config/route.ts");
+const runtime = read("components/NuboGuestConfigRuntime.tsx");
+const runtimeVersion = read("lib/nubo-runtime-version.ts");
 
 test("room capabilities are enforced while the front desk keeps the global profile", () => {
   assert.match(guest, /if \(!device\?\.room\).*room: null/s);
@@ -16,6 +18,17 @@ test("room capabilities are enforced while the front desk keeps the global profi
   assert.match(tools, /runtime\.room\?\.lightRoom/);
   assert.match(tools, /runtime\.room\?\.weatherLocation/);
   assert.match(voice, /你目前是.*roomConfig\.roomNumber.*assistantName/s);
+});
+
+test("paired X1 tablets detect deployments and reload only after the call is idle", () => {
+  assert.match(guest, /runtimeVersion: getNuboRuntimeVersion|const runtimeVersion = getNuboRuntimeVersion/);
+  assert.match(guest, /X-Nubo-Runtime-Version/);
+  assert.match(runtimeVersion, /RAILWAY_DEPLOYMENT_ID/);
+  assert.match(runtime, /observeNuboRuntimeVersion/);
+  assert.match(runtime, /canApplyNuboRuntimeUpdate/);
+  assert.match(runtime, /nubo-voice-phase/);
+  assert.match(runtime, /nubo:native-foreground/);
+  assert.match(runtime, /window\.location\.reload\(\)/);
 });
 
 test("room light requests are locked to the signed room assignment", () => {

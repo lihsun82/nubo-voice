@@ -3,6 +3,7 @@ export const NUBO_GUEST_MUSIC_ENABLED = false;
 
 export type NuboGuestRuntimeConfig = {
   revision: number;
+  runtimeVersion: string;
   musicEnabled: boolean;
   idleSeconds: number;
   wakeWords: string[];
@@ -21,6 +22,7 @@ export type NuboGuestRuntimeConfig = {
 
 let snapshot: NuboGuestRuntimeConfig = {
   revision: 1,
+  runtimeVersion: "web-local",
   musicEnabled: NUBO_GUEST_MUSIC_ENABLED,
   idleSeconds: 30,
   wakeWords: ["嗨nubo", "嗨 nubo", "ha nubo", "nubo", "兄弟", "有人嗎"],

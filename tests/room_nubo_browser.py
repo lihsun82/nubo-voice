@@ -63,8 +63,11 @@ def run(browser):
     # so re-add the exact signed value without Secure for the remaining checks.
     room.context.add_cookies([{"url": BASE, "name": issued["name"], "value": issued["value"],
                                "httpOnly": True, "secure": False, "sameSite": "Lax"}])
-    config = room.request.get(BASE + "/api/guest-config").json()
+    config_response = room.request.get(BASE + "/api/guest-config")
+    assert config_response.headers["x-nubo-runtime-version"].startswith("web-")
+    config = config_response.json()
     assert "room" in config, (config, room.context.cookies())
+    assert config["runtimeVersion"].startswith("web-")
     assert config["room"] == {
         "roomNumber": "201", "assistantName": "201房 NUBO 語音小姐",
         "weatherEnabled": True, "lightEnabled": True, "weatherLocation": "台中市北區",
