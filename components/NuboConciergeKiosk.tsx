@@ -18,6 +18,7 @@ import {
   type NuboKioskLanguage,
 } from "@/lib/nubo-kiosk-language";
 import type { NuboVoicePhase } from "@/lib/nubo-voice-phase";
+import { getNuboGuestConfigSnapshot } from "@/lib/nubo-guest-features";
 
 const HOTEL_WEBSITE_URL = "https://ainubohotels.com/";
 const FOOD_MAP_URL = "https://www.google.com/maps/search/?api=1&query=" +
@@ -195,6 +196,7 @@ export function NuboConciergeKiosk({
   const [voicePhase, setVoicePhase] = useState<NuboVoicePhase>("idle");
   const [photos, setPhotos] = useState<RoomPhotoRequest | null>(null);
   const [localContactAt, setLocalContactAt] = useState<number | null>(null);
+  const [roomIdentity, setRoomIdentity] = useState(() => getNuboGuestConfigSnapshot().room);
   const copy = COPY[language];
   const browsingPhotos = photos !== null;
   useLayoutEffect(() => {
@@ -202,6 +204,13 @@ export function NuboConciergeKiosk({
     onPhotoBrowsingChange(true);
     return () => onPhotoBrowsingChange(false);
   }, [browsingPhotos, onPhotoBrowsingChange]);
+
+  useEffect(() => {
+    const changed = () => setRoomIdentity(getNuboGuestConfigSnapshot().room);
+    window.addEventListener("nubo:guest-config", changed);
+    changed();
+    return () => window.removeEventListener("nubo:guest-config", changed);
+  }, []);
 
   useEffect(() => {
     if (roomPhotoRequest) setPhotos(roomPhotoRequest);
@@ -232,12 +241,12 @@ export function NuboConciergeKiosk({
     const previousLang = root.lang;
     const previousTitle = document.title;
     root.lang = locale;
-    document.title = copy.title;
+    document.title = roomIdentity ? `${roomIdentity.roomNumber}房 | AINUBO` : copy.title;
     return () => {
       root.lang = previousLang;
       document.title = previousTitle;
     };
-  }, [locale, copy.title]);
+  }, [locale, copy.title, roomIdentity]);
 
   useEffect(() => {
     const tick = () => setClock(new Date());
@@ -274,9 +283,9 @@ export function NuboConciergeKiosk({
       <header className="nubo-kiosk-header">
         <div className="nubo-kiosk-brand">
           <img className="nubo-kiosk-brand-mark" src="/images/ainubo-hotels-mark.webp" alt="" width="38" height="38" />
-          <div><h1>AINUBO</h1><span>{copy.brandRole}</span></div>
+          <div><h1>AINUBO</h1><span>{roomIdentity?.assistantName || copy.brandRole}</span></div>
         </div>
-        <span className="nubo-kiosk-location">{copy.location}</span>
+        <span className="nubo-kiosk-location">{roomIdentity ? `${roomIdentity.roomNumber} 房` : copy.location}</span>
         <time className="nubo-kiosk-clock" dateTime={clock?.toISOString()}>
           <strong>{clock ? TIME.format(clock) : "--:--"}</strong>
           <small>{clock ? date.format(clock) : "\u00a0"}</small>

@@ -1,12 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   connectGoogleHome, controlGoogleHome, getDefaultGoogleHomeRoom,
   getGoogleHomeBridgeStatus, listGoogleHomeDevices, setDefaultGoogleHomeRoom,
   type GoogleHomeDevice, type GoogleHomePayload,
 } from "@/lib/google-home-native";
-import { X1SetupInstructions, X1RoomSync } from "./NuboX1Setup";
 import styles from "./NuboGoogleHomePanel.module.css";
 
 // Android matches names in both directions across homes. Do not send an
@@ -17,15 +16,12 @@ function matches(actual: string, target: string) {
   return a.includes(b) || b.includes(a);
 }
 
-export default function NuboGoogleHomePanel({ admin, token, onLock }: {
-  admin: boolean; token?: string; onLock?: () => void;
-}) {
+export default function NuboGoogleHomePanel() {
   const [status, setStatus] = useState<GoogleHomePayload>();
   const [scan, setScan] = useState<GoogleHomePayload>();
   const [room, setRoom] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(true);
-  const serial = useRef(0);
   const native = status?.mode === "native";
   const ready = Boolean(status?.available && status.enabled && status.ok !== false);
   const rooms = scan?.rooms ?? [];
@@ -164,9 +160,6 @@ export default function NuboGoogleHomePanel({ admin, token, onLock }: {
             ready ? "網頁橋接已設定" : "瀏覽器模式"}
         </span>
       </div>
-      {!native && admin && <X1SetupInstructions admin />}
-      {native && ready && token && <X1RoomSync token={token} serial={serial} scan={scan} room={room}
-        busy={busy} selectable={selectable} bind={bind} onLock={onLock} />}
       {native && ready && <p>首次使用請連接 Google Home，授權後會自動掃描。已授權可直接掃描。預設房間只儲存在這台裝置。</p>}
       {!native && ready && <h3>網頁智慧燈</h3>}
       <div className={styles.actions}>

@@ -254,7 +254,6 @@ export function setDefaultGoogleHomeRoom(room: string) {
 }
 
 export async function controlGoogleHome(options: {
-  nativeOnly?: boolean;
   action: "on" | "off";
   room?: string;
   device?: string;
@@ -274,7 +273,6 @@ export async function controlGoogleHome(options: {
     });
   }
 
-  if (options.nativeOnly) throw new Error("X1 原生連線已中斷。");
   // Keep voice light control functional through the previously configured
   // smart-home webhook bridge rather than failing the whole NUBO command.
   return runServerControl({

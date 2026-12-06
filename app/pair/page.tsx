@@ -18,7 +18,7 @@ export default function PairPage() {
       });
       const value = await response.json();
       if (!response.ok) throw new Error(value.error || "配對失敗");
-      window.location.assign("/");
+      window.location.assign(value.room ? `/?room=${encodeURIComponent(value.room)}` : "/");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "配對失敗");
     } finally {
@@ -29,8 +29,8 @@ export default function PairPage() {
   return (
     <main style={{ minHeight: "100vh", padding: 24, background: "#091222", color: "#fff", fontFamily: "system-ui, sans-serif" }}>
       <div style={{ maxWidth: 440, margin: "10vh auto", display: "grid", gap: 16 }}>
-        <h1>配對 AINUBO 旅客平板</h1>
-        <p>請輸入管理後台產生的 10 位數配對碼。</p>
+        <h1>配對 NUBO 裝置</h1>
+        <p>請輸入管理後台產生的 10 位數配對碼。配對完成後，這台裝置會自動套用櫃檯或指定房間的功能。</p>
         <input type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={10}
           value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))}
           style={{ padding: 14, borderRadius: 10, fontSize: 22, letterSpacing: 3 }} />

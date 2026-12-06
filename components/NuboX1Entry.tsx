@@ -21,9 +21,7 @@ export default function NuboX1Entry({ children }: { children: ReactNode }) {
     if (taps.current === 5) {
       taps.current = 0;
       setRemaining(0);
-      // The gesture only navigates. The destinations still require admin
-      // sign-in on the web or the one-time Google Home setup code on X1.
-      window.location.assign("NuboNative" in window ? "/smart-home" : "/admin");
+      window.location.assign("/admin");
       return;
     }
     setRemaining(taps.current >= 3 ? 5 - taps.current : 0);

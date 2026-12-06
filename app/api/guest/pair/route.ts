@@ -12,12 +12,13 @@ export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => ({}));
   const code = typeof body.code === "string" ? body.code.trim() : "";
   const source = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
-  if (!await consumeGuestPairingCode(code, source)) {
+  const pairing = await consumeGuestPairingCode(code, source);
+  if (!pairing.ok) {
     return NextResponse.json({ error: "配對碼不正確、已過期或嘗試次數過多" }, {
       status: 401, headers: { "Cache-Control": "no-store" },
     });
   }
-  const response = NextResponse.json({ paired: true }, { headers: { "Cache-Control": "no-store" } });
-  await setGuestDeviceSession(response);
+  const response = NextResponse.json({ paired: true, room: pairing.room }, { headers: { "Cache-Control": "no-store" } });
+  await setGuestDeviceSession(response, pairing.room);
   return response;
 }

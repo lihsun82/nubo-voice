@@ -50,6 +50,7 @@ export type NuboGuestConfig = {
   wakeWords: string[];
   voiceProfile: NuboVoiceProfile | null;
   voiceTuning: NuboVoiceTuning | null;
+  room?: null;
 };
 
 export const DEFAULT_GUEST_CONFIG: NuboGuestConfig = {
@@ -60,6 +61,7 @@ export const DEFAULT_GUEST_CONFIG: NuboGuestConfig = {
   wakeWords: DEFAULT_WAKE_WORDS,
   voiceProfile: null,
   voiceTuning: null,
+  room: null,
 };
 
 export async function readGuestConfig(): Promise<NuboGuestConfig> {

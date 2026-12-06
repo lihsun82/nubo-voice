@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getGuestDeviceSession } from "@/lib/nubo-admin-auth";
+import { readRoomProfile } from "@/lib/nubo-room-profiles";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -168,9 +170,11 @@ async function controlCustomUrl(
 async function controlHomeAssistant(
   action: LightAction,
   config: ReturnType<typeof getBridgeConfig>,
+  roomEntity = "",
 ) {
   const baseUrl = config.homeAssistantUrl.replace(/\/+$/, "");
-  const entityId = config.homeAssistantEntityId;
+  const entityId = /^(?:light|switch)\.[a-z0-9_]+$/i.test(roomEntity)
+    ? roomEntity : config.homeAssistantEntityId;
   if (!baseUrl || !entityId) throw new Error("Home Assistant 尚未完整設定");
 
   const domain = entityId.includes(".") ? entityId.split(".")[0] : "homeassistant";
@@ -273,13 +277,16 @@ function chooseTapoDevice(
     );
     if (exact) return exact;
 
-    const partial = plugs.find((device) =>
+    const partial = plugs.filter((device) =>
       [device.alias, device.deviceName]
         .map((value) => (value ?? "").trim().toLowerCase())
         .some((value) => value.includes(wanted)),
     );
-    if (partial) return partial;
+    if (partial.length === 1) return partial[0];
+    if (partial.length > 1) throw new Error("Tapo 裝置名稱符合多筆，請在房間設定填寫完整名稱");
   }
+
+  if (requestedDevice.trim()) throw new Error(`Tapo 找不到指定裝置：${requestedDevice.trim()}`);
 
   const projectionLight = plugs.find((device) =>
     [device.alias, device.deviceName].some((value) =>
@@ -427,9 +434,10 @@ async function runProvider(
   action: LightAction,
   body: Record<string, unknown>,
   config: ReturnType<typeof getBridgeConfig>,
+  roomEntity = "",
 ) {
   if (provider === "custom-url") return controlCustomUrl(action, body, config);
-  if (provider === "home-assistant") return controlHomeAssistant(action, config);
+  if (provider === "home-assistant") return controlHomeAssistant(action, config, roomEntity);
   if (provider === "tapo-cloud") return controlTapoCloud(action, body, config);
   return controlIfttt(action, body, config);
 }
@@ -463,10 +471,20 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   try {
-    const body = (await request.json().catch(() => ({}))) as Record<
+    const submitted = (await request.json().catch(() => ({}))) as Record<
       string,
       unknown
     >;
+    const body = { ...submitted };
+    const deviceSession = await getGuestDeviceSession(request);
+    const roomProfile = deviceSession?.room ? await readRoomProfile(deviceSession.room) : null;
+    if (deviceSession?.room && (!roomProfile || !roomProfile.enabled || !roomProfile.lightEnabled)) {
+      return NextResponse.json({ ok: false, error: "ROOM_LIGHT_DISABLED", message: "這間房目前未開放燈光控制。" }, { status: 403 });
+    }
+    if (roomProfile) {
+      body.room = roomProfile.lightRoom || roomProfile.roomNumber;
+      body.device = roomProfile.lightDevice || undefined;
+    }
     const action = detectAction(body);
 
     if (!action) {
@@ -481,7 +499,15 @@ export async function POST(request: NextRequest) {
     }
 
     const config = getBridgeConfig();
-    const providers = providerSequence(config);
+    const availableProviders = providerSequence(config);
+    const roomHomeAssistant = roomProfile?.lightProvider === "home-assistant" &&
+      Boolean(config.homeAssistantUrl) && /^(?:light|switch)\.[a-z0-9_]+$/i.test(roomProfile.lightDevice);
+    const roomAwareProviders = roomProfile?.lightProvider === "auto" &&
+      !/^(?:light|switch)\.[a-z0-9_]+$/i.test(roomProfile.lightDevice)
+      ? availableProviders.filter(provider => provider !== "home-assistant") : availableProviders;
+    const providers = roomHomeAssistant ? ["home-assistant" as const] : roomProfile && roomProfile.lightProvider !== "auto"
+      ? availableProviders.filter(provider => provider === roomProfile.lightProvider)
+      : roomAwareProviders;
     if (providers.length === 0) {
       return NextResponse.json(
         {
@@ -498,7 +524,8 @@ export async function POST(request: NextRequest) {
     const failures: Array<{ provider: Provider; error: string }> = [];
     for (const provider of providers) {
       try {
-        await runProvider(provider, action, body, config);
+        await runProvider(provider, action, body, config,
+          roomProfile && /^(?:light|switch)\.[a-z0-9_]+$/i.test(roomProfile.lightDevice) ? roomProfile.lightDevice : "");
         return NextResponse.json({
           ok: true,
           available: true,

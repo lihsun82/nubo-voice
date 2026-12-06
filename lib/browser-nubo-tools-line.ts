@@ -202,9 +202,10 @@ function getJinxinRoomRates(args: Record<string, unknown>) {
 }
 
 export async function executeNuboBrowserTool(call: FunctionCall) {
+  const runtime = getNuboGuestConfigSnapshot();
   if (call.name === "get_guest_kiosk_buttons") return getNubosciButtonLabels(call.args?.language);
   if (call.name === "get_jinxin_room_rates") return getJinxinRoomRates(call.args ?? {});
-  if (!getNuboGuestConfigSnapshot().musicEnabled && (
+  if (!runtime.musicEnabled && (
     call.name === "open_youtube" ||
     call.name === "control_youtube" ||
     (call.name === "open_mobile_app" &&
@@ -214,11 +215,18 @@ export async function executeNuboBrowserTool(call: FunctionCall) {
     return { ok: false, disabled: true, reason: "旅客模式目前未開放音樂播放。" };
   }
 
+  if (call.name === "get_weather" && runtime.room && !runtime.room.weatherEnabled) {
+    return { ok: false, disabled: true, reason: "這間房目前未開放天氣查詢。" };
+  }
+
   if (call.name === "google_home_light") {
+    if (runtime.room && !runtime.room.lightEnabled) {
+      return { ok: false, disabled: true, reason: "這間房目前未開放燈光控制。" };
+    }
     const args = call.args ?? {};
     const action = args.action === "off" ? "off" : "on";
-    const room = String(args.room ?? "").trim();
-    const device = String(args.device ?? "").trim();
+    const room = runtime.room?.lightRoom || String(args.room ?? "").trim();
+    const device = runtime.room?.lightDevice || String(args.device ?? "").trim();
 
     return controlGoogleHome({
       action,
@@ -341,7 +349,7 @@ export async function executeNuboBrowserTool(call: FunctionCall) {
   if (call.name === "get_weather" && !String(call.args?.location ?? "").trim()) {
     return executeBaseTool({
       ...call,
-      args: { ...call.args, location: "台中市北區" },
+      args: { ...call.args, location: runtime.room?.weatherLocation || "台中市北區" },
     });
   }
 

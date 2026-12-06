@@ -137,9 +137,12 @@ export async function getAdminSession(request: NextRequest) {
 const DEVICE_COOKIE_NAME = "nubo_guest_device";
 const DEVICE_SESSION_MS = 180 * 24 * 60 * 60_000;
 
-export async function setGuestDeviceSession(response: NextResponse) {
+export type GuestDeviceSession = { id: string; room: string | null };
+
+export async function setGuestDeviceSession(response: NextResponse, room: string | null = null) {
   const payload = Buffer.from(JSON.stringify({
     id: randomBytes(16).toString("hex"),
+    room,
     expiresAt: Date.now() + DEVICE_SESSION_MS,
   })).toString("base64url");
   const mac = createHmac("sha256", await sessionSecret()).update(payload).digest("base64url");
@@ -148,18 +151,23 @@ export async function setGuestDeviceSession(response: NextResponse) {
   });
 }
 
-export async function hasGuestDeviceSession(request: NextRequest) {
+export async function getGuestDeviceSession(request: NextRequest): Promise<GuestDeviceSession | null> {
   const raw = request.cookies.get(DEVICE_COOKIE_NAME)?.value || "";
   const parts = raw.split(".");
-  if (parts.length !== 2) return false;
+  if (parts.length !== 2) return null;
   const expected = createHmac("sha256", await sessionSecret()).update(parts[0]).digest();
   const received = Buffer.from(parts[1], "base64url");
-  if (expected.length !== received.length || !timingSafeEqual(expected, received)) return false;
+  if (expected.length !== received.length || !timingSafeEqual(expected, received)) return null;
   try {
     const payload = decodeJwtPart(parts[0]);
-    return typeof payload.id === "string" && Boolean(payload.id) &&
-      typeof payload.expiresAt === "number" && payload.expiresAt > Date.now();
+    if (typeof payload.id !== "string" || !payload.id ||
+        typeof payload.expiresAt !== "number" || payload.expiresAt <= Date.now()) return null;
+    return { id: payload.id, room: typeof payload.room === "string" && payload.room ? payload.room : null };
   } catch {
-    return false;
+    return null;
   }
+}
+
+export async function hasGuestDeviceSession(request: NextRequest) {
+  return Boolean(await getGuestDeviceSession(request));
 }

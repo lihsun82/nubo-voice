@@ -209,7 +209,7 @@ export default function AdminPage() {
       <div style={{ width: "min(880px, 100%)", margin: "auto", display: "grid", gap: 20 }}>
         <header>
           <h1 style={{ margin: "0 0 8px", fontSize: "clamp(24px, 5vw, 34px)", lineHeight: 1.25, letterSpacing: "-0.02em" }}>AINUBO 管理後台</h1>
-          <p style={{ color: "#b7c9e3", margin: 0, lineHeight: 1.6 }}>管理智慧裝置、工作與帳號。旅客設定只同步到已配對的平板。</p>
+          <p style={{ color: "#b7c9e3", margin: 0, lineHeight: 1.6 }}>管理櫃檯與各房 NUBO、智慧裝置、工作及帳號。</p>
         </header>
         {message ? <p role="status" style={{ padding: 12, background: "#263a5a", borderRadius: 10 }}>{message}</p> : null}
         {!session ? <p>正在檢查登入狀態…</p> : !session.configured ? (
@@ -246,8 +246,8 @@ export default function AdminPage() {
                 ? <small>為避免重複發送，暫停嘗試 {lineStatus.retryAfterSeconds} 秒。</small> : null}
             </section>
             <section id="pairing" style={card}>
-              <h2>配對旅客平板</h2>
-              <p>在目前平板登入後台，可直接配對；其他平板可用一次性配對碼，在該平板開啟 /pair 輸入。配對碼 10 分鐘有效。</p>
+              <h2>配對櫃檯 NUBO 裝置</h2>
+              <p>這裡保留櫃檯的全館設定。客房裝置請到上方「客房 NUBO」選擇房號後產生配對碼。配對碼 10 分鐘有效。</p>
               <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
                 <button type="button" style={button} disabled={busy} onClick={() => void pair(true)}>配對這台裝置</button>
                 <button type="button" style={button} disabled={busy} onClick={() => void pair(false)}>產生其他平板配對碼</button>

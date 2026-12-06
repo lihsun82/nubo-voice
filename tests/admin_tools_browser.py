@@ -41,6 +41,7 @@ def check(browser, width, mode):
     fixtures = {
         "/api/admin/session": {"configured": True, "authenticated": mode != "guest", "email": "test@example.invalid"},
         "/api/admin/config": {"wakeWords": ["NUBO"], "idleSeconds": 30, "musicEnabled": False},
+        "/api/admin/rooms": {"rooms": []},
         "/api/room-photos": {"floors": []},
         "/api/tasks": {"tasks": [{"id": "expired", "title": "逾期測試", "status": "active",
                                    "nextRunAt": "2000-01-01T00:00:00Z"}], "runs": []},
@@ -76,37 +77,17 @@ def check(browser, width, mode):
 
     if mode == "guest":
         page.get_by_text("管理員登入", exact=True).wait_for()
-        assert button("Google Home").count() == 0 and "/api/smart-home/light" not in gets
+        assert button("客房 NUBO").count() == 0 and "/api/smart-home/light" not in gets
         assert "/api/admin/config" not in gets
     else:
-        button("Google Home").wait_for()
-        if mode == "native":
-            button("連接 Google Home").click()
-            page.get_by_text("壁燈", exact=True).wait_for()  # permission triggers a scan
-            button("掃描房間與裝置").click()
-            assert button("開啟整間裝置").is_disabled()
-            assert not page.evaluate("localStorage.getItem('nubo_google_home_room_v1')")
-            page.get_by_label("預設房間").select_option("207")
-            assert page.evaluate("localStorage.getItem('nubo_google_home_room_v1')") == "207"
-            assert button("關閉").is_disabled() and button("開啟").is_enabled()
-            page.once("dialog", lambda dialog: dialog.dismiss())
-            button("開啟").click()
-            assert page.evaluate("commands") == []
-            page.once("dialog", lambda dialog: dialog.accept())
-            button("開啟").click()
-            assert page.evaluate("commands") == [["on", "207", "壁燈"]]
-            assert "/api/smart-home/light" not in gets
-        elif mode == "web":
-            page.get_by_text("網頁橋接已設定", exact=True).wait_for()
-            assert button("開啟智慧燈").is_enabled()
-        else:
-            page.get_by_text("瀏覽器模式", exact=True).wait_for()
-            assert button("取得 X1 設定碼").is_enabled()
-            assert button("開啟智慧燈").count() == button("連接 Google Home").count() == 0
+        button("客房 NUBO").wait_for()
+        page.get_by_role("heading", name="客房 NUBO", exact=True).wait_for()
+        page.get_by_text("Google 官方 Home APIs 目前沒有 Web SDK", exact=False).wait_for()
+        assert button("新增房間").is_enabled()
+        assert page.get_by_text("X1 設定碼", exact=False).count() == 0
         fits()
         assert not writes
         assert page.locator('nav[aria-label="獨立工具"] a').count() == 8
-        assert page.locator('a[href="/smart-home"]').is_visible()
         assert page.locator("h1").bounding_box()["height"] < 50
         for href in page.locator('nav a[href^="#"]').evaluate_all("els => els.map(e=>e.hash)"):
             assert page.locator(href).count() == 1, href
@@ -128,11 +109,11 @@ def check(browser, width, mode):
         button("開始研究").click()
         page.get_by_text("測試研究內容", exact=True).wait_for()
         assert writes == [("POST", "/api/research/run")], writes
-        button("Google Home").click()
+        button("客房 NUBO").click()
         assert page.locator("#wake textarea").input_value() == "尚未儲存"
         button("登出").click()
         page.get_by_text("管理員登入", exact=True).wait_for()
-        assert button("Google Home").count() == 0
+        assert button("客房 NUBO").count() == 0
         assert writes[-1] == ("DELETE", "/api/admin/session")
     fits()
     page.close()

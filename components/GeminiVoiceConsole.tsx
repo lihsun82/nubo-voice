@@ -835,6 +835,7 @@ export function GeminiVoiceConsole() {
       }
 
       const musicEnabled = getNuboGuestConfigSnapshot().musicEnabled;
+      const roomConfig = getNuboGuestConfigSnapshot().room;
       async function executeVoiceTool(call: FunctionCall) {
         if (call.name === GUEST_GUIDE_TOOL.name) return readGuestGuide(call.args?.topic);
         if (call.name === BOOKING_HANDOFF_TOOL.name) return bookingHandoff.request(call.args ?? {}, configuredBookingLink);
@@ -874,7 +875,8 @@ export function GeminiVoiceConsole() {
         const lookupCueInstruction = lookupCueAudioRef.current.zh || lookupCueAudioRef.current.nan
           ? "查詢等候提示由櫃檯播放，直接查 PMS。"
           : "";
-        const sessionInstruction = [NUBO_KIOSK_LANGUAGE_INSTRUCTION, KIOSK_CONCIERGE_INSTRUCTION, sessionClockInstruction, BOOKING_FLOW, lookupCueInstruction, ROOM_PHOTO_GUIDANCE, GREETING_INSTRUCTION,
+        const roomInstruction = roomConfig ? `你目前是${roomConfig.roomNumber}房的「${roomConfig.assistantName}」。只服務本房旅客，未指定房號的燈光要求固定使用本房設定。${roomConfig.weatherEnabled ? `未指定地點的天氣查詢預設為${roomConfig.weatherLocation}。` : "這間房未開放天氣查詢。"}${roomConfig.lightEnabled ? "這間房已開放燈光控制。" : "這間房未開放燈光控制。"}` : "";
+        const sessionInstruction = [NUBO_KIOSK_LANGUAGE_INSTRUCTION, KIOSK_CONCIERGE_INSTRUCTION, roomInstruction, sessionClockInstruction, BOOKING_FLOW, lookupCueInstruction, ROOM_PHOTO_GUIDANCE, GREETING_INSTRUCTION,
           openingLanguage && `The local recording says “${NUBO_KIOSK_GREETINGS[openingLanguage]}”. If that recording is all you hear, stay silent. If a guest speaks over it, answer just the guest.`,
         ]
           .filter(Boolean).join("\n\n");

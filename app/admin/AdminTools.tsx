@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useState } from "react";
-import NuboGoogleHomePanel from "@/components/NuboGoogleHomePanel";
+import NuboRoomManagement from "@/components/NuboRoomManagement";
 import styles from "./AdminTools.module.css";
 
 const loading = () => <p role="status">正在載入工具…</p>;
@@ -12,7 +12,7 @@ const Accounts = dynamic(() => import("@/components/IntegrationCenter").then(m =
 const Contacts = dynamic(() => import("@/components/EmailContactsPanel"), { loading });
 
 const tools = {
-  home: "Google Home", accounts: "帳號與工具", contacts: "Gmail 聯絡人",
+  home: "客房 NUBO", accounts: "帳號與工具", contacts: "Gmail 聯絡人",
   tasks: "任務追蹤", agents: "AI 交辦紀錄", research: "研究分析",
   radar: "旅館行情", notices: "系統通知",
 };
@@ -23,7 +23,7 @@ const pages = [
   ["計算機", "/mobile-tools/calculator"], ["語音診斷", "/diagnostics"], ["旅客首頁", "/"],
 ];
 const settings = [
-  ["客房照片", "room-photos"], ["LINE 通知", "notifications"], ["平板配對", "pairing"],
+  ["客房照片", "room-photos"], ["LINE 通知", "notifications"], ["櫃檯配對", "pairing"],
   ["播放權限", "media"], ["待機與喚醒詞", "wake"], ["語音設定", "voice"], ["聲線微調", "tuning"],
 ];
 
@@ -93,10 +93,7 @@ export default function AdminTools() {
       </nav>
       <div id="admin-tool" className={styles.content}>
         <div hidden={active !== "home"}>
-          <NuboGoogleHomePanel admin />
-          <a className={styles.standalone} href="/smart-home">
-            前往 Google Home 設定頁 <Arrow />
-          </a>
+          <NuboRoomManagement />
         </div>
         {active === "tasks" && <Tasks autoRun={false} />}
         {active === "agents" && <Agents />}
@@ -113,7 +110,7 @@ export default function AdminTools() {
         </div>
       </nav>
       <nav aria-label="旅客平板設定" className={styles.links}>
-        <h2>旅客平板與通知</h2>
+        <h2>櫃檯與客房裝置</h2>
         <div className={styles.grid}>
           {settings.map(([label, id]) => <a key={id} href={`#${id}`}>{label}<Arrow down /></a>)}
           <a href="/pair" target="_blank" rel="noopener noreferrer">輸入配對碼<Arrow /></a>

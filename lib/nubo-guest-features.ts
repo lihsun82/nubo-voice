@@ -8,6 +8,15 @@ export type NuboGuestRuntimeConfig = {
   wakeWords: string[];
   voiceProfile: { engine: "gemini" | "openai"; voice: string; personality: string } | null;
   voiceTuning: Record<string, number> | null;
+  room: {
+    roomNumber: string;
+    assistantName: string;
+    weatherEnabled: boolean;
+    lightEnabled: boolean;
+    weatherLocation: string;
+    lightRoom: string;
+    lightDevice: string;
+  } | null;
 };
 
 let snapshot: NuboGuestRuntimeConfig = {
@@ -17,6 +26,7 @@ let snapshot: NuboGuestRuntimeConfig = {
   wakeWords: ["嗨nubo", "嗨 nubo", "ha nubo", "nubo", "兄弟", "有人嗎"],
   voiceProfile: null,
   voiceTuning: null,
+  room: null,
 };
 
 export function getNuboGuestConfigSnapshot() {
