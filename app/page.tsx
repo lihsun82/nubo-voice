@@ -1,3 +1,4 @@
+import NuboX1Entry from "@/components/NuboX1Entry";
 import { NuboAudioPrimeGuard } from "@/components/NuboAudioPrimeGuard";
 import { NuboMultilingualRuntime } from "@/components/NuboMultilingualRuntime";
 import { NuboSmartNoiseRuntime } from "@/components/NuboSmartNoiseRuntime";
@@ -18,11 +19,11 @@ export default function HomePage() {
       <NuboGuestMusicSlot />
       <NuboVoiceConsole />
       <NuboNearbyResults />
-      <footer className="nubo-kiosk-release">
+      <NuboX1Entry>
         <img className="nubo-release-wordmark" src="/images/dunray-wordmark.png" alt="DUNRAY" width="143" height="27" />
         <img className="nubo-release-round-mark" src="/images/ainubo-hotels-mark.webp" alt="AINUBO HOTELS" width="32" height="32" />
         <span>DUNRAY . AINUBO16.8V版</span>
-      </footer>
+      </NuboX1Entry>
     </main>
   );
 }

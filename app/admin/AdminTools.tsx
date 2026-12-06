@@ -93,9 +93,9 @@ export default function AdminTools() {
       </nav>
       <div id="admin-tool" className={styles.content}>
         <div hidden={active !== "home"}>
-          <NuboGoogleHomePanel />
-          <a className={styles.standalone} href="/smart-home" target="_blank" rel="noopener noreferrer">
-            另開 Google Home 控制頁 <Arrow />
+          <NuboGoogleHomePanel admin />
+          <a className={styles.standalone} href="/smart-home">
+            前往 Google Home 設定頁 <Arrow />
           </a>
         </div>
         {active === "tasks" && <Tasks autoRun={false} />}

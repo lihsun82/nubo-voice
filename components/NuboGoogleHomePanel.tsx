@@ -6,6 +6,7 @@ import {
   getGoogleHomeBridgeStatus, listGoogleHomeDevices, setDefaultGoogleHomeRoom,
   type GoogleHomeDevice, type GoogleHomePayload,
 } from "@/lib/google-home-native";
+import { X1SetupInstructions } from "./NuboX1Setup";
 import styles from "./NuboGoogleHomePanel.module.css";
 
 // Android matches names in both directions across homes. Do not send an
@@ -16,7 +17,7 @@ function matches(actual: string, target: string) {
   return a.includes(b) || b.includes(a);
 }
 
-export default function NuboGoogleHomePanel() {
+export default function NuboGoogleHomePanel({ admin }: { admin: boolean }) {
   const [status, setStatus] = useState<GoogleHomePayload>();
   const [scan, setScan] = useState<GoogleHomePayload>();
   const [room, setRoom] = useState("");
@@ -34,14 +35,23 @@ export default function NuboGoogleHomePanel() {
 
   useEffect(() => {
     let active = true;
-    getGoogleHomeBridgeStatus().then(value => {
-      if (!active) return;
-      setStatus(value);
-      if (value.mode === "native") setRoom(getDefaultGoogleHomeRoom());
-    }).catch(() => {
-      if (active) setMessage("無法讀取 Google Home 狀態，請重新檢查。");
-    }).finally(() => { if (active) setBusy(false); });
-    return () => { active = false; };
+    let revision = 0;
+    async function detect() {
+      const current = ++revision;
+      try {
+        const value = await getGoogleHomeBridgeStatus();
+        if (!active || current !== revision) return;
+        setStatus(value);
+        if (value.mode === "native") setRoom(getDefaultGoogleHomeRoom());
+      } catch {
+        if (active && current === revision) setMessage("無法讀取 Google Home 狀態，請重新檢查。");
+      } finally {
+        if (active && current === revision) setBusy(false);
+      }
+    }
+    void detect();
+    window.addEventListener("nubo-native-ready", detect, { once: true });
+    return () => { active = false; window.removeEventListener("nubo-native-ready", detect); };
   }, []);
 
   async function run(label: string, action: () => Promise<string>) {
@@ -67,22 +77,32 @@ export default function NuboGoogleHomePanel() {
     });
   }
 
+  async function scanDevices() {
+    setScan(undefined);
+    const result = await listGoogleHomeDevices();
+    setScan(result);
+    setRoom(getDefaultGoogleHomeRoom());
+    if (!result.rooms?.length && !result.devices?.length) {
+      return "未找到房間或裝置。請確認 Google Home 帳號與已授權的住家。";
+    }
+    return result.message || `找到 ${result.rooms?.length ?? 0} 個房間、${result.devices?.length ?? 0} 個裝置。`;
+  }
+
   function authorize() {
-    void run("請在平板完成 Google Home 授權…", async () => {
+    void run("請在 Android 畫面完成 Google Home 授權…", async () => {
       setScan(undefined);
-      const result = await connectGoogleHome();
-      return result.message || "授權完成，請掃描房間與裝置。";
+      await connectGoogleHome();
+      setMessage("授權完成，正在掃描房間與裝置…");
+      try {
+        return await scanDevices();
+      } catch (error) {
+        return "授權完成，掃描失敗。請重試掃描。" + (error instanceof Error ? error.message : "");
+      }
     });
   }
 
   function discover() {
-    void run("正在讀取房間與裝置…", async () => {
-      setScan(undefined);
-      const result = await listGoogleHomeDevices();
-      setScan(result);
-      setRoom(getDefaultGoogleHomeRoom());
-      return result.message || `找到 ${result.rooms?.length ?? 0} 個房間、${result.devices?.length ?? 0} 個裝置。`;
-    });
+    void run("正在讀取房間與裝置…", scanDevices);
   }
 
   function control(action: "on" | "off", device?: GoogleHomeDevice) {
@@ -124,20 +144,24 @@ export default function NuboGoogleHomePanel() {
       <div className={styles.line}>
         <h2>Google Home</h2>
         <span className={ready ? styles.ready : styles.pending}>
-          {!status ? busy ? "檢查中" : "讀取失敗" : native ? "支援平板原生控制" :
-            ready ? "網頁橋接已設定" : status.ok === false ? "橋接讀取失敗" : "網頁橋接未設定"}
+          {!status ? busy ? "檢查中" : "讀取失敗" : native ? ready ? "X1 原生控制" : "X1 模組無法使用" :
+            ready ? "網頁橋接已設定" : "瀏覽器模式"}
         </span>
       </div>
-      <p>{!status ? "正在確認本機與網頁橋接支援狀態。" : native ? "授權後可掃描裝置。預設房間只儲存在這台平板。" :
-        "請在支援 Google Home 的 AINUBO X1 平板 App 內開啟後台，才能授權、掃描與綁定房間。網頁版可控制已設定的智慧燈。"}</p>
+      {status && !native && <X1SetupInstructions admin={admin} />}
+      {native && ready && <p>首次使用請連接 Google Home，授權後會自動掃描。已授權可直接掃描。預設房間只儲存在這台裝置。</p>}
+      {!native && ready && <h3>網頁智慧燈</h3>}
       <div className={styles.actions}>
-        <button type="button" disabled={busy || !native} onClick={authorize}>連接 Google Home</button>
-        <button type="button" disabled={busy || !native} onClick={discover}>掃描房間與裝置</button>
+        {native && ready && <>
+          <button type="button" disabled={busy} onClick={authorize}>連接 Google Home</button>
+          <button type="button" disabled={busy} onClick={discover}>掃描房間與裝置</button>
+        </>}
+        {!native && ready && switches()}
         <button type="button" disabled={busy} onClick={refresh}>重新檢查</button>
-        {!native && switches()}
       </div>
-      <p role="status">{message || status?.error || status?.message || (native ? "請授權或掃描已授權的裝置。" : "")}</p>
-      {native && <>
+      <p role="status">{message || status?.error || (native || ready ? status?.message : "") ||
+        (native && !ready ? "無法啟用原生模組，請確認 X1 版本。" : "")}</p>
+      {native && ready && <>
         <div className={styles.line}>
           <label>預設房間
             <select value={bound ? room : ""} disabled={busy || (!rooms.length && !room)}
@@ -167,7 +191,7 @@ export default function NuboGoogleHomePanel() {
           {d.controllable ? switches(d) : <small>僅供查看</small>}
         </div>)}
       </>}
-      <small>語音範例　「NUBO，開燈」或「NUBO，關燈」</small>
+      {ready && <small>語音範例　「NUBO，開燈」或「NUBO，關燈」</small>}
     </section>
   );
 }

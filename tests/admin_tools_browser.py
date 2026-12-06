@@ -82,6 +82,7 @@ def check(browser, width, mode):
         button("Google Home").wait_for()
         if mode == "native":
             button("連接 Google Home").click()
+            page.get_by_text("壁燈", exact=True).wait_for()  # permission triggers a scan
             button("掃描房間與裝置").click()
             assert button("開啟整間裝置").is_disabled()
             assert not page.evaluate("localStorage.getItem('nubo_google_home_room_v1')")
@@ -99,9 +100,9 @@ def check(browser, width, mode):
             page.get_by_text("網頁橋接已設定", exact=True).wait_for()
             assert button("開啟智慧燈").is_enabled()
         else:
-            page.get_by_text("網頁橋接未設定", exact=True).wait_for()
-            assert button("開啟智慧燈").is_disabled()
-            assert button("連接 Google Home").is_disabled() and button("掃描房間與裝置").is_disabled()
+            page.get_by_text("瀏覽器模式", exact=True).wait_for()
+            assert button("取得 X1 設定碼").is_enabled()
+            assert button("開啟智慧燈").count() == button("連接 Google Home").count() == 0
         fits()
         assert not writes
         assert page.locator('nav[aria-label="獨立工具"] a').count() == 8

@@ -82,12 +82,23 @@ export function getGoogleHomeStatus(): GoogleHomePayload {
       message: "正在檢查 Google Home 智慧燈橋接…",
     };
   }
-  return { mode: "native", ...parseStatus(native.googleHomeStatus()) };
+  try {
+    const status = parseStatus(native.googleHomeStatus());
+    if (!native.googleHomeRequestPermissions || !native.googleHomeListDevices || !native.googleHomeControl) {
+      return { mode: "native", ok: false, error: "X1 缺少 Google Home 授權、掃描或控制介面，請使用支援 Google Home 的版本。" };
+    }
+    return { ...status, mode: "native" };
+  } catch {
+    return { mode: "native", ok: false, error: "無法讀取 X1 的 Google Home 模組，請重開 App。" };
+  }
 }
 
 export async function getGoogleHomeBridgeStatus(): Promise<GoogleHomePayload> {
   const nativeStatus = getGoogleHomeStatus();
-  if (nativeStatus.available && nativeStatus.enabled) return nativeStatus;
+  // Preserve the native SDK's diagnostic instead of hiding it behind the
+  // unrelated server light configuration.
+  if (nativeStatus.mode === "native") return nativeStatus;
+  if (bridge()) return { mode: "native", ok: false, error: "目前的 X1 未提供 Google Home 模組，請使用支援 Google Home 的版本。" };
 
   try {
     const response = await fetch("/api/smart-home/light", {
@@ -104,7 +115,7 @@ export async function getGoogleHomeBridgeStatus(): Promise<GoogleHomePayload> {
         error: payload.error || "Google Home 智慧燈橋接狀態讀取失敗",
       };
     }
-    return { mode: "webhook", ...payload };
+    return { ...payload, mode: "webhook" };
   } catch (error) {
     return {
       ok: false,
@@ -127,6 +138,7 @@ function formatFailure(detail: GoogleHomePayload) {
 
 function runNativeRequest(
   invoke: (native: NativeBridge, id: string) => boolean,
+  timeoutMs = REQUEST_TIMEOUT_MS,
 ): Promise<GoogleHomePayload> {
   const native = bridge();
   if (!native) {
@@ -138,7 +150,7 @@ function runNativeRequest(
     const timeout = window.setTimeout(() => {
       window.removeEventListener(RESULT_EVENT, onResult as EventListener);
       reject(new Error("Google Home 回應逾時，請確認 Google Home App、裝置連線與網路狀態。"));
-    }, REQUEST_TIMEOUT_MS);
+    }, timeoutMs);
 
     const cleanup = () => {
       window.clearTimeout(timeout);
@@ -205,7 +217,7 @@ export async function connectGoogleHome() {
   return runNativeRequest((activeNative, id) => {
     if (!activeNative.googleHomeRequestPermissions) return false;
     return activeNative.googleHomeRequestPermissions(id);
-  });
+  }, 120_000);
 }
 
 export async function listGoogleHomeDevices() {
