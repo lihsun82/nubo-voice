@@ -46,3 +46,15 @@
 .panel .digits { letter-spacing: .12em; font-size: 24px; font-variant-numeric: tabular-nums; color: #a3efdf; }
 .panel p:empty { display: none; }
 .panel p[role="alert"] { color: #ffc4ad; }
+.box {
+  display: grid; gap: 12px; padding: 14px;
+  border: 1px solid #35556b; border-radius: 14px; background: #07162980;
+}
+.panel .field { display: grid; gap: 8px; font-weight: 600; }
+.setup, .box, .panel .field, .field input, .field select { min-width: 0; }
+.field input, .field select { width: 100%; box-sizing: border-box; font-size: 16px; font-weight: normal; }
+.field input::placeholder { font-size: 14px; color: #9fb4ca; }
+.panel .setup button.subtle { color: #cee1ee; background: #18344a; border-color: #486881; font-weight: 500; }
+.panel .setup button.subtle:enabled:hover { background: #284963; }
+.setup .box button { align-items: center; justify-content: center; }
+.setup .box > button { width: 100%; }

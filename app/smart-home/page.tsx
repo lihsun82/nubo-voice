@@ -8,7 +8,8 @@ import styles from "@/components/NuboGoogleHomePanel.module.css";
 export default function SmartHomePage() {
   const [admin, setAdmin] = useState<boolean>();
   const [app, setApp] = useState(false);
-  const [until, setUntil] = useState(0);
+  const [pair, setPair] = useState<{ token: string; until: number }>();
+  const until = pair?.until ?? 0;
   useEffect(() => {
     const detect = () => setApp("NuboNative" in window);
     detect();
@@ -22,7 +23,7 @@ export default function SmartHomePage() {
 
   useEffect(() => {
     if (!until) return;
-    const lock = () => setUntil(0);
+    const lock = () => setPair(undefined);
     const check = () => { if (Date.now() >= until) lock(); };
     const timeout = window.setTimeout(lock, Math.max(0, until - Date.now()));
     document.addEventListener("visibilitychange", check);
@@ -37,11 +38,11 @@ export default function SmartHomePage() {
   return <main className={styles.page}>
     <div className={styles.line}>
       <h1>智慧家庭</h1>
-      {app ? <a href="/" onClick={() => setUntil(0)}>返回旅客首頁</a> : <a href="/admin">回管理後台</a>}
+      {app ? <a href="/" onClick={() => setPair(undefined)}>返回旅客首頁</a> : <a href="/admin">回管理後台</a>}
     </div>
     {admin === undefined ? <p>正在確認登入狀態…</p> :
-      admin || (app && until > Date.now()) ? <NuboGoogleHomePanel admin={admin} /> :
-      app ? <X1Unlock onUnlock={() => setUntil(Date.now() + 300_000)} /> :
+      admin || (app && until > Date.now()) ? <NuboGoogleHomePanel admin={admin} token={pair?.token} onLock={() => setPair(undefined)} /> :
+      app ? <X1Unlock onUnlock={token => setPair({ token, until: Date.now() + 300_000 })} /> :
       <section className={styles.panel}><X1SetupInstructions admin={false} /></section>}
   </main>;
 }

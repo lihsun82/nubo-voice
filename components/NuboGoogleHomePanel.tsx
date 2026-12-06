@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   connectGoogleHome, controlGoogleHome, getDefaultGoogleHomeRoom,
   getGoogleHomeBridgeStatus, listGoogleHomeDevices, setDefaultGoogleHomeRoom,
   type GoogleHomeDevice, type GoogleHomePayload,
 } from "@/lib/google-home-native";
-import { X1SetupInstructions } from "./NuboX1Setup";
+import { X1SetupInstructions, X1RoomSync } from "./NuboX1Setup";
 import styles from "./NuboGoogleHomePanel.module.css";
 
 // Android matches names in both directions across homes. Do not send an
@@ -17,12 +17,15 @@ function matches(actual: string, target: string) {
   return a.includes(b) || b.includes(a);
 }
 
-export default function NuboGoogleHomePanel({ admin }: { admin: boolean }) {
+export default function NuboGoogleHomePanel({ admin, token, onLock }: {
+  admin: boolean; token?: string; onLock?: () => void;
+}) {
   const [status, setStatus] = useState<GoogleHomePayload>();
   const [scan, setScan] = useState<GoogleHomePayload>();
   const [room, setRoom] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(true);
+  const serial = useRef(0);
   const native = status?.mode === "native";
   const ready = Boolean(status?.available && status.enabled && status.ok !== false);
   const rooms = scan?.rooms ?? [];
@@ -30,8 +33,21 @@ export default function NuboGoogleHomePanel({ admin }: { admin: boolean }) {
   const visible = devices.filter(d => !room || d.room === room);
   const bound = rooms.some(r => r.room === room && room.trim());
   const ambiguous = (name: string) => rooms.filter(r => matches(r.room, name)).length !== 1;
-  const roomSafe = bound && !ambiguous(room) && !devices.some(d =>
-    d.controllable && matches(d.room, room) && d.room !== room);
+  const selectable = (name: string) => Boolean(name.trim()) && !ambiguous(name) && !devices.some(d =>
+    d.controllable && matches(d.room, name) && d.room !== name);
+  const roomSafe = bound && selectable(room);
+
+  function bind(next: string) {
+    try {
+      setDefaultGoogleHomeRoom(next);
+      if (getDefaultGoogleHomeRoom() !== next) throw new Error();
+    } catch {
+      setMessage("本機無法儲存，請檢查 X1 儲存權限後重試。");
+      return;
+    }
+    setRoom(next);
+    setMessage(next ? `本機已綁定 ${next}。` : "已解除本機綁定。");
+  }
 
   useEffect(() => {
     let active = true;
@@ -142,13 +158,15 @@ export default function NuboGoogleHomePanel({ admin }: { admin: boolean }) {
   return (
     <section className={styles.panel} aria-label="Google Home 智慧家庭">
       <div className={styles.line}>
-        <h2>Google Home</h2>
+        <h2>Google Home 設定</h2>
         <span className={ready ? styles.ready : styles.pending}>
           {!status ? busy ? "檢查中" : "讀取失敗" : native ? ready ? "X1 原生控制" : "X1 模組無法使用" :
             ready ? "網頁橋接已設定" : "瀏覽器模式"}
         </span>
       </div>
-      {status && !native && <X1SetupInstructions admin={admin} />}
+      {!native && admin && <X1SetupInstructions admin />}
+      {native && ready && token && <X1RoomSync token={token} serial={serial} scan={scan} room={room}
+        busy={busy} selectable={selectable} bind={bind} onLock={onLock} />}
       {native && ready && <p>首次使用請連接 Google Home，授權後會自動掃描。已授權可直接掃描。預設房間只儲存在這台裝置。</p>}
       {!native && ready && <h3>網頁智慧燈</h3>}
       <div className={styles.actions}>
@@ -157,7 +175,7 @@ export default function NuboGoogleHomePanel({ admin }: { admin: boolean }) {
           <button type="button" disabled={busy} onClick={discover}>掃描房間與裝置</button>
         </>}
         {!native && ready && switches()}
-        <button type="button" disabled={busy} onClick={refresh}>重新檢查</button>
+        {(native || ready || !status) && <button type="button" disabled={busy} onClick={refresh}>重新檢查</button>}
       </div>
       <p role="status">{message || status?.error || (native || ready ? status?.message : "") ||
         (native && !ready ? "無法啟用原生模組，請確認 X1 版本。" : "")}</p>
@@ -165,14 +183,9 @@ export default function NuboGoogleHomePanel({ admin }: { admin: boolean }) {
         <div className={styles.line}>
           <label>預設房間
             <select value={bound ? room : ""} disabled={busy || (!rooms.length && !room)}
-              onChange={event => {
-                const next = event.target.value;
-                setDefaultGoogleHomeRoom(next);
-                setRoom(next);
-                setMessage(next ? `本機已綁定 ${next}。` : "已解除本機綁定。");
-              }}>
+              onChange={event => bind(event.target.value)}>
               <option value="">全部房間</option>
-              {rooms.map(r => <option key={r.structureId + ":" + r.roomId} value={r.room} disabled={ambiguous(r.room)}>
+              {rooms.map(r => <option key={r.structureId + ":" + r.roomId} value={r.room} disabled={!selectable(r.room)}>
                 {r.structure} / {r.room}
               </option>)}
             </select>
@@ -181,9 +194,7 @@ export default function NuboGoogleHomePanel({ admin }: { admin: boolean }) {
         </div>
         {room && !bound && <div className={styles.line}>
           <small>上次綁定 {room}，請掃描確認。</small>
-          <button type="button" disabled={busy} onClick={() => {
-            setDefaultGoogleHomeRoom(""); setRoom(""); setMessage("已解除本機綁定。");
-          }}>解除綁定</button>
+          <button type="button" disabled={busy} onClick={() => bind("")}>解除綁定</button>
         </div>}
         {scan && <h3>裝置清單（{visible.length}）</h3>}
         {visible.map(d => <div className={styles.line} key={d.structureId + ":" + d.deviceId}>

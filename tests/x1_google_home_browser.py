@@ -100,6 +100,12 @@ def scenario(browser):
     assert admin.request.post(BASE + PATH, headers={**headers, "Origin": "https://outside.invalid"},
                               data={"action": "issue"}).status == 403
     admin.goto(BASE + "/smart-home")
+    admin.get_by_text("裝置清單", exact=True).wait_for()
+    admin.get_by_label("預設房間", exact=True).fill("舊房間")
+    admin.get_by_text("儲存房間並取得 X1 設定碼", exact=True).click()
+    old = admin.locator('[role="status"] strong').inner_text()
+    assert admin.request.get(BASE + PATH).json()["requested"] == "舊房間"
+    admin.get_by_text("結束配對", exact=True).click()
     admin.get_by_text("取得 X1 設定碼", exact=True).click()
     code = admin.locator('[role="status"] strong').inner_text()
     assert len(code) == 8 and code.isdigit()
@@ -114,14 +120,32 @@ def scenario(browser):
     app.wait_for_url("**/smart-home")
     assert app.get_by_text("掃描房間與裝置", exact=True).count() == 0
     field = app.get_by_placeholder("輸入 8 位數字")
-    field.fill("00000000")
+    field.fill(old if old != code else "00000000")
     app.get_by_text("進入 Google Home 設定", exact=True).click()
     app.get_by_role("alert").wait_for()
     field.fill(code)
     app.get_by_text("進入 Google Home 設定", exact=True).click()
     app.get_by_text("連接 Google Home", exact=True).click()
     app.get_by_text("壁燈", exact=True).wait_for()
-    app.get_by_label("預設房間").select_option("207")
+    assert app.request.get(BASE + PATH).status == 401
+    assert app.request.post(BASE + PATH, headers=headers, data={"action": "poll", "token": "0"*64}).status == 401
+    admin.get_by_text("壁燈", exact=True).wait_for()
+    info = admin.request.get(BASE + PATH).json()
+    assert info["phase"] == "scanned" and "code" not in info and "token" not in info
+    assert all(key not in json.dumps(info) for key in ("deviceId", "roomId", "structureId"))
+    assert admin.request.post(BASE + PATH, headers=headers, data={
+        "action": "select", "id": info["id"], "room": "不存在"}).status == 400
+    admin.reload()
+    admin.get_by_text("壁燈", exact=True).wait_for()
+    admin.get_by_role("combobox", name="預設房間").select_option("207")
+    admin.get_by_text("傳送房間設定至 X1", exact=True).click()
+    app.get_by_text("確認套用網頁設定", exact=True).wait_for()
+    assert not app.evaluate("localStorage.getItem('nubo_google_home_room_v1')")
+    admin.get_by_text("待 X1 確認：207", exact=True).wait_for()
+    app.get_by_text("確認套用網頁設定", exact=True).click()
+    admin.get_by_text("X1 已套用：207", exact=True).wait_for()
+    assert admin.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert app.evaluate("localStorage.getItem('nubo_google_home_room_v1')") == "207"
     assert app.evaluate("commands") == []
     assert app.request.post(BASE + PATH, headers=headers, data={"action": "redeem", "code": code}).status == 401
     assert not app.request.get(BASE + "/api/admin/session").json()["authenticated"]
@@ -131,9 +155,12 @@ def scenario(browser):
     assert app.evaluate("localStorage.getItem('nubo_google_home_room_v1')") == "207"
     app.goto(BASE + "/smart-home")
     field.wait_for()
+    admin.get_by_text("結束配對", exact=True).click()
+    admin.get_by_text("取得 X1 設定碼", exact=True).wait_for()
+    assert admin.request.get(BASE + PATH).json() == {"phase": "idle"}
     assert not errors, errors
     assert not writes, writes
-    print("PASS X1 touch entry, unauthenticated/cross-site rejection, single-use code, auto-scan, binding and relock")
+    print("PASS X1 touch entry, unauthenticated/cross-site rejection, single-use code, auto-scan, web room selection, local confirmation, cleanup and relock")
     app.close()
     admin.close()
 
