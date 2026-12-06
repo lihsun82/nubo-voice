@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import AdminTools from "./AdminTools";
 import { NuboRoomPhotoSettings } from "@/components/NuboRoomPhotoSettings";
 import {
   NUBO_DEFAULT_VOICE_PROFILE,
@@ -196,17 +197,19 @@ export default function AdminPage() {
     });
     setSession((value) => value ? { ...value, authenticated: false, email: null } : value);
     setConfig(null);
+    setPairCode("");
+    setMessage("");
     setLineStatus(null);
   };
 
   const voices = profile.engine === "gemini" ? NUBO_GEMINI_VOICES : NUBO_OPENAI_VOICES;
 
   return (
-    <main style={{ minHeight: "100vh", background: "#091222", color: "#edf5ff", padding: "32px 16px", fontFamily: "system-ui, sans-serif" }}>
+    <main id="admin-top" data-nubo-voice-settings="true" style={{ minHeight: "100vh", background: "#091222", color: "#edf5ff", padding: "24px 16px", fontFamily: "system-ui, sans-serif" }}>
       <div style={{ width: "min(880px, 100%)", margin: "auto", display: "grid", gap: 20 }}>
         <header>
-          <h1 style={{ marginBottom: 8 }}>AINUBO 管理後台</h1>
-          <p style={{ color: "#b7c9e3" }}>設定只會同步到已配對的旅客平板。旅客首頁仍維持單一語音畫面。</p>
+          <h1 style={{ margin: "0 0 8px", fontSize: "clamp(24px, 5vw, 34px)", lineHeight: 1.25, letterSpacing: "-0.02em" }}>AINUBO 管理後台</h1>
+          <p style={{ color: "#b7c9e3", margin: 0, lineHeight: 1.6 }}>管理智慧裝置、工作與帳號。旅客設定只同步到已配對的平板。</p>
         </header>
         {message ? <p role="status" style={{ padding: 12, background: "#263a5a", borderRadius: 10 }}>{message}</p> : null}
         {!session ? <p>正在檢查登入狀態…</p> : !session.configured ? (
@@ -219,16 +222,17 @@ export default function AdminPage() {
           </section>
         ) : config ? (
           <>
-            <section style={card}>
+            <section style={{ ...card, padding: "12px 16px" }}>
               <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
                 <span>已登入：{session.email}</span>
                 <button type="button" style={button} onClick={() => void logout()}>登出</button>
               </div>
             </section>
+            <AdminTools />
             <section id="room-photos" style={card}>
               <NuboRoomPhotoSettings fieldStyle={input} buttonStyle={button} />
             </section>
-            <section style={card}>
+            <section id="notifications" style={card}>
               <h2>LINE 群組通知</h2>
               <p>{lineStatus?.state === "quota_exhausted"
                 ? "LINE 已達本月訊息額度；目前入住、訂房通知無法送達。請到 LINE 官方帳號後台提高方案或加購額度。"
@@ -241,7 +245,7 @@ export default function AdminPage() {
               {lineStatus?.state === "quota_exhausted" && lineStatus.retryAfterSeconds > 0
                 ? <small>為避免重複發送，暫停嘗試 {lineStatus.retryAfterSeconds} 秒。</small> : null}
             </section>
-            <section style={card}>
+            <section id="pairing" style={card}>
               <h2>配對旅客平板</h2>
               <p>在目前平板登入後台，可直接配對；其他平板可用一次性配對碼，在該平板開啟 /pair 輸入。配對碼 10 分鐘有效。</p>
               <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
@@ -250,13 +254,13 @@ export default function AdminPage() {
               </div>
               {pairCode ? <strong style={{ fontSize: 24, letterSpacing: 3 }}>配對碼：{pairCode}</strong> : null}
             </section>
-            <section style={card}>
+            <section id="media" style={card}>
               <h2>旅客音樂播放</h2>
               <label><input type="checkbox" checked={config.musicEnabled} disabled={busy}
                 onChange={(event) => void save({ musicEnabled: event.target.checked })} /> 允許旅客使用音樂／YouTube 播放</label>
               <small>目前關閉時，旅客頁不顯示播放器，語音也不觸發播放。</small>
             </section>
-            <section style={card}>
+            <section id="wake" style={card}>
               <h2>待機與喚醒詞</h2>
               <label>無對話後待機秒數
                 <input style={input} type="number" min={10} max={300} value={idle}
@@ -271,7 +275,7 @@ export default function AdminPage() {
                 wakeWords: wakeWords.split(/[、,，\n]+/).map((word) => word.trim()).filter(Boolean),
               })}>儲存待機與喚醒詞</button>
             </section>
-            <section style={card}>
+            <section id="voice" style={card}>
               <h2>語音設定</h2>
               <p>{config.voiceProfile ? "後台已指定聲線" : "目前沿用各平板原有聲線，尚未覆蓋已儲存數據。"}</p>
               <label>語音核心
@@ -298,7 +302,7 @@ export default function AdminPage() {
                 <button type="button" style={button} disabled={busy} onClick={() => void save({ voiceProfile: null })}>改回平板原有聲線</button>
               </div>
             </section>
-            <section style={card}>
+            <section id="tuning" style={card}>
               <h2>聲線微調</h2>
               <p>{config.voiceTuning ? "後台已指定調音數據" : "目前沿用各平板已儲存的調音數據。若在原平板登入後台，以下會帶入該平板的數據。"}</p>
               {TUNING.map((control) => (
@@ -315,6 +319,7 @@ export default function AdminPage() {
                 <button type="button" style={button} disabled={busy} onClick={() => void save({ voiceTuning: null })}>改回平板原有調音</button>
               </div>
             </section>
+            <a href="#admin-top" style={{ color: "#a6e5ff" }}>回到後台頂端 ↑</a>
           </>
         ) : <p>正在載入設定…</p>}
       </div>

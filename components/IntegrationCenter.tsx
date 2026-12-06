@@ -34,25 +34,25 @@ async function postAction(url: string, body: Record<string, unknown>) {
   return result;
 }
 
-export function IntegrationCenter() {
+export function IntegrationCenter({ admin = false }: { admin?: boolean } = {}) {
   const [gmail, setGmail] = useState<GmailStatus | null>(null);
   const [providers, setProviders] = useState<ProviderStatus | null>(null);
   const [youtube, setYouTube] = useState<YouTubeStatus | null>(null);
   const [message, setMessage] = useState("正在讀取整合狀態");
 
   const load = useCallback(async () => {
-    const [gmailResponse, providerResponse, youtubeResponse] = await Promise.all([
-      fetch("/api/gmail/status", { cache: "no-store" }),
-      fetch("/api/providers", { cache: "no-store" }),
-      fetch("/api/youtube/status", { cache: "no-store" }),
+    const read = async (url: string) => {
+      const response = await fetch(url, { cache: "no-store" });
+      if (!response.ok) throw new Error();
+      return response.json();
+    };
+    const results = await Promise.allSettled([
+      read("/api/gmail/status").then(setGmail),
+      read("/api/providers").then(setProviders),
+      read("/api/youtube/status").then(setYouTube),
     ]);
-    const gmailData = await gmailResponse.json();
-    const providerData = await providerResponse.json();
-    const youtubeData = await youtubeResponse.json();
-    setGmail(gmailData);
-    setProviders(providerData);
-    setYouTube(youtubeData);
-    setMessage("整合狀態已更新");
+    setMessage(results.some(r => r.status === "rejected")
+      ? "部分整合狀態無法更新，請重新整理。" : "整合狀態已更新");
   }, []);
 
   useEffect(() => {
@@ -144,7 +144,7 @@ export function IntegrationCenter() {
           <div className="integration-card-top">
             <strong>Gmail</strong>
             <span className={`badge ${gmail?.connected ? "active" : "paused"}`}>
-              {gmail?.connected ? "已連接" : gmail?.configured ? "待授權" : "未設定"}
+              {!gmail ? "狀態未知" : gmail.connected ? "已連接" : gmail.configured ? "待授權" : "未設定"}
             </span>
           </div>
           <p>
@@ -156,7 +156,7 @@ export function IntegrationCenter() {
             {gmail?.connected ? "重新授權Gmail" : "連接Gmail"}
           </button>
           <button className="secondary" onClick={() => void createSelfDraft()} disabled={!gmail?.connected}>
-            測試寄給我的Google信箱
+            建立 Gmail 測試草稿
           </button>
           {!gmail?.configured ? (
             <small>請先完成Google帳號整合設定。</small>
@@ -166,10 +166,13 @@ export function IntegrationCenter() {
         <article className="integration-card">
           <div className="integration-card-top">
             <strong>YouTube／YouTube Music</strong>
+            {admin ? <span className="badge">{!youtube ? "狀態未知" : youtube.configured ? "已設定" : "未設定"}</span> : (
             <span className={`badge ${youtube?.configured ? "active" : "paused"}`}>
               {youtube?.configured ? "可自動播放" : "待設定播放服務"}
             </span>
+            )}
           </div>
+          {admin ? <p>此處僅顯示服務設定，旅客權限請到「播放權限」調整。</p> : <>
           <p>
             NUBO會搜尋可播放影片，在播放器就緒後主動解除靜音、播放並自動重試。
           </p>
@@ -185,6 +188,7 @@ export function IntegrationCenter() {
               ? "自動播放模式已啟用。"
               : "目前裝置可能需要第一次手動按播放。"}
           </small>
+          </>}
         </article>
 
         <article className="integration-card">
@@ -216,13 +220,13 @@ export function IntegrationCenter() {
           <div className="integration-card-top">
             <strong>研究與分析</strong>
             <span className={`badge ${providers?.ready ? "active" : "paused"}`}>
-              {providers?.ready ? "已啟用" : "載入中"}
+              {providers?.ready ? "已啟用" : providers ? "未啟用" : "狀態未知"}
             </span>
           </div>
           <p>
             {providers?.ready
               ? "LEO開發的LLM語言模型已啟用，系統會依工作內容自動處理與備援。"
-              : "正在確認智慧核心狀態。"}
+              : "目前無法確認研究服務可用。"}
           </p>
           <small>研究結果會附來源並保留於工作紀錄。</small>
         </article>

@@ -1,0 +1,27 @@
+.panel {
+  display: grid;
+  gap: 14px;
+  padding: clamp(16px, 3vw, 24px);
+  border: 1px solid #35616c;
+  border-radius: 18px;
+  background: linear-gradient(110deg, #10303d, #121f36 76%);
+  color: #f0faff;
+  overflow-wrap: anywhere;
+}
+.panel :is(h2, h3, p) { margin: 0; }
+.panel h2 { font-size: 22px; letter-spacing: -.4px; }
+.panel p, .panel small { color: #bfd4e6; line-height: 1.6; font-size: 14px; }
+.panel p[role="status"] { color: #e9f6fe; }
+.line, .actions, .panel label { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.line { justify-content: space-between; }
+.line + .line { padding-top: 12px; border-top: 1px solid #365668; }
+.ready, .pending { font-size: 13px; border-radius: 20px; padding: 5px 11px; }
+.ready { background: #164845; color: #a1ffe0; }
+.pending { background: #403527; color: #ffdc9d; }
+.panel button, .panel select {
+  padding: 10px 14px; min-height: 44px; max-width: 100%; font: inherit;
+  color: #f5fbff; background: #1b354d; border: 1px solid #54748c; border-radius: 10px;
+  cursor: pointer;
+}
+.panel button:enabled:hover { background: #295171; }
+.panel button:disabled, .panel select:disabled { opacity: .52; cursor: not-allowed; }

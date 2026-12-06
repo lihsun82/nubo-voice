@@ -5,13 +5,13 @@ import { usePathname } from "next/navigation";
 import "./nubo-v12.css";
 
 const navItems = [
-  { label: "Dashboard", href: "/" },
-  { label: "Briefing", href: "/briefing" },
-  { label: "Agents", href: "/agents" },
-  { label: "Automations", href: "/automations" },
-  { label: "Smart Home", href: "/smart-home" },
-  { label: "Logs", href: "/logs" },
-  { label: "Settings", href: "/settings" },
+  { label: "旅客首頁", href: "/" },
+  { label: "每日簡報", href: "/briefing" },
+  { label: "角色分工", href: "/agents" },
+  { label: "自動化", href: "/automations" },
+  { label: "Google Home", href: "/smart-home" },
+  { label: "活動紀錄", href: "/logs" },
+  { label: "管理後台", href: "/admin" },
 ];
 
 export default function NuboV12Shell({
@@ -48,10 +48,6 @@ export default function NuboV12Shell({
           ))}
         </nav>
 
-        <div className="nubo-sidebar-footer">
-          <div className="nubo-small-label">System</div>
-          <div className="nubo-system-pill">Online · 127.0.0.1</div>
-        </div>
       </aside>
 
       <section className="nubo-main">
@@ -60,10 +56,7 @@ export default function NuboV12Shell({
             <div className="nubo-eyebrow">{subtitle}</div>
             <h1>{title}</h1>
           </div>
-          <div className="nubo-topbar-status">
-            <span className="nubo-dot"></span>
-            Ready
-          </div>
+          <Link href="/admin" style={{ color: "#b8eaff" }}>回管理後台</Link>
         </header>
 
         {children}

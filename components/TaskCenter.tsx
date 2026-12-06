@@ -10,7 +10,7 @@ type TaskPayload = {
 
 const emptyPayload: TaskPayload = { tasks: [], runs: [] };
 
-export function TaskCenter() {
+export function TaskCenter({ autoRun = true }: { autoRun?: boolean } = {}) {
   const [data, setData] = useState<TaskPayload>(emptyPayload);
   const [status, setStatus] = useState("載入任務中");
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -80,10 +80,14 @@ export function TaskCenter() {
   }, [load]);
 
   useEffect(() => {
+    if (!autoRun) {
+      void load().catch(() => setStatus("讀取任務失敗，請重新整理。"));
+      return;
+    }
     void checkDue();
     const timer = window.setInterval(() => void checkDue(), 30_000);
     return () => window.clearInterval(timer);
-  }, [checkDue]);
+  }, [autoRun, checkDue, load]);
 
   useEffect(() => {
     if (!historyOpen) return;
@@ -119,7 +123,7 @@ export function TaskCenter() {
         <div className="task-panel">
           <h3>任務清單</h3>
           {data.tasks.length === 0 ? (
-            <p className="empty">直接對 NUBO 說：「每天早上九點幫我整理旅館業新聞。」</p>
+            <p className="empty">{autoRun ? "直接對 NUBO 說：「每天早上九點幫我整理旅館業新聞。」" : "目前沒有可顯示的任務。"}</p>
           ) : (
             data.tasks.map((task) => (
               <article className="task-card" key={task.id}>

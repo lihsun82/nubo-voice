@@ -1,0 +1,35 @@
+.hub, .links, .report { display: grid; gap: 16px; }
+.hub { gap: 20px; }
+.grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 8px; }
+.grid button, .grid a, .report button, .content :global(.nubo-panel) button {
+  display: flex; align-items: center; justify-content: center; gap: 4px;
+  border-radius: 11px; padding: 11px 8px; background: #162743; min-height: 46px;
+  color: #e3eeff; border: 1px solid #354c6f; text-decoration: none;
+  cursor: pointer; font: inherit; font-weight: 600;
+}
+.grid button:hover, .grid a:hover, .report button:hover { background: #254269; }
+.grid button[aria-pressed="true"] { background: #a3efdf; color: #06272b; border-color: #a3efdf; }
+.grid a { background: #0f1d34; justify-content: space-between; padding-inline: 14px; font-weight: 500; }
+.grid a svg, .links small { color: #9ab5d7; font-weight: 400; font-size: 13px; }
+.links h2, .report h2 { margin: 0; font-size: 18px; }
+.links h2 small { margin-left: 6px; }
+.report, .content :global(.nubo-panel) {
+  background: #152039; border: 1px solid #32496e; padding: 20px;
+  border-radius: 18px; overflow-wrap: anywhere;
+}
+.report [role="status"] { white-space: pre-wrap; line-height: 1.7; }
+.report button { justify-self: start; padding-inline: 18px; background: #31578c; }
+.report button:disabled { cursor: not-allowed; opacity: .55; }
+.report textarea, .content :global(.nubo-panel) input {
+  background: #0b1427; color: #eff6ff; border: 1px solid #5b7194;
+  border-radius: 10px; padding: 12px; width: 100%; font: inherit;
+}
+.content [hidden] { display: none !important; }
+.hub ~ section { scroll-margin-top: 12px; }
+.hub ~ section:target { outline: 2px solid #89d7c8; }
+@media (max-width: 650px) {
+  .grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .grid button, .grid a { font-size: 14px; padding-inline: 8px; }
+}
+.standalone { display: inline-flex; align-items: center; gap: 6px; padding: 11px 2px 0; color: #a6ddee; font-size: 14px; }
+.grid a svg { flex: none; }
