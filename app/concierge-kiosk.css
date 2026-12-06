@@ -69,6 +69,38 @@ body:has(.nubo-concierge-shell)::after {
   line-height: 1.4;
 }
 
+.nubo-kiosk-release .nubo-release-entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: inherit;
+  min-height: 44px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.nubo-kiosk-release .nubo-release-hint {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  color: #edf5ff;
+  background: #152039;
+  border: 1px solid #456084;
+  border-radius: 16px;
+  padding: 5px 12px;
+  white-space: nowrap;
+}
+
 .nubo-kiosk-release .nubo-release-wordmark {
   width: 96px;
   height: auto;

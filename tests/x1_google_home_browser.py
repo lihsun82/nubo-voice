@@ -1,4 +1,4 @@
-"""Local X1 settings handoff, real one-time code route, fake native device only."""
+"""Web/PWA admin entry and X1 settings handoff. Local API, fake native device only."""
 import base64
 import hashlib
 import hmac
@@ -26,6 +26,50 @@ def local_cookie():
     claims = encoded(json.dumps({"sub": "local-only", "email": EMAIL,
                                  "expiresAt": (time.time() + 300) * 1000}).encode())
     return claims + "." + encoded(hmac.new(SECRET.encode(), claims.encode(), hashlib.sha256).digest())
+
+
+def web_entry(browser, path, touch):
+    page = browser.new_page(viewport={"width": 390 if touch else 1280, "height": 850},
+                            has_touch=touch, is_mobile=touch, service_workers="block")
+    requests = []
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.set_default_timeout(4500)
+
+    def intercept(route):
+        url = route.request.url
+        if not url.startswith(BASE + "/"):
+            return route.abort()
+        endpoint = urlsplit(url).path
+        if endpoint.startswith("/api/"):
+            requests.append(endpoint)
+            if endpoint == "/api/admin/session":
+                return route.fulfill(json={"configured": True, "authenticated": False})
+            return route.fulfill(json={"ok": True, "floors": []})
+        return route.continue_()
+
+    page.route("**/*", intercept)
+    page.goto(BASE + path)
+    version = page.locator(".nubo-kiosk-release span")
+    version.wait_for()
+    page.wait_for_timeout(650)
+    activate = version.tap if touch else version.click
+    if touch:
+        for _ in range(3):
+            activate()
+        page.get_by_text("再點 2 次", exact=True).wait_for()
+        page.locator(".nubo-release-hint").wait_for(state="hidden")
+    for _ in range(4):
+        activate()
+    page.get_by_text("再點 1 次", exact=True).wait_for()
+    assert page.url == BASE + path and "/api/admin/session" not in requests
+    activate()
+    page.wait_for_url("**/admin")
+    page.get_by_text("管理員登入", exact=True).wait_for()
+    assert "/api/admin/config" not in requests and PATH not in requests
+    assert not errors, errors
+    page.close()
+    print("PASS web admin entry and login gate", path, "touch" if touch else "mouse")
 
 
 def scenario(browser):
@@ -107,6 +151,8 @@ if __name__ == "__main__":
             time.sleep(.05)
         with sync_playwright() as pw:
             browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"), args=["--no-sandbox"])
+            web_entry(browser, "/?source=pwa", True)
+            web_entry(browser, "/", False)
             scenario(browser)
             browser.close()
     finally:
