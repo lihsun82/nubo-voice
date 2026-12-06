@@ -254,6 +254,7 @@ export function setDefaultGoogleHomeRoom(room: string) {
 }
 
 export async function controlGoogleHome(options: {
+  nativeOnly?: boolean;
   action: "on" | "off";
   room?: string;
   device?: string;
@@ -273,7 +274,7 @@ export async function controlGoogleHome(options: {
     });
   }
 
-  // Current AinuboX1 APK does not expose the Google Home native methods yet.
+  if (options.nativeOnly) throw new Error("X1 原生連線已中斷。");
   // Keep voice light control functional through the previously configured
   // smart-home webhook bridge rather than failing the whole NUBO command.
   return runServerControl({

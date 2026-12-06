@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import NuboHomeRelay from "@/components/NuboHomeRelay";
 import { NuboDirectOpenGuard } from "@/components/NuboDirectOpenGuard";
 import { NuboPublicBrandingGuard } from "@/components/NuboPublicBrandingGuard";
 import { NuboSpaceBackground } from "@/components/NuboSpaceBackground";
@@ -57,6 +58,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <html lang="zh-Hant-TW">
       <body>
         <NuboSpaceBackground />
+        <NuboHomeRelay />
         <NuboDirectOpenGuard />
         <NuboPublicBrandingGuard />
         {children}

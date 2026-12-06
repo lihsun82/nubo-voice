@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { homeSetup } from "@/lib/nubo-home-setup";
+import type { RemoteView } from "@/lib/home-remote";
+import NuboHomeRemote from "./NuboHomeRemote";
 import styles from "./NuboGoogleHomePanel.module.css";
 
 type Inventory = {
@@ -10,6 +12,7 @@ type Inventory = {
   devices: { room: string; structure: string; device: string; controllable: boolean }[];
 };
 type LinkState = {
+  remote?: RemoteView;
   phase: "idle" | "waiting" | "linked" | "scanned";
   id?: string; code?: string; remaining?: number; online?: boolean;
   scan?: Inventory; requested?: string | null;
@@ -25,6 +28,7 @@ export default function NuboHomeSettings() {
   const [notice, setNotice] = useState("");
   const session = useRef<string | undefined>(undefined);
   const revision = useRef(0);
+  const linked = useRef(false);
   const active = useRef(false);
   const area = useRef<HTMLDivElement>(null);
   const expires = useRef(0);
@@ -50,7 +54,8 @@ export default function NuboHomeSettings() {
       if (body?.action === "select") setNotice("設定已送出，請在 X1 確認套用。");
       session.current = next.id;
       expires.current = Date.now() + (next.remaining || 0) * 1000;
-      setLink(next);
+      if (!body) linked.current = !!next.remote;
+      setLink(old => body ? { ...next, remote: old.remote } : next);
       setError("");
     } catch (e) {
       if (seq !== revision.current) return;
@@ -65,11 +70,11 @@ export default function NuboHomeSettings() {
     void update();
     const refresh = () => {
       if (session.current && expires.current <= Date.now()) {
-        setCode(""); setLink({ phase: "idle" }); setInput(null);
+        setCode(""); setLink(prev => ({ phase: "idle", remote: prev.remote })); setInput(null);
       }
       if (document.visibilityState === "visible" && area.current?.getClientRects().length) void update();
     };
-    const timer = window.setInterval(() => { if (session.current) refresh(); }, 3000);
+    const timer = window.setInterval(() => { if (session.current || linked.current) refresh(); }, 3000);
     document.addEventListener("visibilitychange", refresh);
     return () => { ++revision.current; window.clearInterval(timer); document.removeEventListener("visibilitychange", refresh); };
   }, [update]);
@@ -79,7 +84,7 @@ export default function NuboHomeSettings() {
     catch { setError("請長按上方數字複製設定碼。"); }
   }
 
-  return <div ref={area} className={styles.setup}>
+  const setup = <div className={styles.setup}>
     <div className={styles.line}>
       <h3>房間與裝置設定</h3>
       <span className={paired && link.online ? styles.ready : styles.pending}>
@@ -125,7 +130,7 @@ export default function NuboHomeSettings() {
         <strong className={styles.digits}>{code}</strong>
         <button className={styles.subtle} type="button" onClick={copy}>{copied ? "已複製" : "複製設定碼"}</button>
       </div>}
-      <p>請切換到 Android 桌面的 <b>AINUBO X1 App</b>，連點首頁底部版本號 5 次，輸入設定碼。請勿填在旅客平板配對頁。</p>
+      <p>請切換到 Android 桌面的 <b>AINUBO X1 App</b>，連點首頁底部版本號 5 次，輸入設定碼。連接 Google Home 後，點「啟用 Web App 控制」。</p>
       <small>設定碼 5 分鐘內限用一次。若未顯示，請重新產生。</small>
       <button className={styles.subtle} type="button" disabled={busy}
         onClick={() => update({ action: "issue", room: selected.trim() })}>重新產生設定碼</button>
@@ -143,9 +148,24 @@ export default function NuboHomeSettings() {
         !shown.length ? <p>目前沒有符合的裝置，請在 X1 重新掃描。</p> :
           shown.map((d, i) => <div className={styles.line} key={i}>
             <div><strong>{d.device}</strong><p>{d.structure} / {d.room || "未分房"}</p></div>
-            <small>{d.controllable ? "可由 X1 控制" : "僅供查看"}</small>
+            <small>{d.controllable ? "等待啟用網頁控制" : "僅供查看"}</small>
           </div>)}
-      {paired && <small>配對後 5 分鐘內同步。請在 X1 確認房間設定，裝置開關由 X1 操作。</small>}
+      {paired && <small>配對後 5 分鐘內同步。請在 X1 確認房間設定，在 X1 啟用網頁控制後，即可在這裡直接開關。</small>}
     </div>
+  </div>;
+  return <div ref={area} className={styles.setup}>
+    {link.remote ? <>
+      <NuboHomeRemote key={link.remote.id} remote={link.remote} refresh={() => update()} />
+      <details>
+        <summary>本機房間設定與配對</summary>
+        {setup}
+      </details>
+    </> : <>
+      <div className={styles.box}>
+        <h3>Web App 控制</h3>
+        <p>首次請取得設定碼，在固定平板的 X1 連接 Google Home，點「啟用 Web App 控制」。之後可在本頁直接選房、開關及重新掃描。</p>
+      </div>
+      {setup}
+    </>}
   </div>;
 }

@@ -5,6 +5,7 @@ import styles from "./NuboGoogleHomePanel.module.css";
 
 import { homeSetup } from "@/lib/nubo-home-setup";
 import type { GoogleHomePayload } from "@/lib/google-home-native";
+import { hasRelay, startRelay } from "./NuboHomeRelay";
 import NuboHomeSettings from "./NuboHomeSettings";
 
 export function X1SetupInstructions({ admin }: { admin: boolean }) {
@@ -37,7 +38,7 @@ export function X1Unlock({ onUnlock }: { onUnlock: (token: string) => void }) {
       <input required inputMode="numeric" autoComplete="off" maxLength={8} pattern="[0-9]{8}"
         value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ""))} placeholder="輸入 8 位數字" />
     </label>
-    <small>進入後，掃描的住家、房間、裝置名稱及綁定狀態會暫時同步到產生設定碼的管理後台。5 分鐘後清除同步資料。</small>
+    <small>進入後，掃描的住家、房間、裝置名稱及綁定狀態會暫時同步到產生設定碼的管理後台。5 分鐘後清除臨時資料。若另行啟用網頁控制，會持續同步裝置清單。</small>
     <button disabled={busy || code.length !== 8} type="submit">進入 Google Home 設定</button>
     {error && <p role="alert">{error}</p>}
     <small>只開放本機設定 5 分鐘。完成後請按「返回旅客首頁」。</small>
@@ -52,6 +53,7 @@ export function X1RoomSync({ token, serial, scan, room, busy, selectable, bind, 
 }) {
   const [requested, setRequested] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [synced, setSynced] = useState<GoogleHomePayload>();
   const functions = useRef({ selectable, onLock });
   functions.current = { selectable, onLock };
 
@@ -78,6 +80,7 @@ export function X1RoomSync({ token, serial, scan, room, busy, selectable, bind, 
         });
         if (stopped) return;
         sent = true;
+        setSynced(scan);
         setRequested(result.requested ?? null);
         setError("");
       } catch (e) {
@@ -101,11 +104,33 @@ export function X1RoomSync({ token, serial, scan, room, busy, selectable, bind, 
 
   const valid = requested === "" || (!!requested && scan?.rooms?.some(r => r.room === requested) && selectable(requested));
   if (error) return <p role="alert">{error}</p>;
-  if (requested === null || requested === room) return null;
+  return <>
+    {synced === scan && !!scan?.devices?.length && <EnableRemote token={token} busy={busy} />}
+    {requested !== null && requested !== room && <div className={styles.box}>
+      <strong>網頁後台要求{requested ? `綁定「${requested}」` : "解除房間綁定"}</strong>
+      {!scan ? <p>請先掃描房間與裝置。</p> :
+        !valid ? <p role="alert">房間名稱不符或有重複，請回網頁後台重選。</p> :
+        <button type="button" disabled={busy} onClick={() => bind(requested)}>確認套用網頁設定</button>}
+    </div>}
+  </>;
+}
+
+function EnableRemote({ token, busy }: { token: string; busy: boolean }) {
+  const [enabled, setEnabled] = useState(hasRelay);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  async function enable() {
+    setPending(true);
+    setError("");
+    try { await startRelay(token); setEnabled(true); }
+    catch (e) { setError(e instanceof Error ? e.message : "啟用失敗，請重試。"); }
+    finally { setPending(false); }
+  }
+  if (enabled) return <p role="status">已啟用 Web App 控制。請返回旅客首頁，保持 X1 在前景連網。</p>;
   return <div className={styles.box}>
-    <strong>網頁後台要求{requested ? `綁定「${requested}」` : "解除房間綁定"}</strong>
-    {!scan ? <p>請先掃描房間與裝置。</p> :
-      !valid ? <p role="alert">房間名稱不符或有重複，請回網頁後台重選。</p> :
-      <button type="button" disabled={busy} onClick={() => bind(requested)}>確認套用網頁設定</button>}
+    <strong>讓管理員從 Web App 直接開關裝置</strong>
+    <p>啟用後會持續同步裝置名稱與控制能力，僅限配對的管理員操作。這台 X1 須保持前景連網，可從網頁隨時解除，最長 180 天。</p>
+    <button type="button" disabled={busy || pending} onClick={enable}>啟用 Web App 控制</button>
+    {error && <p role="alert">{error}</p>}
   </div>;
 }
