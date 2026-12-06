@@ -132,6 +132,8 @@ async def verify(browser, origin, drop_first, question_wav, answer_pcm):
             url = urlsplit(req.request.url)
             if url.hostname != "127.0.0.1":
                 return await req.abort()
+            if drop_first and url.path == "/audio/nubo-booking-ack-zh.b64":
+                return await req.abort()
             if url.path == "/test-question.wav":
                 return await req.fulfill(content_type="audio/wav", body=question_wav)
             if url.path == "/api/gemini-token":
@@ -142,6 +144,7 @@ async def verify(browser, origin, drop_first, question_wav, answer_pcm):
 
         await ctx.route("**/*", route)
         sockets = voiced_frames = reminders = 0
+        session_prompt = ""
         transcribed = False
         captured = array.array("h")
 
@@ -153,9 +156,10 @@ async def verify(browser, origin, drop_first, question_wav, answer_pcm):
                 return
 
             async def received(raw):
-                nonlocal voiced_frames, transcribed, reminders
+                nonlocal voiced_frames, transcribed, reminders, session_prompt
                 msg = json.loads(raw)
                 if "setup" in msg:
+                    session_prompt = msg["setup"]["systemInstruction"]["parts"][0]["text"]
                     await asyncio.sleep(8)
                     await page.evaluate("probe.ready = performance.now()")
                     ws.send(json.dumps({"setupComplete": {}}))
@@ -209,6 +213,9 @@ async def verify(browser, origin, drop_first, question_wav, answer_pcm):
         assert stats["questions"] == stats["mics"] == 1 and stats["sameSpeaker"], stats
         assert stats["orbFrames"] > 1, "tablet orb did not animate off the microphone thread"
         assert stats["readyBeforeGreeting"] and 0 < stats["latency"] < 10000, stats
+        assert "請問您有訂房嗎？" in session_prompt, "check-in guidance must not depend on local audio"
+        assert "房況還需櫃檯確認。" in session_prompt
+        assert "再用旅客當下的語言提醒" not in session_prompt
         with wave.open(io.BytesIO(question_wav)) as fixture:
             words = array.array("h", fixture.readframes(fixture.getnframes()))
         # The recognizer must receive both ends of the question even on a busy tablet.

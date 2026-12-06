@@ -48,7 +48,6 @@ type ConnectionState = "idle" | "connecting" | "connected" | "error";
 const GEMINI_LIVE_HOST = "generativelanguage.googleapis.com";
 const NO_SPEECH_MARKER = "<no speech>";
 const GREETING_INSTRUCTION = "The kiosk plays its fixed opening greeting locally. Ignore acoustic echoes of the recorded opening. Answer the guest’s first question directly, even when they speak during the opening. Do not generate or repeat an opening greeting.";
-const BOOKING_SUPPORT_INSTRUCTION = "訂房或房況查詢回傳 contactCardShown=true 時，先簡短說目前無法核對訂單或確認房況，再用旅客當下的語言提醒：NUBO 語音主畫面右上角有 LINE QR Code 和櫃檯電話。旅客在另一個訂房網頁或自助機操作時，請按該頁「客服協助」並點「公司電話」。該頁沒有 LINE 聯絡卡。只問該頁操作時，依自助頁指引回答。";
 const GUARDED_REPLY_LANGUAGES = {
   en: { name: "English", repeat: "Could you repeat your question in English?" },
   zh: { name: "standard Taiwanese Mandarin (國語, zh-TW)", repeat: "可以再說一次嗎？" },
@@ -873,11 +872,11 @@ export function GeminiVoiceConsole() {
         recordVoiceLatency("webSocket", socketOpenedAt - socketCreatedAt);
         const sessionClockInstruction = formatNuboSessionClockInstruction(tokenData.clock);
         const lookupCueInstruction = lookupCueAudioRef.current.zh || lookupCueAudioRef.current.nan
-          ? "【查房與查訂單的進度】條件齊全時直接呼叫 PMS。櫃檯會視需要以本輪已辨識的國語或台語播放簡短等待提示，收到結果後用旅客本輪的語言報重點。"
+          ? "查詢等候提示由櫃檯播放，直接查 PMS。"
           : "";
-        const sessionInstruction = [NUBO_KIOSK_LANGUAGE_INSTRUCTION, KIOSK_CONCIERGE_INSTRUCTION, sessionClockInstruction, BOOKING_SUPPORT_INSTRUCTION, BOOKING_FLOW, lookupCueInstruction, ROOM_PHOTO_GUIDANCE, GREETING_INSTRUCTION,
+        const sessionInstruction = [NUBO_KIOSK_LANGUAGE_INSTRUCTION, KIOSK_CONCIERGE_INSTRUCTION, sessionClockInstruction, BOOKING_FLOW, lookupCueInstruction, ROOM_PHOTO_GUIDANCE, GREETING_INSTRUCTION,
           openingLanguage && `The local recording says “${NUBO_KIOSK_GREETINGS[openingLanguage]}”. If that recording is all you hear, stay silent. If a guest speaks over it, answer just the guest.`,
-          bookingAckAudioRef.current && "旅客只說「我要入住」時，直接問「請問您已經訂好房了嗎？」等他回答。只說「我要訂房」時，直接問缺少的訂房資料。櫃檯會在需要時以國語應聲。"]
+        ]
           .filter(Boolean).join("\n\n");
         const tools = geminiFunctionDeclarations
           .filter((tool) => isKioskTool(tool.name, musicEnabled))

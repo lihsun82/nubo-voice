@@ -293,30 +293,32 @@ export async function executeNuboBrowserTool(call: FunctionCall) {
         : pmsArgs),
       cache: "no-store",
     }).catch(() => null);
-    const companyPhone = "04-2223-1157";
-    const fallback = { ok: false, companyPhone, speechText: `目前查不到，請打櫃檯電話 ${companyPhone} 確認。` };
+    const fallback = {
+      ok: false,
+      speechText: call.name === "pms_lookup_reservation" ? "訂單還需櫃檯確認。" : "房況還需櫃檯確認。",
+    };
     if (!response) return fallback;
     const result = await response.json().catch(() => null);
     if (call.name === "pms_check_rest_availability" && result?.error === "pms_upstream_query_rejected" && result.crossesMidnight === true) {
       const threeHours = Number(pmsArgs.durationMinutes) === 180;
       return { ...fallback, code: "cross_midnight_rest_needs_confirmation", inventoryConfirmed: false,
         ...(threeHours ? { referenceTwd: 890 } : {}),
-        speechText: (threeHours ? "三小時 890 元。" : "") + "這段休息時間跨午夜，請透過右上角的聯絡卡請飯店確認房況。" };
+        speechText: (threeHours ? "三小時 890 元。" : "") + "跨日房況請洽櫃檯。" };
     }
     if (result?.error === "room_readiness_unverified") {
-      return { ...fallback, code: result.error, inventoryConfirmed: false,
-        speechText: "目前無法確認已整理好、可以入住的房間，請讓櫃檯為您確認。" };
+      return { ...fallback, code: result.error, inventoryConfirmed: false };
     }
     if (result?.error === "floor_inventory_unavailable") {
-      return { ...fallback, code: result.error, speechText: `目前無法確認符合設備需求的空房，請聯絡櫃檯 ${companyPhone}。` };
+      return { ...fallback, code: result.error };
     }
     if (!result || (!response.ok && (response.status !== 400 || result.error !== "invalid_payload" || call.name !== "pms_check_availability"))) {
       return fallback;
     }
     if (call.name === "pms_check_availability" && response.status === 400) {
+      // 日期或人數格式錯誤，並不代表房間售完。
       return { ok: false, code: "dates_or_occupancy_needs_clarification",
         bookingConfirmed: false, inventoryConfirmed: false,
-        speechText: "這筆查房的日期或人數格式需要再確認，並不代表房間售完。請確認入住日期、退房日期，以及每間房各住幾位成人與小孩的年齡；團體需求可由館方人工核對。",
+        speechText: "請再確認入住日期和人數。",
       };
     }
     return response.ok ? result : { ok: false, ...result };
@@ -416,7 +418,7 @@ NUBO 語音主畫面的聯絡卡（僅限 NUBO 畫面）：
 - 住宿先取得入住日、退房日或晚數，以及每間房的成人人數，再呼叫 pms_check_availability。用台灣日期查整段住宿，需 covered=true、source=live 且以本次 roomTypes 為準。一般查房使用 guest-room-types-v1，指定設備時依設備查房規則。日期、人數有變要重新查。客人泛問有沒有房時，符合條件的房型中任一可售就簡短回答有房；有完整結果且所有符合房型均為零時，回答該期間與人數目前沒有適合的房。
 - 「我要休息三個小時」或其他已說明時長、未指定未來時間的現場休息需求，直接用 pms_check_rest_availability(startAt="now", durationMinutes=180)，三小時等於 180 分鐘。其他時長按原話換算。指定未來時間才用台灣 +08:00。缺少時長才補問，切勿把休息查成隔夜住宿。只依本次符合條件的 roomTypes 判斷。已知旅客條件時務必先呼叫對應的 PMS 工具，不能直接答無法確認。
 - 【設備查房】錦新館免治馬桶只在 7、8 樓，浴缸只在 8 樓。旅客問有沒有符合設備的空房時，在住宿或休息的 PMS 查詢加 requiredAmenities：免治馬桶使用 ["bidet"]，浴缸使用 ["bathtub"]，兩項都要使用 ["bidet","bathtub"]。補問日期、人數或休息時長之後，沿用旅客的設備需求，直到旅客取消或更改。旅客說不需要時勿加該條件。設備查房僅採用本次 guest-room-types-by-floor-v1 的 roomTypes；兩項都要時只限 8 樓。查詢失敗用聯絡卡協助，勿拿全館房況替代。房型間數只供內部判斷。
-- 查過仍無法確認房況，或其他問題確實無法回答時，請直接說「目前查不到，請打櫃檯電話 04-2223-1157 確認。」依區碼與號碼分段逐碼唸。若工具已確認無空房，如實告知，不能把查詢失敗說成客滿。
+- 查過仍無法確認房況時，只說「房況還需櫃檯確認。」其他無法回答的問題請洽櫃檯。若工具已確認無空房，如實告知，不能把查詢失敗說成客滿。
 - 【時間與日期最高優先】一律以當次 get_current_time 工具回傳 source=server-clock、timezone=Asia/Taipei 的 localDate、weekday、today、tomorrow、dayAfterTomorrow 為準。連線起始時間快照只是參考，過午夜後不得沿用舊快照；不可把 isoUtc 的 UTC 日期當成台灣日期，不可信任手機時鐘、模型記憶或價格雷達的相對日期。
 - 需要回答當前日期、星期、時間，或換算「今晚／下週／明仔載」等相對日期時，先呼叫 get_current_time。若資料還不夠查房，直接補問缺少的日期或人數。已知完整入住與退房日期可直接查 PMS；未指定未來時間的現場休息直接查 startAt="now"。時鐘工具失敗時，請旅客確認絕對日期，勿自行猜測。
 - 兩種查房的間數只供內部判斷。依本次 PMS 房型名稱回答有無；資訊不足、只有合計、未回傳指定房型、未知必要條件、逾時或查詢失敗，都說目前無法確認，不能當成售完。已核對指定房型為零時，用兩句話：第一句說該房型在這個時段沒有房；第二句只提一種同次查到可售、符合人數與必要條件的替代房型，問是否願意。優先選相同床型，同等合適時取第一個。若床型不同需說明。說完等客人回答，避免再次推薦被拒絕的選項。沒有合適替代時可問要不要換日期。旅客明確要求清單才列出符合的房型名稱。不得報出剩餘間數、猜價格、承諾立即入住或代為保留。
