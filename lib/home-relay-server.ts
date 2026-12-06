@@ -19,6 +19,7 @@ type Result = { ok: boolean; message: string };
 type State = {
   registration: Registration; devices: HomeItem[]; version: string; failed: boolean;
   listener?: (job?: HomeJob) => void;
+  ready?: () => void;
   pending?: { job: HomeJob; issued: number; claimed: boolean; finish: (result: Result) => void };
 };
 let state: State | null | undefined;
@@ -45,6 +46,7 @@ function clearRelay(s: State) {
   rmSync(file, { force: true });
   state = null;
   s.listener?.();
+  s.ready?.();
   s.pending?.finish({ ok: false, message: "連線已解除，請確認裝置狀態。" });
 }
 
@@ -91,6 +93,7 @@ function listen(s: State, signal: AbortSignal) {
     s.listener = finish;
     signal.addEventListener("abort", cancel, { once: true });
     if (signal.aborted) cancel();
+    else s.ready?.();
   });
 }
 
@@ -126,7 +129,19 @@ export async function relayPost(req: NextRequest, value: unknown) {
       function finish(result: Result) {
         clearTimeout(timer);
         s!.pending = undefined;
-        resolve(reply(result));
+        // The tablet posts its result just before reopening the listener.
+        // Let it reconnect before the browser refreshes its control buttons.
+        if (state !== s || s!.listener) {
+          resolve(reply(result));
+          return;
+        }
+        const fallback = setTimeout(done, 1200);
+        function done() {
+          clearTimeout(fallback);
+          s!.ready = undefined;
+          resolve(reply(result));
+        }
+        s!.ready = done;
       }
       s.pending = { job, finish, issued: Date.now(), claimed: false };
       s.listener!(job);

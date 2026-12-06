@@ -80,6 +80,7 @@ def test_control(browser):
     web.get_by_text("X1 已回報開啟成功", exact=False).wait_for()
     assert x1.evaluate("commands") == [["on","207","壁燈"]]
     assert post(web, **stale).status == 409
+    assert web.get_by_text("X1 離線", exact=True).count() == 0
     web.get_by_role("combobox", name="選擇房間").select_option(label="測試 / 207")
     confirm("關閉整間裝置")
     web.get_by_text("X1 已回報關閉成功", exact=False).wait_for()
