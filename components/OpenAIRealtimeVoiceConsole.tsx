@@ -6,6 +6,7 @@ import { BOOKING_FLOW, BOOKING_HANDOFF_TOOL, inventoryPurpose } from "@/lib/nubo
 import { loadGuestBookingLink, useGuestBookingPage } from "@/lib/use-guest-booking-page";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { reportRoomVoiceFailure, type RoomVoiceFailure } from "@/lib/nubo-room-voice-status";
 import { NuboConciergeKiosk } from "@/components/NuboConciergeKiosk";
 import { playNuboCallTones } from "@/lib/nubo-call-tones";
 import { loadNuboSessionClockInstruction } from "@/lib/nubo-session-clock";
@@ -43,7 +44,7 @@ type RealtimeEvent = {
   arguments?: string;
   call_id?: string;
   item_id?: string;
-  error?: { message?: string };
+  error?: { code?: string; event_id?: string; param?: string };
   response?: { status?: string };
   session?: { audio?: { output?: { voice?: string | { id?: string } } } };
 };
@@ -163,6 +164,8 @@ export function OpenAIRealtimeVoiceConsole({
   const connectGuardRef = useRef(false);
   const callTonePendingRef = useRef(false);
   const connectionEpochRef = useRef(0);
+  const startupTimer = useRef<number | undefined>(undefined);
+  const disconnectTimer = useRef<number | undefined>(undefined);
   const [state, setState] = useState<ConnectionState>("idle");
   const [isRinging, setIsRinging] = useState(false);
   const [ecoMode, setEcoMode] = useState<NuboEcoMode>("active");
@@ -183,11 +186,18 @@ export function OpenAIRealtimeVoiceConsole({
   const sendEvent = (event: Record<string, unknown>) => {
     const channel = channelRef.current;
     if (channel?.readyState !== "open") return false;
-    channel.send(JSON.stringify(event));
-    return true;
+    try {
+      channel.send(JSON.stringify(event));
+      return true;
+    } catch {
+      return false;
+    }
   };
 
-  const disconnect = async () => {
+  const disconnect = (failure?: string) => {
+    window.clearTimeout(startupTimer.current);
+    window.clearTimeout(disconnectTimer.current);
+    disconnectTimer.current = undefined;
     bookingHandoff.reset();
     resetBookingLink();
     callTonePendingRef.current = false;
@@ -198,9 +208,11 @@ export function OpenAIRealtimeVoiceConsole({
     sendEvent({ type: "response.cancel" });
     channelRef.current?.close();
     peerRef.current?.close();
-    await ecoGateRef.current?.destroy();
-    ecoGateRef.current = null;
+    // Release this call's microphone synchronously, even if the audio
+    // context closes later or the guest immediately starts a new call.
     streamRef.current?.getTracks().forEach((track) => track.stop());
+    void ecoGateRef.current?.destroy().catch(() => undefined);
+    ecoGateRef.current = null;
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.srcObject = null;
@@ -213,9 +225,9 @@ export function OpenAIRealtimeVoiceConsole({
     audioRef.current = null;
     transcriptBufferRef.current = "";
     setEcoMode("active");
-    setState("idle");
-    setError("");
-    notifyNuboVoicePhase("idle");
+    setState(failure ? "error" : "idle");
+    setError(failure ?? "");
+    notifyNuboVoicePhase(failure ? "error" : "idle");
   };
 
   useEffect(() => {
@@ -284,6 +296,7 @@ export function OpenAIRealtimeVoiceConsole({
         },
       });
     } catch (cause) {
+      if (closingRef.current || connectionEpochRef.current !== epoch) return;
       sendEvent({
         type: "conversation.item.create",
         item: {
@@ -318,6 +331,7 @@ export function OpenAIRealtimeVoiceConsole({
     if (type === "output_audio_buffer.cleared") bookingHandoff.interrupt();
     if (type === "output_audio_buffer.stopped" || type === "output_audio_buffer.cleared") bookingHandoff.playback(false);
     if (type === "input_audio_buffer.speech_started") {
+      setError("");
       bookingHandoff.guestTurn();
       noteEcoActivity();
       notifyNuboVoicePhase("listening");
@@ -396,11 +410,6 @@ export function OpenAIRealtimeVoiceConsole({
       }
       return;
     }
-
-    if (type === "error") {
-      setError("語音連線中斷，請再試一次。");
-      setState("error");
-    }
   };
 
   const connect = async (language: NuboKioskLanguage) => {
@@ -415,6 +424,13 @@ export function OpenAIRealtimeVoiceConsole({
     connectGuardRef.current = true;
     const epoch = connectionEpochRef.current + 1;
     connectionEpochRef.current = epoch;
+    let stage: RoomVoiceFailure = "offer";
+    const current = () => connectionEpochRef.current === epoch && !closingRef.current;
+    const fail = (reason: RoomVoiceFailure, message = "語音未接通，請再按一次「點我說話」。") => {
+      if (!current()) return;
+      disconnect(message);
+      reportRoomVoiceFailure(reason);
+    };
     bookingHandoff.reset();
     resetBookingLink();
     bookingUrlRef.current = null;
@@ -452,27 +468,34 @@ export function OpenAIRealtimeVoiceConsole({
         ) {
           return;
         }
-        remoteAudio.srcObject = event.streams[0];
+        remoteAudio.srcObject = event.streams[0] ?? new MediaStream([event.track]);
         void remoteAudio.setSinkId?.("id-multimedia").catch(() => undefined);
-        void remoteAudio.play().catch(() => undefined);
+        void remoteAudio.play().catch((cause) => {
+          if (cause?.name === "NotAllowedError" || cause?.name === "NotSupportedError") {
+            fail("playback_blocked", "無法播放語音，請再按一次「點我說話」。");
+          }
+        });
       };
 
       peer.onconnectionstatechange = () => {
-        if (closingRef.current || connectionEpochRef.current !== epoch) return;
+        if (!current()) return;
         if (peer.connectionState === "connected") {
-          connectGuardRef.current = false;
-          setState("connected");
-          setError("");
-        } else if (
-          peer.connectionState === "failed" ||
-          peer.connectionState === "disconnected"
-        ) {
-          connectGuardRef.current = false;
-          setState("error");
-          setError("即時語音連線中斷，請重新啟動 NUBO。");
+          window.clearTimeout(disconnectTimer.current);
+          disconnectTimer.current = undefined;
+          // A transport alone is not a ready Realtime session.
+        } else if (peer.connectionState === "disconnected" && disconnectTimer.current === undefined) {
+          // The same peer can recover after a short Wi-Fi interruption.
+          disconnectTimer.current = window.setTimeout(() => {
+            if (!current()) return;
+            disconnectTimer.current = undefined;
+            if (peer.connectionState !== "connected") fail("rtc_failed");
+          }, 3000);
+        } else if (peer.connectionState === "failed" || peer.connectionState === "closed") {
+          fail("rtc_failed");
         }
       };
 
+      stage = "mic";
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: true,
@@ -501,7 +524,12 @@ export function OpenAIRealtimeVoiceConsole({
       ecoGateRef.current = ecoGate;
       ecoGate.setRoomPhotoBrowsing(browsingRoomPhotosRef.current);
       await ecoGate.attach(peer, stream);
+      if (!current()) {
+        void ecoGate.destroy();
+        return;
+      }
       ecoGate.noteActivity();
+      stage = "offer";
 
       const channel = peer.createDataChannel("oai-events");
       channelRef.current = channel;
@@ -514,56 +542,89 @@ export function OpenAIRealtimeVoiceConsole({
         if (closingRef.current || connectionEpochRef.current !== epoch) return;
         const registered = sendEvent({
           type: "session.update",
+          event_id: "nubo_tools",
           session: {
             type: "realtime",
             tools: toRealtimeTools(),
             tool_choice: "auto",
           },
         });
-        if (!registered) {
-          setError("NUBO 語音工具註冊失敗，請重新啟動語音。");
-        }
+        if (!registered) fail("tools_rejected");
       });
 
-      // Use the selected Realtime voice from the first word. Never mix in
-      // the front desk's recorded voice, or speak over an early first turn.
+      // The server pins the saved voice in the offer. A tool update is
+      // independent of the opening, which uses no tools. Never greet over a
+      // guest who started talking or request a second opening on a later ACK.
       let greetingPending = true;
+      let awaitingGreeting = false;
+      let sessionReady = false;
       channel.onmessage = (message) => {
-        if (connectionEpochRef.current !== epoch || closingRef.current) return;
+        if (!current()) return;
+        let event: RealtimeEvent;
         try {
-          const event = JSON.parse(message.data) as RealtimeEvent;
-          if (event.type === "session.created" || event.type === "session.updated") {
-            const actual = event.session?.audio?.output?.voice;
-            if (actual && actual !== profile.voice) {
-              void disconnect().then(() => {
-                setState("error");
-                setError("連線聲線與後台設定不符，請重新開啟首頁再試。");
-              });
-              return;
-            }
-          }
-          if (event.type === "input_audio_buffer.speech_started" || event.type === "response.created") {
-            greetingPending = false;
-          }
-          handleRealtimeEvent(event);
-          if (greetingPending && event.type === "session.updated") {
-            greetingPending = false;
-            sendEvent({
-              type: "response.create",
-              response: {
-                tool_choice: "none",
-                instructions: `Say exactly this greeting once, without adding any words: ${NUBO_KIOSK_GREETINGS[language]}`,
-              },
-            });
-          }
+          event = JSON.parse(message.data);
         } catch {
-          // Ignore unknown non-JSON data channel messages.
+          return;
+        }
+        if (!event?.type) return;
+        if (event.type === "error") {
+          const { code, event_id, param } = event.error ?? {};
+          // A rejected turn/cancel or optional tuning update doesn't mean
+          // the peer went away. Never replay a turn or a hotel operation.
+          if (code === "conversation_already_has_active_response" || code === "response_cancel_not_active" ||
+              code === "input_audio_buffer_commit_empty" || event_id === "nubo_tuning") return;
+          if (event_id === "nubo_tools" || param?.startsWith("session.tools")) {
+            fail("tools_rejected", "客房服務連線失敗，請再按一次「點我說話」。");
+          } else if (event_id === "nubo_greeting") {
+            fail("greeting_rejected");
+          } else {
+            fail("session_error");
+          }
+          return;
+        }
+        const sessionEvent = event.type === "session.created" || event.type === "session.updated";
+        if (sessionEvent) {
+          const voice = event.session?.audio?.output?.voice;
+          const actual = typeof voice === "string" ? voice : voice?.id;
+          if (voice != null && actual !== profile.voice) {
+            fail("voice_mismatch", "語音設定已更新，請重新開啟首頁。");
+            return;
+          }
+          if (!sessionReady) {
+            sessionReady = true;
+            window.clearTimeout(startupTimer.current);
+          }
+        }
+        if (event.type === "input_audio_buffer.speech_started" || event.type === "response.created") {
+          greetingPending = false;
+        }
+        if (event.type === "input_audio_buffer.speech_started" || event.type === "output_audio_buffer.started" ||
+            event.type === "response.output_audio.delta" || event.type === "response.audio.delta" ||
+            event.type === "response.output_audio_transcript.delta" || event.type === "response.audio_transcript.delta") {
+          if (awaitingGreeting) window.clearTimeout(startupTimer.current);
+          awaitingGreeting = false;
+          greetingPending = false;
+        }
+        if (awaitingGreeting && event.type === "response.done" && event.response?.status === "failed") {
+          fail("reply_failed");
+          return;
+        }
+        handleRealtimeEvent(event);
+        if (greetingPending && sessionEvent) {
+          greetingPending = false;
+          awaitingGreeting = true;
+          startupTimer.current = window.setTimeout(() => fail("greeting_timeout"), 9000);
+          if (!sendEvent({
+            type: "response.create",
+            event_id: "nubo_greeting",
+            response: {
+              tool_choice: "none",
+              instructions: `Say exactly this greeting once, without adding any words: ${NUBO_KIOSK_GREETINGS[language]}`,
+            },
+          })) fail("channel_closed");
         }
       };
-      channel.onerror = () => {
-        if (connectionEpochRef.current !== epoch) return;
-        setError("即時語音控制通道異常。");
-      };
+      channel.onerror = channel.onclose = () => fail("channel_closed");
 
       const offer = await peer.createOffer();
       await peer.setLocalDescription(offer);
@@ -605,20 +666,23 @@ export function OpenAIRealtimeVoiceConsole({
 
       if (connectionEpochRef.current !== epoch) return;
       const callResponse = await postOffer(offer.sdp ?? "", JSON.stringify(session));
-      const answerSdp = await callResponse.text();
+      if (!current()) return;
       if (!callResponse.ok) {
-        throw new Error(answerSdp || "即時語音 WebRTC 連線失敗");
+        // Never surface a browser exception or an upstream error body.
+        if (callResponse.status === 409) fail("voice_mismatch", "語音設定已更新，請重新開啟首頁。");
+        else if (callResponse.status === 429) fail("offer", "請稍候再試。");
+        else fail("offer", "語音服務暫時無法使用，請聯絡櫃檯。");
+        return;
       }
-      if (connectionEpochRef.current !== epoch) return;
-
+      stage = "answer";
+      const answerSdp = await callResponse.text();
+      if (!current()) return;
+      startupTimer.current = window.setTimeout(() => fail("rtc_timeout"), 10000);
       await peer.setRemoteDescription({ type: "answer", sdp: answerSdp });
-      connectGuardRef.current = false;
-    } catch (cause) {
-      if (connectionEpochRef.current !== epoch) return;
-      connectGuardRef.current = false;
-      await disconnect();
-      setState("error");
-      setError(cause instanceof Error ? cause.message : "即時語音啟動失敗");
+      if (current()) connectGuardRef.current = false;
+    } catch {
+      if (stage === "mic") fail("mic", "無法使用麥克風，請聯絡櫃檯。");
+      else fail(stage);
     }
   };
 
@@ -643,6 +707,8 @@ export function OpenAIRealtimeVoiceConsole({
     <NuboConciergeKiosk
       state={isRinging ? "ringing" : state}
       transcript={transcript}
+      callError={error}
+      error={state === "error" ? undefined : error}
       onPhotoBrowsingChange={onPhotoBrowsingChange}
       roomPhotoRequest={roomPhotoRequest}
       getRoomPhotoFloor={() => bookingHandoff.roomPhotoFloor()}
@@ -651,7 +717,6 @@ export function OpenAIRealtimeVoiceConsole({
       sleeping={ecoMode === "sleeping"}
       onToggleCall={(language) => void (state === "connected" ? disconnect() : startWithCallTones(language))}
     >
-      {error ? <div className="error" role="alert">{error}</div> : null}
       <NuboQuestionHistory />
     </NuboConciergeKiosk>
   );

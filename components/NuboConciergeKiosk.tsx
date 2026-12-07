@@ -159,6 +159,7 @@ type Props = {
   state: CallState;
   transcript?: string;
   error?: string;
+  callError?: string;
   sleeping?: boolean;
   canCancelDial?: boolean;
   onToggleCall: (language: NuboKioskLanguage) => void;
@@ -172,7 +173,7 @@ type Props = {
 };
 
 export function NuboConciergeKiosk({
-  state, transcript, error, sleeping, canCancelDial, onToggleCall, blockedBookingUrl,
+  state, transcript, error, callError, sleeping, canCancelDial, onToggleCall, blockedBookingUrl,
   onBookingClick, contact, roomPhotoRequest, getRoomPhotoFloor, onPhotoBrowsingChange, children,
 }: Props) {
   const { language, preference } = useNuboKioskLanguage();
@@ -220,6 +221,7 @@ export function NuboConciergeKiosk({
   ) : state === "ringing" || state === "connecting" ? "connecting" : state;
   const status = state === "ringing" ? copy.ring
     : sleeping && state === "connected" ? copy.sleeping : copy.phases[PHASE_INDEX[phase]];
+  const failure = state === "error" && callError ? (language === "zh" ? callError : copy.error) : "";
   const dialing = state === "ringing" || state === "connecting";
   const inCall = state === "connected" || (canCancelDial && dialing);
   const busy = dialing && !canCancelDial;
@@ -343,7 +345,9 @@ export function NuboConciergeKiosk({
         <div className="nubo-kiosk-details">
           <section className="nubo-kiosk-response" aria-labelledby="nubo-kiosk-response-title">
             <h2 id="nubo-kiosk-response-title"><Icon name="sparkle" />{copy.response}</h2>
-            <p className="voice-transcript">{transcript || (state === "idle" ? copy.greeting : status)}</p>
+            <p className="voice-transcript" role={failure ? "alert" : undefined}>
+              {failure || transcript || (state === "idle" ? copy.greeting : status)}
+            </p>
           </section>
 
           <nav aria-labelledby="nubo-kiosk-services-title" className="nubo-kiosk-services">

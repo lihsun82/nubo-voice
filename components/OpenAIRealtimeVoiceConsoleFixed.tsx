@@ -96,6 +96,7 @@ function sendLiveSessionUpdate(
   realtimeChannel.send(
     JSON.stringify({
       type: "session.update",
+      event_id: "nubo_tuning",
       session: {
         type: "realtime",
         instructions: buildInstructions(gender, tuning, languageMode),
@@ -301,14 +302,9 @@ export function OpenAIRealtimeVoiceConsoleFixed({
     // Room identity is a consistency check. The server authenticates the
     // tablet using its signed HttpOnly pairing cookie on every call.
     const headers = { "X-Nubo-Voice-Room": voiceRoom };
-    const response = await fetch(NUBO_REALTIME_PROXY_URL, {
+    return fetch(NUBO_REALTIME_PROXY_URL, {
       method: "POST", body: form, headers, credentials: "same-origin", cache: "no-store",
     });
-    if (response.ok) return response;
-    // Keep authorization and upstream diagnostics out of the guest interface.
-    if (response.status === 409) throw new Error("語音設定已更新，請重新開啟首頁。");
-    if (response.status === 429) throw new Error("請稍候再試。");
-    throw new Error("語音服務暫時無法使用，請聯絡櫃檯。");
   };
 
   return <OpenAIRealtimeVoiceConsole profile={profile} postOffer={postOffer} />;
