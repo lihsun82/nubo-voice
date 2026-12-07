@@ -27,7 +27,8 @@ test("room capabilities are enforced while the front desk keeps the global profi
 
 test("native Google Home uses the tablet binding and rejects empty target rooms", () => {
   assert.doesNotMatch(runtime, /nubo_google_home_room_v1/);
-  assert.match(googleHomePanel, /hasControllableDevice/);
+  assert.match(googleHomePanel, /hasControllableRoom/);
+  assert.match(googleHomePanel, /controllableRooms\.filter/);
   assert.match(googleHomePanel, /請選擇有燈具的房間/);
   assert.match(googleHomePanel, /這個房間沒有可控制的燈具/);
 });

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import {
   connectGoogleHome, controlGoogleHome, getDefaultGoogleHomeRoom,
   getGoogleHomeBridgeStatus, listGoogleHomeDevices, setDefaultGoogleHomeRoom,
-  type GoogleHomeDevice, type GoogleHomePayload,
+  type GoogleHomeDevice, type GoogleHomePayload, type GoogleHomeRoom,
 } from "@/lib/google-home-native";
 import styles from "./NuboGoogleHomePanel.module.css";
 
@@ -28,10 +28,11 @@ export default function NuboGoogleHomePanel() {
   const devices = scan?.devices ?? [];
   const visible = devices.filter(d => !room || d.room === room);
   const bound = rooms.some(r => r.room === room && room.trim());
-  const ambiguous = (name: string) => rooms.filter(r => matches(r.room, name)).length !== 1;
-  const hasControllableDevice = (name: string) => devices.some(d => d.controllable && d.room === name);
-  const selectable = (name: string) => Boolean(name.trim()) && hasControllableDevice(name) &&
-    !ambiguous(name) && !devices.some(d => d.controllable && matches(d.room, name) && d.room !== name);
+  const hasControllableRoom = (target: GoogleHomeRoom) => devices.some(d => d.controllable &&
+    d.structureId === target.structureId && d.roomId === target.roomId);
+  const controllableRooms = rooms.filter(hasControllableRoom);
+  const selectable = (name: string) => Boolean(name.trim()) &&
+    controllableRooms.filter(r => matches(r.room, name)).length === 1;
   const roomSafe = bound && selectable(room);
 
   function bind(next: string) {
@@ -187,7 +188,8 @@ export default function NuboGoogleHomePanel() {
             <select value={bound ? room : ""} disabled={busy || (!rooms.length && !room)}
               onChange={event => bind(event.target.value)}>
               <option value="">請選擇有燈具的房間</option>
-              {rooms.map(r => <option key={r.structureId + ":" + r.roomId} value={r.room} disabled={!selectable(r.room)}>
+              {rooms.map(r => <option key={r.structureId + ":" + r.roomId} value={r.room}
+                disabled={!hasControllableRoom(r) || !selectable(r.room)}>
                 {r.structure} / {r.room}
               </option>)}
             </select>
