@@ -128,7 +128,12 @@ export async function verifyGoogleAdminOAuthState(value: string) {
     typeof state.csrf !== "string" || !state.csrf ||
     typeof state.expiresAt !== "number" || state.expiresAt <= Date.now()
   ) throw new Error("Google 登入狀態已過期");
-  return state;
+  return {
+    kind: "nubo-admin" as const,
+    nonce: state.nonce,
+    csrf: state.csrf,
+    expiresAt: state.expiresAt,
+  };
 }
 
 export async function createGoogleAdminAuthUrl() {
