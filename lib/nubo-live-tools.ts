@@ -1,0 +1,60 @@
+import { ROOM_PHOTO_TOOL } from "./nubo-room-photos.ts";
+import { BOOKING_HANDOFF_TOOL } from "./nubo-booking-handoff.ts";
+import { GUEST_GUIDE_TOOL, KIOSK_MAP_TOOL } from "./nubo-kiosk-session.ts";
+
+const text = { type: "string" };
+const number = { type: "number" };
+const dates = { checkIn: text, checkOut: text, adults: number };
+const preference = {
+  requiredAmenities: { type: "array", items: { type: "string", enum: ["bidet", "bathtub"] } },
+  navigation: { type: "string", enum: ["after_quote", "information_only"] },
+};
+
+function tool(name: string, description: string, properties: Record<string, unknown>, required: string[] = []) {
+  return { type: "function", name, description, strict: false,
+    parameters: { type: "object", properties, required, additionalProperties: false } };
+}
+
+// Share the same allowlist with the browser. No staff, email or desktop actions.
+export function webVoiceTools(room: { lightEnabled: boolean; weatherEnabled: boolean } | null) {
+  return [
+    tool("get_current_time", "查詢台灣現在時間與日期。", {}),
+    tool("get_jinxin_room_rates", "查房型與參考牌價，不能當作即時空房。", { date: text, roomCode: text }),
+    tool("pms_check_availability", "即時查單房住宿。日期用 YYYY-MM-DD，adults 為單房成人人數。",
+      { ...dates, ...preference }, ["checkIn", "checkOut", "adults"]),
+    tool("pms_check_rest_availability", "即時查休息。startAt 用 now 或含台灣時區的完整時間。",
+      { startAt: text, durationMinutes: number, ...preference }, ["durationMinutes"]),
+    tool("pms_lookup_reservation", "用本人提供的訂單編號和姓氏核對訂單。",
+      { bookingReference: text, surname: text }, ["bookingReference", "surname"]),
+    tool("pms_group_inquiry", "團體或多房接待引導，不保證庫存。", {
+      ...dates, children: number, coachCount: number, childAges: { type: "array", items: number }, nights: number,
+    }),
+    tool(BOOKING_HANDOFF_TOOL.name, BOOKING_HANDOFF_TOOL.description, {
+      purpose: { type: "string", enum: ["stay", "rest", "existing", "open_page"] }, roomCode: text,
+    }, ["purpose"]),
+    tool(ROOM_PHOTO_TOOL.name, ROOM_PHOTO_TOOL.description, { roomCode: text }),
+    tool(GUEST_GUIDE_TOOL.name, GUEST_GUIDE_TOOL.description, {
+      topic: { type: "string", enum: ["self_checkin", "neighborhood"] },
+    }, ["topic"]),
+    tool("get_guest_kiosk_buttons", "查自助機指定語言的畫面按鍵。", {
+      language: { type: "string", enum: ["zh-TW", "en", "ja", "ko", "vi", "id", "th", "zh-CN"] },
+    }, ["language"]),
+    tool("search_nearby", "查詢附近地點。", { query: text, location: text }, ["query"]),
+    tool("research_now", "查詢旅客需要的即時公開資訊。", { question: text }, ["question"]),
+    tool("travel_plan", "依旅客資料規劃行程。", { origin: text, destination: text, departureDate: text,
+      returnDate: text, travelers: number, budget: text, preferences: text },
+      ["origin", "destination", "departureDate", "returnDate", "travelers", "budget"]),
+    tool(KIOSK_MAP_TOOL.name, KIOSK_MAP_TOOL.description, {
+      app: { type: "string", enum: ["maps"] }, query: text,
+    }, ["app", "query"]),
+    tool("guest_service_alert", "確認需求後通知值班人員。不得猜測內容，取消或否定時不送出。",
+      { ...(room ? {} : { roomNumber: text }), surname: text, contact: text, issue: text }, ["issue"]),
+    tool("notify_arrival_intent", "僅在明確表達到店意圖時依原話通知一次。", {
+      intent: { type: "string", enum: ["checkin", "booking", "lodging"] }, transcript: text,
+    }, ["intent", "transcript"]),
+    ...(!room || room.weatherEnabled ? [tool("get_weather", "查天氣。", { location: text })] : []),
+    ...(room?.lightEnabled ? [tool("google_home_light", "僅控制本房已綁定的燈。", {
+      action: { type: "string", enum: ["on", "off"] },
+    }, ["action"])] : []),
+  ];
+}

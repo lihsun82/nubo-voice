@@ -79,7 +79,7 @@ function Report({ tool }: { tool: "research" | "radar" | "notices" }) {
   </div>;
 }
 
-export default function AdminTools() {
+export default function AdminTools({ web = false }: { web?: boolean }) {
   const [active, setActive] = useState<Tool>("home");
   const [opened, setOpened] = useState<Partial<Record<Tool, boolean>>>({});
   return (
@@ -112,7 +112,8 @@ export default function AdminTools() {
       <nav aria-label="旅客平板設定" className={styles.links}>
         <h2>櫃檯與客房裝置</h2>
         <div className={styles.grid}>
-          {settings.map(([label, id]) => <a key={id} href={`#${id}`}>{label}<Arrow down /></a>)}
+          {web && <a href="#web-voice">網頁語音設定<Arrow down /></a>}
+          {settings.map(([label, id]) => <a key={id} href={`#${id}`}>{web && id === "voice" ? "X1 與備用聲線" : label}<Arrow down /></a>)}
           <a href="/pair" target="_blank" rel="noopener noreferrer">輸入配對碼<Arrow /></a>
         </div>
       </nav>

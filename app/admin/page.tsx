@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 import AdminTools from "./AdminTools";
-import LivePreview from "./LivePreview";
-import { LIVE_MODEL } from "./live-preview";
+import WebVoice from "./WebVoice";
+import { isNativeVoiceApp } from "@/lib/nubo-web-voice";
 import { NuboRoomPhotoSettings } from "@/components/NuboRoomPhotoSettings";
 import {
   NUBO_DEFAULT_VOICE_PROFILE,
@@ -66,10 +66,7 @@ export default function AdminPage() {
   const [pairCode, setPairCode] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  // Preview is a browser-only mode. It must never become a guest voice engine.
   const [web, setWeb] = useState(false);
-  const [preview, setPreview] = useState(false);
-  const [focusVoice, setFocusVoice] = useState(false);
 
   const loadConfig = async () => {
     const response = await fetch("/api/admin/config", { cache: "no-store" });
@@ -85,20 +82,16 @@ export default function AdminPage() {
   useEffect(() => {
     let active = true;
     const params = new URLSearchParams(window.location.search);
-    const browser = !("NuboNative" in window);
-    let trial = params.get("preview") === LIVE_MODEL;
-    try {
-      if (params.has("login") && sessionStorage.getItem("nubo_return_preview") === LIVE_MODEL) trial = true;
-      sessionStorage.removeItem("nubo_return_preview");
-    } catch { /* The normal voice menu remains available without storage. */ }
+    const browser = !isNativeVoiceApp();
     setWeb(browser);
-    setPreview(browser && trial);
-    setFocusVoice((browser && trial) || window.location.hash === "#voice");
+    if (browser && params.has("preview")) {
+      window.history.replaceState(window.history.state, "", "/admin#web-voice");
+    }
     if (params.has("login_error")) {
       setMessage("Google 登入未完成，請重新選擇指定的管理員帳號。");
     }
     if (params.has("login") || params.has("login_error")) {
-      window.history.replaceState(window.history.state, "", browser && trial ? "/admin?preview=" + LIVE_MODEL + "#voice" : "/admin");
+      window.history.replaceState({}, "", "/admin");
     }
     void fetch("/api/admin/session", { cache: "no-store" })
       .then((response) => response.json())
@@ -124,23 +117,10 @@ export default function AdminPage() {
   }, [session?.authenticated]);
 
   useEffect(() => {
-    if (!focusVoice || !config || !session?.authenticated) return;
-    const frame = requestAnimationFrame(() => {
-      document.getElementById("voice")?.scrollIntoView();
-      setFocusVoice(false);
-    });
+    if (!config || !web || !["#web-voice", "#voice"].includes(window.location.hash)) return;
+    const frame = requestAnimationFrame(() => document.getElementById("web-voice")?.scrollIntoView());
     return () => cancelAnimationFrame(frame);
-  }, [focusVoice, config, session?.authenticated]);
-
-  function showPreview(enabled: boolean) {
-    setPreview(enabled);
-    setFocusVoice(true);
-    const url = new URL(window.location.href);
-    if (enabled) url.searchParams.set("preview", LIVE_MODEL);
-    else url.searchParams.delete("preview");
-    url.hash = "voice";
-    window.history.replaceState(window.history.state, "", url);
-  }
+  }, [Boolean(config), web]);
 
   const save = async (patch: Record<string, unknown>) => {
     setBusy(true);
@@ -156,7 +136,7 @@ export default function AdminPage() {
       setConfig(value as AdminConfig);
       if ("voiceProfile" in patch) setProfile(value.voiceProfile ?? NUBO_DEFAULT_VOICE_PROFILE);
       setMessage("voiceProfile" in patch
-        ? "客房聲線已儲存，下一通生效。櫃檯仍使用 Gemini Live · Leda。"
+        ? "已儲存客房原有聲線，櫃檯仍使用 Gemini Live · Leda。"
         : "已儲存。已配對的旅客平板會在數秒內同步。");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "儲存失敗");
@@ -186,7 +166,6 @@ export default function AdminPage() {
   };
 
   const logout = async () => {
-    if (preview) showPreview(false);
     await fetch("/api/admin/session", {
       method: "DELETE", headers: { "x-nubo-admin-action": "1" },
     });
@@ -213,11 +192,7 @@ export default function AdminPage() {
           <section style={card}>
             <h2>管理員登入</h2>
             <p>請使用指定的 Google 帳號登入。</p>
-            <a href="/api/google/oauth/start?mode=admin" onClick={() => {
-              if (preview) {
-                try { sessionStorage.setItem("nubo_return_preview", LIVE_MODEL); } catch { /* optional */ }
-              }
-            }} style={{
+            <a href="/api/google/oauth/start?mode=admin" style={{
               ...button, display: "inline-flex", alignItems: "center", justifyContent: "center",
               width: "fit-content", textDecoration: "none", background: "#fff", color: "#202124",
             }}>使用 Google 帳戶登入</a>
@@ -231,9 +206,11 @@ export default function AdminPage() {
                 <button type="button" style={button} onClick={() => void logout()}>登出</button>
               </div>
             </section>
-            {web && <button type="button" style={{ ...button, background: "#153849", color: "#a7f3e8", borderColor: "#559995" }}
-              onClick={() => showPreview(true)}>GPT-Live-1.1 · Sol 風格試講</button>}
-            <AdminTools />
+            {web && <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
+              <a style={{ ...button, color: "#a7f3e8", background: "#153849", textDecoration: "none" }} href="#web-voice">網頁語音設定</a>
+              <a style={{ ...button, textDecoration: "none" }} href="/">開啟 NUBO 首頁</a>
+            </div>}
+            <AdminTools web={web} />
             <section id="room-photos" style={card}>
               <NuboRoomPhotoSettings fieldStyle={input} buttonStyle={button} />
             </section>
@@ -280,25 +257,23 @@ export default function AdminPage() {
                 wakeWords: wakeWords.split(/[、,，\n]+/).map((word) => word.trim()).filter(Boolean),
               })}>儲存待機與喚醒詞</button>
             </section>
+            {web && <section id="web-voice" style={{ ...card, scrollMarginTop: 10 }}>
+              <h2 style={{ margin: 0 }}>NUBO 網頁語音設定</h2>
+              <WebVoice />
+            </section>}
             <section id="voice" style={card}>
-              <h2>語音設定</h2>
-              {preview
-                ? <p style={{ margin: 0, color: "#98e9dd" }}>僅在這個瀏覽器試講，客房與櫃檯設定不變。</p>
-                : <p>聲線套用於已配對的客房，櫃檯維持原聲線。</p>}
-              {!preview && profile.engine === "openai" && <small>已配對且啟用的客房可直接通話，管理員登出後仍可使用。房客無需輸入授權碼。</small>}
+              <h2>{web ? "X1 與客房備用聲線" : "語音設定"}</h2>
+              <p>{web ? "用於 X1 客房及沿用原設定的客房網頁。櫃檯維持原聲線。" : "聲線套用於已配對的客房，櫃檯維持原聲線。"}</p>
+              {profile.engine === "openai" && <small>已配對且啟用的客房可直接通話，管理員登出後仍可使用。房客無需輸入授權碼。</small>}
               <label>語音核心
-                <select style={input} aria-label="語音核心" value={preview ? LIVE_MODEL : profile.engine} onChange={(event) => {
-                  if (web && event.target.value === LIVE_MODEL) return showPreview(true);
+                <select style={input} value={profile.engine} onChange={(event) => {
                   const engine = event.target.value as NuboVoiceEngine;
-                  if (preview) showPreview(false);
-                  if (engine !== profile.engine) setProfile({ ...profile, engine, voice: engine === "gemini" ? "Leda" : "shimmer" });
+                  setProfile({ ...profile, engine, voice: engine === "gemini" ? "Leda" : "shimmer" });
                 }}>
                   <option value="gemini">Gemini Live</option>
                   <option value="openai">OpenAI Realtime</option>
-                  {web && <option value={LIVE_MODEL}>GPT-Live-1.1（網頁試講）</option>}
                 </select>
               </label>
-              {preview ? <LivePreview exit={() => showPreview(false)} /> : <>
               <label>聲線
                 <select style={input} value={profile.voice} onChange={(event) => setProfile({ ...profile, voice: event.target.value as NuboVoiceProfile["voice"] })}>
                   {voices.map((voice) => <option key={voice.id} value={voice.id}>{voice.label}（{voice.genderLabel}）</option>)}
@@ -313,10 +288,9 @@ export default function AdminPage() {
                 <button type="button" style={button} disabled={busy} onClick={() => void save({ voiceProfile: profile })}>儲存聲線</button>
                 <button type="button" style={button} disabled={busy} onClick={() => void save({ voiceProfile: null })}>恢復預設聲線</button>
               </div>
-              </>}
             </section>
-            {!preview && <section id="tuning" style={card}>
-              <h2>聲線微調</h2>
+            <section id="tuning" style={card}>
+              <h2>{web ? "X1 與備用聲線微調" : "聲線微調"}</h2>
               <p>{config.voiceTuning ? "後台已指定調音數據" : "目前沿用各平板已儲存的調音數據。若在原平板登入後台，以下會帶入該平板的數據。"}</p>
               {TUNING.map((control) => (
                 <label key={control.key} style={{ display: "grid", gap: 6 }}>
@@ -331,7 +305,7 @@ export default function AdminPage() {
                 <button type="button" style={button} disabled={busy} onClick={() => void save({ voiceTuning: tuning })}>儲存調音</button>
                 <button type="button" style={button} disabled={busy} onClick={() => void save({ voiceTuning: null })}>改回平板原有調音</button>
               </div>
-            </section>}
+            </section>
             <a href="#admin-top" style={{ color: "#a6e5ff" }}>回到後台頂端 ↑</a>
           </>
         ) : <p>正在載入設定…</p>}

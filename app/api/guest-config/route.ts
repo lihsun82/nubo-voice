@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAdminSession, getGuestDeviceSession } from "@/lib/nubo-admin-auth";
 import { resolveNuboVoiceProfile } from "@/lib/nubo-voice-profile-base";
 import { readGuestConfig } from "@/lib/nubo-guest-config-server";
+import { readWebVoice } from "@/lib/nubo-web-voice-server";
 import { readRoomProfile } from "@/lib/nubo-room-profiles";
 import { getNuboRuntimeVersion } from "@/lib/nubo-runtime-version";
 import { recordRoomDeviceHeartbeat } from "@/lib/nubo-room-devices";
@@ -23,8 +24,10 @@ export async function GET(request: NextRequest) {
     });
   }
   const config = await readGuestConfig();
+  const webRevision = request.headers.get("x-nubo-web-app") === "1" && (!device || device.room)
+    ? (await readWebVoice()).revision : 0;
   if (!device?.room) return NextResponse.json({
-    ...config, runtimeVersion, room: null,
+    ...config, runtimeVersion, room: null, revision: Math.max(config.revision, webRevision),
     voiceProfile: config.voiceProfile && resolveNuboVoiceProfile(false, config.voiceProfile),
   }, {
     headers,
@@ -49,7 +52,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({
     ...config,
     runtimeVersion,
-    revision: Math.max(config.revision, room.revision),
+    revision: Math.max(config.revision, room.revision, webRevision),
     musicEnabled: room.musicEnabled,
     room: {
       roomNumber: room.roomNumber,

@@ -94,6 +94,7 @@ def run(browser, folder):
     assert owner.request.delete(BASE + "/api/admin/session", headers=HEADERS).ok
     owner.context.close()
     tablet = page_for(browser)
+    tablet.add_init_script("window.NuboNative = {}")  # X1 uses the original engine.
     # Production is HTTPS, this test server is local HTTP.
     tablet.context.add_cookies([dict(url=BASE, name=issued["name"], value=issued["value"], httpOnly=True)])
     tablet.on("pageerror", lambda err: errors.append(str(err)[:120]))

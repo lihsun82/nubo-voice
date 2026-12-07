@@ -1,13 +1,13 @@
-.preview, .call, .tuning, .preview label {
+.panel, .tuning, .panel label {
   display: grid;
   gap: 8px;
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);
 }
-.preview { gap: 14px; }
-.preview p { margin: 0; font-size: 14px; line-height: 1.55; color: #c6d7ef; }
-.preview h3 { margin: 0; font-size: 18px; }
-.preview select, .preview button {
+.panel { gap: 14px; }
+.panel p { margin: 0; font-size: 14px; line-height: 1.55; color: #c6d7ef; }
+.panel h3 { margin: 0; font-size: 18px; }
+.panel select, .panel button {
   border: 1px solid #6787b0;
   border-radius: 10px;
   padding: 10px 12px;
@@ -20,14 +20,14 @@
   width: 100%;
   box-sizing: border-box;
 }
-.preview button { cursor: pointer; }
-.preview button:disabled, .preview select:disabled { opacity: .65; cursor: default; }
-.preview button.start { background: #98e9dd; color: #092d32; border-color: #98e9dd; font-weight: 700; }
-.preview button.stop { background: #502439; color: #ffdeeb; border-color: #f399af; font-weight: 700; }
-.preview audio { max-width: 100%; width: 100%; }
+.panel button { cursor: pointer; }
+.panel button:disabled, .panel select:disabled { opacity: .65; cursor: default; }
+.panel button.save { background: #98e9dd; color: #092d32; border-color: #98e9dd; font-weight: 700; }
 .tuning { border-top: 1px solid #384d70; padding-top: 14px; scroll-margin-top: 14px; }
 .tuning span { display: flex; justify-content: space-between; align-items: baseline; }
 .tuning output { color: #98e9dd; font-variant-numeric: tabular-nums; }
 .tuning input { margin: 0; width: 100%; height: 26px; accent-color: #92e2d7; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .actions button { font-size: 14px; padding: 9px; flex: 1 0 max-content; width: auto; background: #264567; }
+.panel p.current { color: #98e9dd; font-weight: 600; font-size: 16px; }
+.actions a { display: grid; align-items: center; padding-inline: 10px; color: #a7f3e8; min-height: 44px; }

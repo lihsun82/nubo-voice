@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { isNativeVoiceApp } from "@/lib/nubo-web-voice";
 import {
   getNuboGuestConfigSnapshot,
   setNuboGuestConfigSnapshot,
@@ -118,6 +119,7 @@ export function NuboGuestConfigRuntime() {
       busy = true;
       try {
         const response = await fetch("/api/guest-config", {
+          headers: isNativeVoiceApp() ? {} : { "X-Nubo-Web-App": "1" },
           cache: "no-store",
           credentials: "same-origin",
         });

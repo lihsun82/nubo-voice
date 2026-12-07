@@ -16,15 +16,12 @@ export type LiveSettings = { voice: keyof typeof LIVE_OPTIONS } &
   Record<(typeof LIVE_SLIDERS)[number]["key"], number>;
 
 export const LIVE_DEFAULTS: LiveSettings = {
-  voice: "gleam", speed: 1, perceivedPitch: 0, brightness: 2, cadence: 45,
+  voice: "marin", speed: 1.09, perceivedPitch: 22, brightness: 3, cadence: 56,
 };
 
-export function isLiveSettings(value: unknown): value is LiveSettings {
-  if (!value || typeof value !== "object") return false;
-  const settings = value as Record<string, unknown>;
-  return typeof settings.voice === "string" && Object.hasOwn(LIVE_OPTIONS, settings.voice) &&
-    LIVE_SLIDERS.every(({ key, min, max }) => {
-      const n = settings[key];
-      return typeof n === "number" && Number.isFinite(n) && n >= min && n <= max;
-    });
+export type WebVoiceSettings = LiveSettings & { enabled: boolean };
+export const WEB_DEFAULTS: WebVoiceSettings = { ...LIVE_DEFAULTS, enabled: true };
+
+export function isNativeVoiceApp() {
+  return typeof window !== "undefined" && ("NuboNative" in window || /\b(?:AinuboX1|NuboX1)\b/i.test(navigator.userAgent));
 }
