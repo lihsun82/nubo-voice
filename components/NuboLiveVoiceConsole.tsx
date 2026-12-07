@@ -22,6 +22,16 @@ const actionStyle: React.CSSProperties = {
   padding: "14px 20px", border: "1px solid #a7f3e8", borderRadius: 16, width: "max-content",
 };
 
+function idleMessage(language: NuboKioskLanguage, seconds: number) {
+  return {
+    zh: `已連續 ${seconds} 秒沒有對話，麥克風已關閉。`,
+    en: `Microphone off after ${seconds} seconds of silence.`,
+    ja: `${seconds}秒間会話がなかったため、マイクをオフにしました。`,
+    ko: `${seconds}초 동안 대화가 없어 마이크를 껐습니다.`,
+    vi: `Đã tắt micrô sau ${seconds} giây không có hội thoại.`,
+  }[language];
+}
+
 export function NuboLiveVoiceConsole({ room, onBackup }: Props) {
   const { handoff, link, resetLink } = useGuestBookingPage();
   const [state, setState] = useState<"idle" | "connecting" | "connected" | "error">("idle");
@@ -37,12 +47,11 @@ export function NuboLiveVoiceConsole({ room, onBackup }: Props) {
 
   useEffect(() => {
     const end = () => active.current?.();
-    const visibility = () => { if (document.hidden) end(); };
+    // Permission sheets, switching tabs and X1 overlays can all hide a
+    // live call temporarily. Navigating away still releases the mic.
     window.addEventListener("pagehide", end);
-    document.addEventListener("visibilitychange", visibility);
     return () => {
       window.removeEventListener("pagehide", end);
-      document.removeEventListener("visibilitychange", visibility);
       end();
     };
   }, []);
@@ -151,7 +160,10 @@ export function NuboLiveVoiceConsole({ room, onBackup }: Props) {
         }
         return result;
       },
-      finished(message, useBackup) {
+      notice(message) {
+        if (!stopping) setTranscript(message);
+      },
+      finished(message, useBackup, idleAfter) {
         stopping = true;
         clearTimeout(flushTimer);
         active.current = null;
@@ -159,7 +171,7 @@ export function NuboLiveVoiceConsole({ room, onBackup }: Props) {
         resetLink();
         setBlocked(false);
         setPhoto(null);
-        setTranscript("");
+        setTranscript(idleAfter ? idleMessage(language, idleAfter) : "");
         setError(message || "");
         setBackup(Boolean(useBackup));
         setState(message ? "error" : "idle");

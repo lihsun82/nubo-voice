@@ -133,7 +133,16 @@ def run(browser, directory):
         window.emit = event => window.channel.onmessage({data:JSON.stringify(event)});
         const NativePC = window.RTCPeerConnection;
         window.RTCPeerConnection = class extends NativePC {
+          async getStats() {
+            if (!window.quietTest) return super.getStats();
+            const t = performance.now()/1000;
+            const report = (type,energy) => ({kind:'audio',id:type,type,audioLevel:0,
+                totalSamplesDuration:t,totalAudioEnergy:energy});
+            return new Map([['input',report('media-source',quietTest.input)],
+                ['output',report('inbound-rtp',quietTest.output)]]);
+          }
           createDataChannel(name) {
+            window.rtcPeer = this;
             super.createDataChannel(name);
             window.channel = {
               label:name, readyState:"connecting",
@@ -172,10 +181,15 @@ def run(browser, directory):
         route.continue_()
 
     for client in (guest,native):
+        client.clock.install()
         client.add_init_script(rtc)
         client.route("**" + ENDPOINT, answer)
         client.goto(BASE + ("/?native=android-v12" if client==native else "/"),wait_until="load")
         client.locator("[data-nubo-web-call] .nubo-kiosk-orb-action").wait_for()
+    # Initial synchronization can reload once after the first room cookie.
+    native.wait_for_timeout(700)
+    for client in (guest,native):
+        client.get_by_text("201 房",exact=True).wait_for()
     assert guest.evaluate("!('NuboNative' in window)")
     assert native.evaluate("!!window.NuboNative")
     page.wait_for_function("document.documentElement.dataset.nuboRoom === '201'")
@@ -249,6 +263,43 @@ def run(browser, directory):
     guest.wait_for_function("window.localMic?.readyState==='ended' && window.command==='session.close'")
     assert not errors,errors
     print("PASS identical Web and X1 model, tuning and tools on next call, native phases, five-tap display and clean hang-up",flush=True)
+    for client in (guest, native):
+        client.evaluate("window.quietTest={input:0,output:0}")
+        client.locator("[data-nubo-web-call] .nubo-kiosk-orb-action").click()
+        client.wait_for_function("window.channel?.readyState==='open'")
+        client.evaluate("""() => {
+          Object.defineProperty(document, 'hidden', {value:true,configurable:true});
+          document.dispatchEvent(new Event('visibilitychange'));
+          delete document.hidden;
+          document.dispatchEvent(new Event('visibilitychange'));
+          emit({type:'response.event',event:{type:'response.failed'}});
+          emit({type:'error',error:{type:'invalid_request_error',client_event_id:'rejected'}});
+        }""")
+        def active():
+            assert client.evaluate("localMic.readyState==='live' && channel.readyState==='open'"), client.locator(".voice-transcript").first.inner_text()
+        active()
+        # A short Wi-Fi interruption must not close the call after seven seconds.
+        client.evaluate("""() => {Object.defineProperty(rtcPeer,'connectionState',
+            {value:'disconnected',configurable:true});rtcPeer.onconnectionstatechange()}""")
+        client.clock.fast_forward(8400)
+        active()
+        client.evaluate("""() => {Object.defineProperty(rtcPeer,'connectionState',
+            {value:'connected',configurable:true});rtcPeer.onconnectionstatechange()}""")
+        for side in ["input", "output"]:
+            client.clock.fast_forward(28500 if side == "input" else 26500)
+            active()
+            # No transcript and the instantaneous level is zero at every poll.
+            client.evaluate("side=>{quietTest[side]+=0.05}", side)
+            client.clock.fast_forward(600)
+            client.clock.fast_forward(1650)
+            active()
+        client.clock.fast_forward(26900)
+        active()
+        client.clock.fast_forward(2100)
+        client.wait_for_function("localMic.readyState==='ended' && window.command==='session.close'")
+        client.get_by_text("已連續 30 秒沒有對話，麥克風已關閉。",exact=True).wait_for()
+        client.evaluate("delete window.quietTest")
+    print("PASS Web and X1: tab switch, Wi-Fi recovery, failed query, speech near each deadline, then 30s quiet",flush=True)
     (directory/"denied").touch()
     button.click()
     page.get_by_text("切換至原有聲線",exact=True).wait_for()
