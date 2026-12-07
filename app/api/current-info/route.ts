@@ -171,9 +171,31 @@ function extractOutputText(payload: any) {
   return chunks.join("\n").trim();
 }
 
+// Keep failure details server-side. Never log prompts, headers, error messages
+// or arbitrary upstream strings (authentication errors can contain key data).
+const safeFailureCodes = new Set([
+  "invalid_api_key", "invalid_request_error", "authentication_error", "permission_denied",
+  "insufficient_permissions", "missing_scope", "model_not_found", "model_not_allowed",
+  "unsupported_value", "unsupported_parameter", "invalid_value", "rate_limit_exceeded",
+  "rate_limit_error", "insufficient_quota", "credit_balance_exhausted", "billing_hard_limit_reached",
+  "organization_spend_limit_exceeded", "project_spend_limit_exceeded", "api_key_spend_limit_exceeded",
+  "organization_usage_limit_exceeded", "account_deactivated", "organization_deactivated",
+  "unsupported_country_region_territory", "server_error", "missing_key", "timeout", "network", "empty",
+]);
+
+function reportLookupFailure(status: number, code?: unknown, type?: unknown) {
+  if (process.env.RAILWAY_ENVIRONMENT_NAME !== "testing" ||
+      process.env.RAILWAY_SERVICE_NAME !== "nubo-jinxin-voice-test") return;
+  const reason = [code, type].find(item => typeof item === "string" && safeFailureCodes.has(item));
+  console.warn("[sandbox:openai:current-info]", status, reason ?? "unknown");
+}
+
 async function fallbackWebSearch(question: string, typhoon: boolean, now: string, local = false) {
   const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) return "";
+  if (!apiKey) {
+    reportLookupFailure(0, "missing_key");
+    return "";
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), local ? 7_500 : 3_600);
   try {
@@ -216,9 +238,15 @@ async function fallbackWebSearch(question: string, typhoon: boolean, now: string
       signal: controller.signal,
     });
     const payload = await response.json().catch(() => ({}));
-    if (!response.ok) return "";
-    return extractOutputText(payload);
+    if (!response.ok) {
+      reportLookupFailure(response.status, payload?.error?.code, payload?.error?.type);
+      return "";
+    }
+    const result = extractOutputText(payload);
+    if (!result) reportLookupFailure(response.status, "empty");
+    return result;
   } catch {
+    reportLookupFailure(0, controller.signal.aborted ? "timeout" : "network");
     return "";
   } finally {
     clearTimeout(timer);
