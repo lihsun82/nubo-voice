@@ -1,6 +1,7 @@
 import { exchangeGoogleCode } from "@/lib/google-auth";
 import { NextResponse } from "next/server";
 import {
+  createGoogleAdminReturnUrl,
   exchangeGoogleAdminCode,
   isGoogleAdminOAuthState,
   setAdminSession,
@@ -26,15 +27,15 @@ export async function GET(request: Request) {
 
   if (isGoogleAdminOAuthState(state)) {
     if (oauthError || !code) {
-      return NextResponse.redirect(new URL("/admin?login_error=cancelled", request.url));
+      return NextResponse.redirect(createGoogleAdminReturnUrl("cancelled"));
     }
     try {
       const identity = await exchangeGoogleAdminCode(code, state);
-      const response = NextResponse.redirect(new URL("/admin?login=success", request.url));
+      const response = NextResponse.redirect(createGoogleAdminReturnUrl("success"));
       await setAdminSession(response, identity);
       return response;
     } catch {
-      return NextResponse.redirect(new URL("/admin?login_error=failed", request.url));
+      return NextResponse.redirect(createGoogleAdminReturnUrl("failed"));
     }
   }
 

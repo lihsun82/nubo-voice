@@ -157,6 +157,14 @@ export async function createGoogleAdminAuthUrl() {
   return `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
 }
 
+export function createGoogleAdminReturnUrl(result: "success" | "cancelled" | "failed") {
+  const publicUrl = process.env.NUBO_PUBLIC_URL?.trim() || "https://nubo.ainubo.com";
+  const target = new URL("/admin", publicUrl);
+  if (result === "success") target.searchParams.set("login", "success");
+  else target.searchParams.set("login_error", result);
+  return target;
+}
+
 export async function exchangeGoogleAdminCode(code: string, stateValue: string) {
   const state = await verifyGoogleAdminOAuthState(stateValue);
   const { clientId, clientSecret, redirectUri } = googleAdminOAuthConfig();
