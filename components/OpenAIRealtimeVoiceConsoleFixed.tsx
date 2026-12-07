@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { OpenAIRealtimeVoiceConsole, NUBO_OPENAI_VOICE_ACCESS_STORAGE_KEY } from "@/components/OpenAIRealtimeVoiceConsole";
+import { OpenAIRealtimeVoiceConsole } from "@/components/OpenAIRealtimeVoiceConsole";
 import {
   NUBO_LANGUAGE_MODE_EVENT,
   buildNuboLanguageInstruction,
@@ -123,14 +123,6 @@ function sendLiveSessionUpdate(
   return true;
 }
 
-function isHtmlResponse(contentType: string | null, body: string) {
-  return Boolean(
-    contentType?.includes("text/html") ||
-      /^\s*<!doctype html/i.test(body) ||
-      /^\s*<html/i.test(body),
-  );
-}
-
 type TurnTiming = {
   speechStoppedAt: number;
   responseCreatedAt: number;
@@ -151,10 +143,10 @@ function createTurnTiming(): TurnTiming {
 
 export function OpenAIRealtimeVoiceConsoleFixed({
   profile,
-  ownerRoom,
+  voiceRoom,
 }: {
   profile: NuboVoiceProfile;
-  ownerRoom?: string;
+  voiceRoom: string;
 }) {
   const gender = getNuboVoiceOption(profile)?.gender ?? "neutral";
   useEffect(() => {
@@ -306,28 +298,18 @@ export function OpenAIRealtimeVoiceConsoleFixed({
     const form = new FormData();
     form.append("sdp", sdp);
     form.append("session", normalizeSession(session, profile));
-    const headers = new Headers();
-    if (ownerRoom) {
-      headers.set("X-Nubo-Admin-Action", "1");
-      headers.set("X-Nubo-Voice-Room", ownerRoom);
-    } else {
-      headers.set("X-Nubo-Voice-Access", window.sessionStorage.getItem(NUBO_OPENAI_VOICE_ACCESS_STORAGE_KEY)?.trim() || "");
-    }
+    // Room identity is a consistency check. The server authenticates the
+    // tablet using its signed HttpOnly pairing cookie on every call.
+    const headers = { "X-Nubo-Voice-Room": voiceRoom };
     const response = await fetch(NUBO_REALTIME_PROXY_URL, {
       method: "POST", body: form, headers, credentials: "same-origin", cache: "no-store",
     });
     if (response.ok) return response;
-    const text = await response.text();
-    if (isHtmlResponse(response.headers.get("content-type"), text)) {
-      throw new Error("語音服務尚未就緒，請重新整理後再試。");
-    }
-    let message = "語音連線失敗，請稍後再試。";
-    try {
-      const payload = JSON.parse(text);
-      if (typeof payload?.error === "string" && payload.error) message = payload.error;
-    } catch { /* A non-JSON response has no safe message for the guest. */ }
-    throw Object.assign(new Error(message), { status: response.status });
+    // Keep authorization and upstream diagnostics out of the guest interface.
+    if (response.status === 409) throw new Error("語音設定已更新，請重新開啟首頁。");
+    if (response.status === 429) throw new Error("請稍候再試。");
+    throw new Error("語音服務暫時無法使用，請聯絡櫃檯。");
   };
 
-  return <OpenAIRealtimeVoiceConsole profile={profile} ownerRoom={ownerRoom} postOffer={postOffer} />;
+  return <OpenAIRealtimeVoiceConsole profile={profile} postOffer={postOffer} />;
 }

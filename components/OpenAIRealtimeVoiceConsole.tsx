@@ -19,7 +19,8 @@ import {
   geminiSystemInstruction,
   type FunctionCall,
 } from "@/lib/browser-nubo-tools-line";
-import { runLocalVoiceCommand } from "@/lib/local-voice-commands";
+import { getNuboGuestConfigSnapshot } from "@/lib/nubo-guest-features";
+import { isKioskTool, KIOSK_MAP_TOOL } from "@/lib/nubo-kiosk-session";
 import { queueNuboArrivalTranscript } from "@/lib/nubo-arrival-alert-client";
 import { sendTranscriptToNameAlert } from "@/lib/nubo-name-alert-client";
 import { NuboRealtimeEcoGate, type NuboEcoMode } from "@/lib/nubo-realtime-eco";
@@ -32,7 +33,6 @@ import {
 } from "@/lib/nubo-voice-profile";
 
 type ConnectionState = "idle" | "connecting" | "connected" | "error";
-export const NUBO_OPENAI_VOICE_ACCESS_STORAGE_KEY = "nubo_openai_voice_access_v1";
 
 type RealtimeEvent = {
   type?: string;
@@ -99,8 +99,20 @@ function toRealtimeJsonSchema(input: unknown): Record<string, unknown> {
   return schema;
 }
 
+// Room callers have the kiosk's permissions, never the private console's.
+// Check again at execution time so a stale or unadvertised tool cannot run.
+function canUseRoomTool(name: string) {
+  const { musicEnabled, room } = getNuboGuestConfigSnapshot();
+  if (name === "google_home_light" && !room?.lightEnabled) return false;
+  if (name === "get_weather" && !room?.weatherEnabled) return false;
+  return isKioskTool(name, musicEnabled);
+}
+
 function toRealtimeTools() {
-  return [...geminiFunctionDeclarations, BOOKING_HANDOFF_TOOL, ROOM_PHOTO_TOOL].map((declaration) => ({
+  const guestTools = geminiFunctionDeclarations
+    .filter(tool => canUseRoomTool(tool.name))
+    .map(tool => tool.name === KIOSK_MAP_TOOL.name ? KIOSK_MAP_TOOL : tool);
+  return [...guestTools, BOOKING_HANDOFF_TOOL, ROOM_PHOTO_TOOL].map((declaration) => ({
     type: "function" as const,
     name: declaration.name,
     description: declaration.description,
@@ -128,11 +140,9 @@ function removeStaleNuboAudioOutputs() {
 
 export function OpenAIRealtimeVoiceConsole({
   profile,
-  ownerRoom,
   postOffer,
 }: {
   profile: NuboVoiceProfile;
-  ownerRoom?: string;
   postOffer: (sdp: string, session: string) => Promise<Response>;
 }) {
   const { link: bookingPage, handoff: bookingHandoff, resetLink: resetBookingLink } = useGuestBookingPage();
@@ -158,24 +168,6 @@ export function OpenAIRealtimeVoiceConsole({
   const [ecoMode, setEcoMode] = useState<NuboEcoMode>("active");
   const [transcript, setTranscript] = useState("");
   const [error, setError] = useState("");
-  const [accessCodeDraft, setAccessCodeDraft] = useState("");
-  const [accessReady, setAccessReady] = useState(Boolean(ownerRoom));
-
-  useEffect(() => {
-    setAccessReady(Boolean(ownerRoom || window.sessionStorage.getItem(NUBO_OPENAI_VOICE_ACCESS_STORAGE_KEY)));
-  }, [ownerRoom]);
-
-  const saveVoiceAccess = () => {
-    const code = accessCodeDraft.trim();
-    if (code.length < 20) {
-      setError("請輸入 Railway 設定的至少20字元 OpenAI 語音授權碼。");
-      return;
-    }
-    window.sessionStorage.setItem(NUBO_OPENAI_VOICE_ACCESS_STORAGE_KEY, code);
-    setAccessCodeDraft("");
-    setAccessReady(true);
-    setError("");
-  };
 
   useEffect(() => {
     if (state === "idle") notifyNuboVoicePhase("idle");
@@ -260,6 +252,13 @@ export function OpenAIRealtimeVoiceConsole({
         result = { ok: true, shown: true, floor };
       } else if (event.name === BOOKING_HANDOFF_TOOL.name) {
         result = bookingHandoff.request(args, bookingUrlRef.current);
+      } else if (!canUseRoomTool(event.name) || (event.name === KIOSK_MAP_TOOL.name && args.app !== "maps")) {
+        result = { ok: false, error: "tool_unavailable" };
+      } else if (event.name === "google_home_light") {
+        // Never let a guest select a different room or device by voice.
+        result = args.action === "on" || args.action === "off"
+          ? await executeNuboBrowserTool({ id: callId, name: event.name, args: { action: args.action } })
+          : { ok: false, error: "invalid_action" };
       } else if (event.name === "notify_arrival_intent") {
         void executeNuboBrowserTool({ id: callId, name: event.name, args }).catch(() => {
           console.warn("[frontdesk] arrival notification failed");
@@ -338,9 +337,6 @@ export function OpenAIRealtimeVoiceConsole({
       setTranscript(text);
       queueNuboArrivalTranscript(text);
       void sendTranscriptToNameAlert(text);
-      void runLocalVoiceCommand(text).catch(() => {
-        // Realtime conversation continues even if a local shortcut fails.
-      });
       return;
     }
 
@@ -402,7 +398,7 @@ export function OpenAIRealtimeVoiceConsole({
     }
 
     if (type === "error") {
-      setError(event.error?.message ?? "即時語音發生錯誤");
+      setError("語音連線中斷，請再試一次。");
       setState("error");
     }
   };
@@ -413,13 +409,6 @@ export function OpenAIRealtimeVoiceConsole({
       state === "connecting" ||
       state === "connected"
     ) {
-      return;
-    }
-
-    const accessCode = window.sessionStorage.getItem(NUBO_OPENAI_VOICE_ACCESS_STORAGE_KEY)?.trim() || "";
-    if (!ownerRoom && accessCode.length < 20) {
-      setAccessReady(false);
-      setError("請先在下方輸入 OpenAI 語音授權碼（非 API Key）。");
       return;
     }
 
@@ -629,20 +618,12 @@ export function OpenAIRealtimeVoiceConsole({
       connectGuardRef.current = false;
       await disconnect();
       setState("error");
-      if (!ownerRoom && cause instanceof Error && "status" in cause && cause.status === 401) {
-        window.sessionStorage.removeItem(NUBO_OPENAI_VOICE_ACCESS_STORAGE_KEY);
-        setAccessReady(false);
-      }
       setError(cause instanceof Error ? cause.message : "即時語音啟動失敗");
     }
   };
 
   const startWithCallTones = async (language: NuboKioskLanguage) => {
     if (callTonePendingRef.current || state === "connecting" || state === "connected") return;
-    if (!accessReady) {
-      await connect(language);
-      return;
-    }
     callTonePendingRef.current = true;
     setIsRinging(true);
     setError("");
@@ -670,21 +651,6 @@ export function OpenAIRealtimeVoiceConsole({
       sleeping={ecoMode === "sleeping"}
       onToggleCall={(language) => void (state === "connected" ? disconnect() : startWithCallTones(language))}
     >
-      {!accessReady ? (
-        <div className="voice-transcript">
-          <label htmlFor="nubo-openai-access">OpenAI 語音私人授權碼（不是 API Key）</label>
-          <input
-            id="nubo-openai-access"
-            type="password"
-            autoComplete="off"
-            value={accessCodeDraft}
-            onChange={(event) => setAccessCodeDraft(event.target.value)}
-            placeholder="輸入 Railway 設定的至少20字元授權碼"
-            style={{ display: "block", width: "100%", padding: 10, marginTop: 8, marginBottom: 8 }}
-          />
-          <button className="secondary" type="button" onClick={saveVoiceAccess}>本次使用授權</button>
-        </div>
-      ) : null}
       {error ? <div className="error" role="alert">{error}</div> : null}
       <NuboQuestionHistory />
     </NuboConciergeKiosk>

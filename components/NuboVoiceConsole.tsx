@@ -58,12 +58,14 @@ function stopBrowserVoiceOutput() {
 // A storage event must not tear down an in-progress call.
 export function NuboVoiceConsole({
   profile = NUBO_DEFAULT_VOICE_PROFILE,
-  ownerRoom,
+  voiceRoom,
 }: {
   profile?: NuboVoiceProfile;
-  ownerRoom?: string;
+  voiceRoom?: string;
 }) {
   useEffect(() => {
+    // Erase codes left by the former private trial UI, including after a room change.
+    try { window.sessionStorage.removeItem("nubo_openai_voice_access_v1"); } catch { /* Storage may be disabled. */ }
     const keepHealthySession = () => {
       if (document.visibilityState === "visible") {
         window.localStorage.removeItem(EXTERNAL_RETURN_KEY);
@@ -119,8 +121,8 @@ export function NuboVoiceConsole({
   return (
     <>
       <NuboVoiceProfileRuntime profile={profile} />
-      {profile.engine === "openai" ? (
-        <OpenAIRealtimeVoiceConsoleFixed key={profileKey} profile={profile} ownerRoom={ownerRoom} />
+      {profile.engine === "openai" && voiceRoom ? (
+        <OpenAIRealtimeVoiceConsoleFixed key={voiceRoom + ":" + profileKey} profile={profile} voiceRoom={voiceRoom} />
       ) : (
         <GeminiVoiceConsole key={profileKey} />
       )}

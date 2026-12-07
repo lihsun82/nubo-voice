@@ -191,8 +191,11 @@ export async function exchangeGoogleAdminCode(code: string, stateValue: string) 
 }
 
 export function isSameOriginAdminWrite(request: NextRequest) {
+  return request.headers.get("x-nubo-admin-action") === "1" && isSameOriginRequest(request);
+}
+
+export function isSameOriginRequest(request: NextRequest) {
   if (request.headers.get("sec-fetch-site") === "cross-site") return false;
-  if (request.headers.get("x-nubo-admin-action") !== "1") return false;
   const origin = request.headers.get("origin");
   if (!origin) return false;
   try {
@@ -247,12 +250,24 @@ export async function getAdminSession(request: SessionRequest) {
 const DEVICE_COOKIE_NAME = "nubo_guest_device";
 const DEVICE_SESSION_MS = 180 * 24 * 60 * 60_000;
 
-export type GuestDeviceSession = { id: string; room: string | null };
+export type GuestDeviceSession = { id: string; room: string | null; expiresAt: number };
 
 export async function setGuestDeviceSession(response: NextResponse, room: string | null = null) {
+  await writeDeviceCookie(response, randomBytes(16).toString("hex"), room);
+}
+
+// Only a successful room call can extend an existing, still-valid pairing.
+// Keep the device id stable for the hotel device list. Never renew admin login.
+export async function renewActiveVoiceDevice(response: NextResponse, device: GuestDeviceSession) {
+  const remaining = device.expiresAt - Date.now();
+  if (device.room && remaining > 0 && remaining < 30 * 24 * 60 * 60_000) {
+    await writeDeviceCookie(response, device.id, device.room);
+  }
+}
+
+async function writeDeviceCookie(response: NextResponse, id: string, room: string | null) {
   const payload = Buffer.from(JSON.stringify({
-    id: randomBytes(16).toString("hex"),
-    room,
+    id, room,
     expiresAt: Date.now() + DEVICE_SESSION_MS,
   })).toString("base64url");
   const mac = createHmac("sha256", await sessionSecret()).update(payload).digest("base64url");
@@ -272,7 +287,7 @@ export async function getGuestDeviceSession(request: SessionRequest): Promise<Gu
     const payload = decodeJwtPart(parts[0]);
     if (typeof payload.id !== "string" || !payload.id ||
         typeof payload.expiresAt !== "number" || payload.expiresAt <= Date.now()) return null;
-    return { id: payload.id, room: typeof payload.room === "string" && payload.room ? payload.room : null };
+    return { id: payload.id, room: typeof payload.room === "string" && payload.room ? payload.room : null, expiresAt: payload.expiresAt };
   } catch {
     return null;
   }

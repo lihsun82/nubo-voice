@@ -22,7 +22,7 @@ export default async function HomePage() {
     device || admin ? readGuestConfig() : null,
   ]);
   const profile = resolveNuboVoiceProfile(Boolean(room?.enabled), config?.voiceProfile ?? null);
-  const ownerRoom = admin && room?.enabled && profile.engine === "openai" ? room.roomNumber : undefined;
+  const voiceRoom = room?.enabled && profile.engine === "openai" ? room.roomNumber : undefined;
   return (
     <main className="shell nubo-guest-shell nubo-concierge-shell">
       <NuboGuestConfigRuntime />
@@ -30,7 +30,7 @@ export default async function HomePage() {
       <NuboAudioPrimeGuard />
       <NuboMultilingualRuntime />
       <NuboGuestMusicSlot />
-      <NuboVoiceConsole profile={profile} ownerRoom={ownerRoom} />
+      <NuboVoiceConsole profile={profile} voiceRoom={voiceRoom} />
       <NuboNearbyResults />
       <NuboX1Entry>
         <img className="nubo-release-wordmark" src="/images/dunray-wordmark.png" alt="DUNRAY" width="143" height="27" />

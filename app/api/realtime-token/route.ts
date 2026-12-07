@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
-import { getAdminSession, getGuestDeviceSession, isSameOriginAdminWrite } from "@/lib/nubo-admin-auth";
+import { getGuestDeviceSession, isSameOriginRequest, renewActiveVoiceDevice } from "@/lib/nubo-admin-auth";
 import { readGuestConfig } from "@/lib/nubo-guest-config-server";
 import { readRoomProfile } from "@/lib/nubo-room-profiles";
 
@@ -20,13 +20,8 @@ function getRealtimeModel() {
   return REALTIME_MODEL_ALLOWLIST.has(model) ? model : DEFAULT_REALTIME_MODEL;
 }
 
-/**
- * Paid NUBO voice access is owner-only. Never mint Realtime client tokens
- * for unauthenticated visitors on the public nubo.ainubo.com website.
- * Configure a private high-entropy (20+ characters) owner access code on
- * Railway. Client secrets always require the private code. A signed-in owner
- * on a paired room tablet can also submit an offer for that room's saved voice.
- */
+// The separate private client-secret API and legacy private offers still
+// require the owner code. Paired guest tablets never receive client secrets.
 function authorizeOwner(request: NextRequest): NextResponse | null {
   const expected = process.env.NUBO_OPENAI_VOICE_ACCESS_CODE?.trim() || "";
   if (expected.length < 20) {
@@ -48,14 +43,15 @@ function authorizeOwner(request: NextRequest): NextResponse | null {
   return null;
 }
 
-// A room number or a device cookie alone never authorizes a paid call.
-// Check both signed sessions on every offer, including after logout or unpairing.
-async function verifiedOwnerVoice(request: NextRequest, roomNumber: string) {
-  if (!isSameOriginAdminWrite(request) || !await getAdminSession(request)) return null;
+// A room label, an admin login or a native user agent is not proof of pairing.
+// Re-read the enabled room and its saved voice for every WebRTC offer.
+async function verifiedRoomVoice(request: NextRequest, roomNumber: string) {
+  if (!roomNumber || !isSameOriginRequest(request)) return null;
   const device = await getGuestDeviceSession(request);
   if (!device?.room || device.room !== roomNumber) return null;
   const [room, config] = await Promise.all([readRoomProfile(device.room), readGuestConfig()]);
-  return room?.enabled && config.voiceProfile?.engine === "openai" ? config.voiceProfile.voice : null;
+  if (!room?.enabled || config.voiceProfile?.engine !== "openai") return null;
+  return { device, voice: config.voiceProfile.voice };
 }
 
 const DEFAULT_OPENAI_VOICE = "shimmer";
@@ -223,14 +219,16 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const roomNumber = request.headers.get("x-nubo-voice-room");
-    const unauthorized = authorizeOwner(request);
-    if (unauthorized?.status === 503) return unauthorized;
-    const ownerVoice = roomNumber ? await verifiedOwnerVoice(request, roomNumber) : null;
-    if (roomNumber && !ownerVoice) {
-      return NextResponse.json({ error: "請確認客房配對與管理員登入狀態，再重新開啟首頁。", code: "room_voice_denied" },
-        { status: 403, headers: { "Cache-Control": "no-store" } });
+    const paired = roomNumber !== null ? await verifiedRoomVoice(request, roomNumber) : null;
+    if (roomNumber !== null) {
+      if (!paired) {
+        return NextResponse.json({ error: "語音服務暫時無法使用，請聯絡櫃檯。", code: "room_voice_denied" },
+          { status: 403, headers: { "Cache-Control": "no-store" } });
+      }
+    } else {
+      const unauthorized = authorizeOwner(request);
+      if (unauthorized) return unauthorized;
     }
-    if (!ownerVoice && unauthorized) return unauthorized;
 
     const apiKey = process.env.OPENAI_API_KEY;
     if (!apiKey) {
@@ -265,7 +263,7 @@ export async function POST(request: NextRequest) {
 
     const source = parseSessionSource(rawSession);
     const requested = parseAudioOutput(source).voice;
-    if ((ownerVoice && requested !== ownerVoice) ||
+    if ((paired && requested !== paired.voice) ||
         (requested != null && (typeof requested !== "string" || !LEO_REALTIME_VOICES.has(requested)))) {
       return NextResponse.json({ error: "聲線設定已變更或無效，請重新開啟首頁。", code: "voice_mismatch" },
         { status: 409, headers: { "Cache-Control": "no-store" } });
@@ -293,6 +291,10 @@ export async function POST(request: NextRequest) {
         payload = {};
       }
       console.error("NUBO realtime call error", response.status);
+      if (paired) {
+        return NextResponse.json({ error: "語音服務暫時無法使用，請聯絡櫃檯。", code: "room_voice_unavailable" },
+          { status: response.status === 429 ? 429 : 502, headers: { "Cache-Control": "no-store" } });
+      }
       return serviceError(response.status, "高擬人即時語音連線建立失敗", payload);
     }
 
@@ -303,21 +305,20 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    return new Response(answer, {
+    const result = new NextResponse(answer, {
       status: 200,
       headers: {
         "Content-Type": "application/sdp",
         "Cache-Control": "no-store",
       },
     });
+    if (paired) await renewActiveVoiceDevice(result, paired.device);
+    return result;
   } catch (cause) {
-    console.error("NUBO realtime proxy failure", cause);
+    console.error("NUBO realtime proxy failure", cause instanceof Error ? cause.name : "unknown");
     return NextResponse.json(
       {
-        error:
-          cause instanceof Error
-            ? `NUBO Realtime 代理失敗：${cause.message}`
-            : "NUBO 無法建立高擬人即時語音連線",
+        error: "語音服務暫時無法使用，請稍後再試。",
         code: "realtime_proxy_failure",
       },
       { status: 502 },

@@ -242,7 +242,7 @@ export default function AdminPage() {
             <section id="voice" style={card}>
               <h2>語音設定</h2>
               <p>聲線套用於已配對的客房，櫃檯維持原聲線。</p>
-              {profile.engine === "openai" && <small>OpenAI 試講需在客房裝置登入管理員帳號或使用私人語音授權碼。</small>}
+              {profile.engine === "openai" && <small>已配對且啟用的客房可直接通話，管理員登出後仍可使用。房客無需輸入授權碼。</small>}
               <label>語音核心
                 <select style={input} value={profile.engine} onChange={(event) => {
                   const engine = event.target.value as NuboVoiceEngine;
