@@ -5,6 +5,14 @@ import type { NuboRoomProfile } from "@/lib/nubo-room-profiles";
 import styles from "./NuboGoogleHomePanel.module.css";
 
 type Draft = Omit<NuboRoomProfile, "revision" | "updatedAt">;
+type RoomDeviceStatus = {
+  deviceKey: string;
+  roomNumber: string;
+  lastSeenAt: string;
+  nativeVersion: string;
+  runtimeVersion: string;
+  online: boolean;
+};
 const blank = (roomNumber = ""): Draft => ({
   roomNumber, assistantName: roomNumber ? `${roomNumber}房 NUBO 語音小姐` : "NUBO 語音小姐",
   enabled: true, musicEnabled: true, weatherEnabled: true, lightEnabled: false,
@@ -16,9 +24,12 @@ export default function NuboRoomManagement() {
   const [draft, setDraft] = useState<Draft>(blank());
   const [editing, setEditing] = useState("");
   const [pairCode, setPairCode] = useState("");
+  const [devices, setDevices] = useState<RoomDeviceStatus[]>([]);
   const [bridge, setBridge] = useState<{ available?: boolean; provider?: string; message?: string }>({});
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [native, setNative] = useState(false);
+  const [cloudReady, setCloudReady] = useState(false);
 
   async function load() {
     const [roomResponse, bridgeResponse] = await Promise.all([
@@ -26,11 +37,43 @@ export default function NuboRoomManagement() {
       fetch("/api/smart-home/light", { cache: "no-store" }),
     ]);
     if (!roomResponse.ok) throw new Error("無法讀取客房設定");
-    setRooms((await roomResponse.json()).rooms);
+    const roomData = await roomResponse.json();
+    setRooms(roomData.rooms);
+    setDevices(Array.isArray(roomData.devices) ? roomData.devices : []);
+    setCloudReady(true);
     if (bridgeResponse.ok) setBridge(await bridgeResponse.json());
   }
 
-  useEffect(() => { void load().catch(error => setMessage(error instanceof Error ? error.message : "讀取失敗")); }, []);
+  useEffect(() => {
+    let active = true;
+    const detectNative = () => active && setNative("NuboNative" in window);
+    const refresh = () => void load().catch(error => {
+      setCloudReady(false);
+      setMessage(error instanceof Error ? error.message : "讀取失敗");
+    });
+    detectNative();
+    refresh();
+    const timer = window.setInterval(refresh, 10_000);
+    window.addEventListener("nubo-native-ready", detectNative);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener("nubo-native-ready", detectNative);
+    };
+  }, []);
+
+  function roomDevice(roomNumber: string) {
+    return devices.find(device => device.roomNumber === roomNumber && device.online)
+      || devices.find(device => device.roomNumber === roomNumber);
+  }
+
+  function deviceLabel(device?: RoomDeviceStatus) {
+    if (!device) return "尚未偵測到房內 X1";
+    const label = device.nativeVersion.startsWith("NUBO-") ? "X1" : "Web 裝置";
+    if (device.online) return `${label} 已連線 · ${device.nativeVersion}`;
+    const last = new Date(device.lastSeenAt);
+    return `${label} 離線 · 最後上線 ${Number.isFinite(last.getTime()) ? last.toLocaleString("zh-TW", { hour12: false }) : "時間未知"}`;
+  }
 
   function edit(room?: NuboRoomProfile) {
     setPairCode(""); setMessage("");
@@ -79,19 +122,36 @@ export default function NuboRoomManagement() {
       <button type="button" onClick={() => edit()}>新增房間</button>
     </div>
     <div className={styles.box}>
-      <h3>燈光後端</h3>
-      <p>{bridge.message || "正在讀取智慧燈連線狀態。"}</p>
-      <span className={bridge.available ? styles.ready : styles.pending}>{bridge.available ? `已連線 ${bridge.provider}` : "尚未連線"}</span>
-      <small>Google 官方 Home APIs 目前沒有 Web SDK。Web 後台可使用 Home Assistant、Tapo Cloud、自訂控制 URL 或 IFTTT 管理每房燈光，Google Home 可保留給住客使用。</small>
+      <div className={styles.line}>
+        <h3>NUBO 雲端後端</h3>
+        <span className={cloudReady ? styles.ready : styles.pending}>{cloudReady ? "已連線" : "檢查中"}</span>
+      </div>
+      <p>{cloudReady ? "房間設定、語音功能與版本同步正常。" : "正在確認雲端連線。"}</p>
+    </div>
+    <div className={styles.box}>
+      <div className={styles.line}>
+        <h3>房內 Google Home</h3>
+        <span className={native ? styles.ready : styles.pending}>{native ? "X1 原生介面可用" : "由房內 X1 控制"}</span>
+      </div>
+      <p>每間房的燈光由該房 AINUBO X1 App 直接連接 Google Home，不需要 Web 後台再連一次。</p>
+      {native ? <button type="button" onClick={() => window.location.assign("/smart-home")}>開啟這台 X1 的 Google Home 設定</button> :
+        <small>請在房內 X1 首頁連點底部版本 5 次，即可授權、掃描及測試該房燈光。</small>}
+    </div>
+    <div className={styles.box}>
+      <div className={styles.line}>
+        <h3>雲端燈光備援（選用）</h3>
+        <span className={bridge.available ? styles.ready : styles.pending}>{bridge.available ? `已設定 ${bridge.provider}` : "未設定（不影響 X1）"}</span>
+      </div>
+      <p>{bridge.available ? bridge.message : "只有不用 X1 App 控燈時，才需要設定 Home Assistant、Tapo Cloud、自訂 URL 或 IFTTT。"}</p>
     </div>
     {!!rooms.length && <div className={styles.box}>
       <h3>已編制房間（{rooms.length}）</h3>
-      {rooms.map(room => <div className={styles.line} key={room.roomNumber}>
+      {rooms.map(room => { const device = roomDevice(room.roomNumber); return <div className={styles.line} key={room.roomNumber}>
         <div><strong>{room.roomNumber}　{room.assistantName}</strong><p>
           {room.enabled ? "啟用" : "停用"} · 音樂 {room.musicEnabled ? "開" : "關"} · 天氣 {room.weatherEnabled ? "開" : "關"} · 燈光 {room.lightEnabled ? "開" : "關"}
-        </p></div>
+        </p><small className={device?.online ? styles.onlineText : undefined}>{deviceLabel(device)}</small></div>
         <button className={styles.subtle} type="button" onClick={() => edit(room)}>設定</button>
-      </div>)}
+      </div>; })}
     </div>}
     <div className={styles.box}>
       <h3>{editing ? `編輯 ${editing} 房` : "新增房間"}</h3>

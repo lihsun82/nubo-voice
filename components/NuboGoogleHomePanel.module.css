@@ -18,6 +18,7 @@
 .ready, .pending { font-size: 13px; border-radius: 20px; padding: 5px 11px; }
 .ready { background: #164845; color: #a1ffe0; }
 .pending { background: #403527; color: #ffdc9d; }
+.onlineText { color: #a1ffe0 !important; }
 .panel button, .panel select {
   padding: 10px 14px; min-height: 44px; max-width: 100%; font: inherit;
   color: #f5fbff; background: #1b354d; border: 1px solid #54748c; border-radius: 10px;

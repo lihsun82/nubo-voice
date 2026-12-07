@@ -3,6 +3,7 @@ import { getAdminSession, getGuestDeviceSession } from "@/lib/nubo-admin-auth";
 import { readGuestConfig } from "@/lib/nubo-guest-config-server";
 import { readRoomProfile } from "@/lib/nubo-room-profiles";
 import { getNuboRuntimeVersion } from "@/lib/nubo-runtime-version";
+import { recordRoomDeviceHeartbeat } from "@/lib/nubo-room-devices";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,6 +30,17 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "這間房的 NUBO 尚未啟用" }, {
       status: 409, headers,
     });
+  }
+  try {
+    await recordRoomDeviceHeartbeat({
+      id: device.id,
+      roomNumber: room.roomNumber,
+      userAgent: request.headers.get("user-agent") || "",
+      runtimeVersion,
+    });
+  } catch (error) {
+    // Connection telemetry must never block the tablet's working config.
+    console.warn("[room-device] heartbeat write failed", error);
   }
   return NextResponse.json({
     ...config,

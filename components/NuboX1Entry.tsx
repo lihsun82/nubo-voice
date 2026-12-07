@@ -21,7 +21,9 @@ export default function NuboX1Entry({ children }: { children: ReactNode }) {
     if (taps.current === 5) {
       taps.current = 0;
       setRemaining(0);
-      window.location.assign("/admin");
+      // Room tablets need the native Google Home surface. Normal browsers
+      // keep the five-tap shortcut to the full management backend.
+      window.location.assign("NuboNative" in window ? "/smart-home" : "/admin");
       return;
     }
     setRemaining(taps.current >= 3 ? 5 - taps.current : 0);

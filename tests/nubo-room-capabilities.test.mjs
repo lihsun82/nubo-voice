@@ -9,6 +9,9 @@ const light = read("app/api/smart-home/light/route.ts");
 const guest = read("app/api/guest-config/route.ts");
 const runtime = read("components/NuboGuestConfigRuntime.tsx");
 const runtimeVersion = read("lib/nubo-runtime-version.ts");
+const management = read("components/NuboRoomManagement.tsx");
+const smartHome = read("app/smart-home/page.tsx");
+const entry = read("components/NuboX1Entry.tsx");
 
 test("room capabilities are enforced while the front desk keeps the global profile", () => {
   assert.match(guest, /if \(!device\?\.room\).*room: null/s);
@@ -36,4 +39,14 @@ test("room light requests are locked to the signed room assignment", () => {
   assert.match(light, /body\.room = roomProfile\.lightRoom \|\| roomProfile\.roomNumber/);
   assert.match(light, /body\.device = roomProfile\.lightDevice/);
   assert.match(light, /ROOM_LIGHT_DISABLED/);
+});
+
+test("backend health, optional cloud fallback and native X1 setup are distinct states", () => {
+  assert.match(management, /NUBO 雲端後端/);
+  assert.match(management, /未設定（不影響 X1）/);
+  assert.match(management, /device\.nativeVersion\.startsWith\("NUBO-"\)/);
+  assert.match(guest, /recordRoomDeviceHeartbeat/);
+  assert.match(smartHome, /NuboGoogleHomePanel/);
+  assert.match(smartHome, /這台 X1 尚未配對房間/);
+  assert.match(entry, /"NuboNative" in window \? "\/smart-home" : "\/admin"/);
 });

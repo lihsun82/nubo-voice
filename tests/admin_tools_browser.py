@@ -41,7 +41,7 @@ def check(browser, width, mode):
     fixtures = {
         "/api/admin/session": {"configured": True, "authenticated": mode != "guest", "email": "test@example.invalid"},
         "/api/admin/config": {"wakeWords": ["NUBO"], "idleSeconds": 30, "musicEnabled": False},
-        "/api/admin/rooms": {"rooms": []},
+        "/api/admin/rooms": {"rooms": [], "devices": []},
         "/api/room-photos": {"floors": []},
         "/api/tasks": {"tasks": [{"id": "expired", "title": "逾期測試", "status": "active",
                                    "nextRunAt": "2000-01-01T00:00:00Z"}], "runs": []},
@@ -82,7 +82,9 @@ def check(browser, width, mode):
     else:
         button("客房 NUBO").wait_for()
         page.get_by_role("heading", name="客房 NUBO", exact=True).wait_for()
-        page.get_by_text("Google 官方 Home APIs 目前沒有 Web SDK", exact=False).wait_for()
+        page.get_by_role("heading", name="NUBO 雲端後端", exact=True).wait_for()
+        page.get_by_text("房間設定、語音功能與版本同步正常。", exact=True).wait_for()
+        page.get_by_text("未設定（不影響 X1）", exact=True).wait_for()
         assert button("新增房間").is_enabled()
         assert page.get_by_text("X1 設定碼", exact=False).count() == 0
         fits()

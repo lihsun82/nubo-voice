@@ -36,7 +36,9 @@ def run(browser):
     admin.on("pageerror", lambda error: errors.append(str(error)))
     admin.goto(BASE + "/admin")
     admin.get_by_role("heading", name="客房 NUBO", exact=True).wait_for()
-    admin.get_by_text("Google 官方 Home APIs 目前沒有 Web SDK", exact=False).wait_for()
+    admin.get_by_role("heading", name="NUBO 雲端後端", exact=True).wait_for()
+    admin.get_by_text("已連線", exact=True).first.wait_for()
+    admin.get_by_text("未設定（不影響 X1）", exact=True).wait_for()
     assert admin.get_by_text("X1 設定碼", exact=False).count() == 0
     admin.get_by_label("房號", exact=True).fill("201")
     assert admin.get_by_label("房內助理名稱").input_value() == "201房 NUBO 語音小姐"
@@ -78,6 +80,7 @@ def run(browser):
     room.get_by_text("201 房", exact=True).wait_for()
     room.get_by_text("201房 NUBO 語音小姐", exact=True).wait_for()
     assert room.evaluate("document.documentElement.dataset.nuboRoom") == "201"
+    assert room.evaluate("localStorage.getItem('nubo_google_home_room_v1')") == "201"
     blocked = room.request.post(BASE + "/api/smart-home/light", headers=WRITE,
                                 data={"action": "on", "room": "999", "device": "other"})
     # No Home Assistant is configured in this local test. The request reached

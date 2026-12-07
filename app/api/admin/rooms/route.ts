@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminSession, isSameOriginAdminWrite } from "@/lib/nubo-admin-auth";
 import { readRoomProfiles, saveRoomProfile } from "@/lib/nubo-room-profiles";
+import { readRoomDeviceStatuses } from "@/lib/nubo-room-devices";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -8,7 +9,12 @@ const headers = { "Cache-Control": "no-store" };
 
 export async function GET(request: NextRequest) {
   if (!await getAdminSession(request)) return NextResponse.json({ error: "請先登入後台" }, { status: 401, headers });
-  return NextResponse.json({ rooms: await readRoomProfiles() }, { headers });
+  const rooms = await readRoomProfiles();
+  const devices = await readRoomDeviceStatuses().catch(error => {
+    console.warn("[room-device] status read failed", error);
+    return [];
+  });
+  return NextResponse.json({ rooms, devices }, { headers });
 }
 
 export async function PUT(request: NextRequest) {

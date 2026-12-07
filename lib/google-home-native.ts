@@ -273,6 +273,10 @@ export async function controlGoogleHome(options: {
     });
   }
 
+  if (native) {
+    throw new Error("這個 X1 版本沒有載入 Google Home 控制模組，請更新或重新開啟 AINUBO X1 App。");
+  }
+
   // Keep voice light control functional through the previously configured
   // smart-home webhook bridge rather than failing the whole NUBO command.
   return runServerControl({
