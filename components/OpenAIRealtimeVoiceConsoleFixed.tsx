@@ -154,8 +154,10 @@ function createTurnTiming(): TurnTiming {
 
 export function OpenAIRealtimeVoiceConsoleFixed({
   profile,
+  previewAccess,
 }: {
   profile: NuboVoiceProfile;
+  previewAccess?: string;
 }) {
   useEffect(() => {
     const nativeFetch = window.fetch.bind(window);
@@ -318,7 +320,7 @@ export function OpenAIRealtimeVoiceConsoleFixed({
       proxyForm.append("sdp", sdp);
       if (normalizedSession) proxyForm.append("session", normalizedSession);
 
-      const accessCode = window.sessionStorage.getItem(NUBO_OPENAI_VOICE_ACCESS_STORAGE_KEY)?.trim() || "";
+      const accessCode = previewAccess || window.sessionStorage.getItem(NUBO_OPENAI_VOICE_ACCESS_STORAGE_KEY)?.trim() || "";
       const response = await nativeFetch(NUBO_REALTIME_PROXY_URL, {
         method: "POST",
         body: proxyForm,
@@ -369,7 +371,7 @@ export function OpenAIRealtimeVoiceConsoleFixed({
       realtimeChannel = null;
       realtimeBaseInstructions = "";
     };
-  }, []);
+  }, [previewAccess]);
 
-  return <OpenAIRealtimeVoiceConsole profile={profile} />;
+  return <OpenAIRealtimeVoiceConsole profile={profile} previewAccess={previewAccess} />;
 }

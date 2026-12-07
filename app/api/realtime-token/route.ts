@@ -156,6 +156,19 @@ function serviceError(status: number, fallback: string, payload?: unknown) {
   );
 }
 
+// Validate the owner before showing the test console. Do not mint a client
+// secret, allocate a call, or rely on Next's automatic HEAD -> GET handler.
+export function HEAD(request: NextRequest) {
+  const headers = { "Cache-Control": "no-store" };
+  if (process.env.RAILWAY_ENVIRONMENT_NAME !== "testing" ||
+      process.env.RAILWAY_SERVICE_NAME !== "nubo-jinxin-voice-test") {
+    return new Response(null, { status: 404, headers });
+  }
+  const denied = authorizeOwner(request);
+  if (denied) return new Response(null, { status: denied.status, headers });
+  return new Response(null, { status: process.env.OPENAI_API_KEY ? 204 : 503, headers });
+}
+
 export async function GET(request: NextRequest) {
   const unauthorized = authorizeOwner(request);
   if (unauthorized) return unauthorized;
@@ -269,7 +282,7 @@ export async function POST(request: NextRequest) {
       } catch {
         payload = {};
       }
-      console.error("NUBO realtime call error", response.status, answer.slice(0, 1200));
+      console.error("NUBO realtime call error", response.status);
       return serviceError(response.status, "高擬人即時語音連線建立失敗", payload);
     }
 

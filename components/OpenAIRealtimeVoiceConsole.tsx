@@ -139,8 +139,10 @@ function removeStaleNuboAudioOutputs() {
 
 export function OpenAIRealtimeVoiceConsole({
   profile,
+  previewAccess,
 }: {
   profile: NuboVoiceProfile;
+  previewAccess?: string;
 }) {
   const { link: bookingPage, handoff: bookingHandoff, resetLink: resetBookingLink } = useGuestBookingPage();
   const bookingUrlRef = useRef<string | null>(null);
@@ -166,11 +168,11 @@ export function OpenAIRealtimeVoiceConsole({
   const [transcript, setTranscript] = useState("");
   const [error, setError] = useState("");
   const [accessCodeDraft, setAccessCodeDraft] = useState("");
-  const [accessReady, setAccessReady] = useState(false);
+  const [accessReady, setAccessReady] = useState(Boolean(previewAccess));
 
   useEffect(() => {
-    setAccessReady(Boolean(window.sessionStorage.getItem(NUBO_OPENAI_VOICE_ACCESS_STORAGE_KEY)));
-  }, []);
+    setAccessReady(Boolean(previewAccess || window.sessionStorage.getItem(NUBO_OPENAI_VOICE_ACCESS_STORAGE_KEY)));
+  }, [previewAccess]);
 
   const saveVoiceAccess = () => {
     const code = accessCodeDraft.trim();
@@ -423,7 +425,7 @@ export function OpenAIRealtimeVoiceConsole({
       return;
     }
 
-    const accessCode = window.sessionStorage.getItem(NUBO_OPENAI_VOICE_ACCESS_STORAGE_KEY)?.trim() || "";
+    const accessCode = previewAccess || window.sessionStorage.getItem(NUBO_OPENAI_VOICE_ACCESS_STORAGE_KEY)?.trim() || "";
     if (accessCode.length < 20) {
       setAccessReady(false);
       setError("請先在下方輸入 OpenAI 語音授權碼（非 API Key）。");
@@ -456,7 +458,7 @@ export function OpenAIRealtimeVoiceConsole({
       ]);
       const tokenPayload = await tokenResponse.json();
       if (!tokenResponse.ok) {
-        if (tokenResponse.status === 401) {
+        if (tokenResponse.status === 401 && !previewAccess) {
           window.sessionStorage.removeItem(NUBO_OPENAI_VOICE_ACCESS_STORAGE_KEY);
           setAccessReady(false);
         }
