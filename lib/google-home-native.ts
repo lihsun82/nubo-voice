@@ -132,7 +132,7 @@ function formatFailure(detail: GoogleHomePayload) {
     .map((item) => [item.device, item.error].filter(Boolean).join("："))
     .filter(Boolean)
     .join("；");
-  const base = detail.error || detail.message || "Google Home 操作失敗";
+  const base = detail.error || detail.message || detail.status || "Google Home 操作失敗";
   return failures ? `${base}｜${failures}` : base;
 }
 
@@ -200,6 +200,8 @@ async function runServerControl(options: {
   return payload;
 }
 
+// On installed X1 builds this opens Google's account picker even when consent
+// is still valid. Only the user's explicit setup/change action may call it.
 export async function connectGoogleHome() {
   const native = bridge();
   if (!native?.googleHomeRequestPermissions) {
@@ -239,6 +241,36 @@ export async function listGoogleHomeDevices() {
     if (!activeNative.googleHomeListDevices) return false;
     return activeNative.googleHomeListDevices(id);
   });
+}
+
+export type GoogleHomeAccess =
+  | { state: "connected"; scan: GoogleHomePayload }
+  | { state: "permission" | "empty" | "unavailable"; message: string };
+
+// X1's synchronous status reports SDK availability, not the user's grant.
+// The native list operation is read-only and never opens the consent UI.
+export async function readGoogleHomeAccess(): Promise<GoogleHomeAccess> {
+  if (!bridge()?.googleHomeListDevices) {
+    return { state: "unavailable", message: "無法讀取 X1 的 Google Home 模組，請重開 App。" };
+  }
+  try {
+    const scan = await listGoogleHomeDevices();
+    if (!Array.isArray(scan.rooms) || !Array.isArray(scan.devices)) {
+      return { state: "unavailable", message: "無法讀取裝置清單，請稍後重試。" };
+    }
+    if (!scan.rooms.length && !scan.devices.length) {
+      return { state: "empty", message: "目前沒有讀到房間或裝置。首次使用請連接 Google Home，已授權可再掃描一次。" };
+    }
+    return { state: "connected", scan };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    // The V25 bridge formats HomeException codes as text. A timeout, an
+    // offline tablet or unavailable Play services is not a revoked grant.
+    if (/(?:HomeException\s+|\broot=)(?:7|16)\b|\b(?:PERMISSION_DENIED|UNAUTHENTICATED|NOT_GRANTED)\b|未授權|尚未授權|沒有權限/i.test(message)) {
+      return { state: "permission", message: "這台 X1 需要 Google Home 授權。完成一次後會自動沿用。" };
+    }
+    return { state: "unavailable", message: message || "Google Home 暫時無法連線，請稍後重試。" };
+  }
 }
 
 export function getDefaultGoogleHomeRoom() {

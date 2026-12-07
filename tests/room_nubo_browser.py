@@ -76,11 +76,18 @@ def run(browser):
         "lightRoom": "201", "lightDevice": "light.room_201",
     }
     assert config["musicEnabled"] is True
+    # The hotel assignment must not replace the Google Home room chosen on this X1.
+    # Use a fresh view so the first post-pairing config reload cannot race goto().
+    context = room.context
+    room.close()
+    room = context.new_page()
+    room.goto(BASE + "/smart-home")
+    room.evaluate("localStorage.setItem('nubo_google_home_room_v1', '主臥室')")
     room.goto(BASE + "/")
     room.get_by_text("201 房", exact=True).wait_for()
     room.get_by_text("201房 NUBO 語音小姐", exact=True).wait_for()
     assert room.evaluate("document.documentElement.dataset.nuboRoom") == "201"
-    assert room.evaluate("localStorage.getItem('nubo_google_home_room_v1')") == "201"
+    assert room.evaluate("localStorage.getItem('nubo_google_home_room_v1')") == "主臥室"
     blocked = room.request.post(BASE + "/api/smart-home/light", headers=WRITE,
                                 data={"action": "on", "room": "999", "device": "other"})
     # No Home Assistant is configured in this local test. The request reached
@@ -107,7 +114,8 @@ def run(browser):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
         env = {**os.environ, "NUBO_PUBLIC_URL": BASE, "NUBO_ADMIN_GOOGLE_EMAIL": EMAIL,
-               "NUBO_ADMIN_SESSION_SECRET": SECRET, "GOOGLE_CLIENT_ID": "room-test", "NUBO_DATA_DIR": folder}
+               "NUBO_ADMIN_SESSION_SECRET": SECRET, "GOOGLE_CLIENT_ID": "room-test",
+               "GOOGLE_CLIENT_SECRET": "local-test-only", "NUBO_DATA_DIR": folder}
         server = subprocess.Popen(["node", "node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", "3175"],
                                   stdout=subprocess.DEVNULL, env=env)
         try:

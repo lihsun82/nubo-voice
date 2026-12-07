@@ -4,33 +4,41 @@ import { useEffect, useState } from "react";
 import NuboGoogleHomePanel from "@/components/NuboGoogleHomePanel";
 import styles from "@/components/NuboGoogleHomePanel.module.css";
 
-type Access = "checking" | "paired" | "unpaired" | "browser";
+type Access = "checking" | "paired" | "unpaired" | "browser" | "offline" | "disabled";
 
 export default function SmartHomePage() {
-  const [native, setNative] = useState(false);
   const [access, setAccess] = useState<Access>("checking");
+  const [retry, setRetry] = useState(0);
+  const native = access !== "browser";
 
   useEffect(() => {
     let active = true;
-    let checking = false;
+    let paired = false;
+    let pending: AbortController | undefined;
     const checkPairing = async () => {
-      if (checking || !active) return;
-      checking = true;
+      if (pending || paired || !active) return;
+      const cancel = new AbortController();
+      pending = cancel;
       setAccess("checking");
+      const timer = window.setTimeout(() => cancel.abort(), 10_000);
       try {
-        const response = await fetch("/api/guest-config", { cache: "no-store", credentials: "same-origin" });
-        if (active && "NuboNative" in window) setAccess(response.ok ? "paired" : "unpaired");
+        const response = await fetch("/api/guest-config", {
+          cache: "no-store", credentials: "same-origin", signal: cancel.signal,
+        });
+        if (!active || !("NuboNative" in window)) return;
+        paired = response.ok;
+        setAccess(paired ? "paired" : response.status === 401 ? "unpaired" :
+          response.status === 409 ? "disabled" : "offline");
       } catch {
-        if (active && "NuboNative" in window) setAccess("unpaired");
+        if (active && "NuboNative" in window) setAccess("offline");
       } finally {
-        checking = false;
+        window.clearTimeout(timer);
+        pending = undefined;
       }
     };
     const detect = () => {
       if (!active) return;
-      const inX1 = "NuboNative" in window;
-      setNative(inX1);
-      if (inX1) void checkPairing();
+      if ("NuboNative" in window) void checkPairing();
       else setAccess("browser");
     };
     detect();
@@ -38,9 +46,21 @@ export default function SmartHomePage() {
 
     return () => {
       active = false;
+      pending?.abort();
       window.removeEventListener("nubo-native-ready", detect);
     };
-  }, []);
+  }, [retry]);
+
+  useEffect(() => {
+    if (access !== "offline") return;
+    const reconnect = () => setRetry(value => value + 1);
+    window.addEventListener("online", reconnect);
+    window.addEventListener("nubo:native-foreground", reconnect);
+    return () => {
+      window.removeEventListener("online", reconnect);
+      window.removeEventListener("nubo:native-foreground", reconnect);
+    };
+  }, [access]);
 
   return <main className={styles.page}>
     <div className={styles.line}>
@@ -48,13 +68,18 @@ export default function SmartHomePage() {
       <a href={native ? "/" : "/admin"}>{native ? "返回 NUBO" : "回管理後台"}</a>
     </div>
     {access === "checking" ? <section className={styles.panel}><p>正在確認 X1 與房間配對…</p></section> : null}
-    {native && access === "paired" ? <NuboGoogleHomePanel /> : null}
-    {native && access === "unpaired" ? <section className={styles.panel}>
+    {(access === "offline" || access === "disabled") && <section className={styles.panel}>
+      <h2>{access === "disabled" ? "這間房的 NUBO 尚未啟用" : "暫時無法確認房間設定"}</h2>
+      <p>{access === "disabled" ? "請在 NUBO 後台確認房間設定。" : "請檢查網路。已保留本機設定，不需重新配對。"}</p>
+      <button type="button" onClick={() => setRetry(value => value + 1)}>重試</button>
+    </section>}
+    {access === "paired" ? <NuboGoogleHomePanel /> : null}
+    {access === "unpaired" ? <section className={styles.panel}>
       <h2>這台 X1 尚未配對房間</h2>
       <p>先在 Web 後台的「客房 NUBO」為房間產生 10 位數配對碼，再回這台 X1 完成配對。</p>
       <a className={styles.primary} href="/pair">輸入房間配對碼</a>
     </section> : null}
-    {!native && access === "browser" ? <section className={styles.panel}>
+    {access === "browser" ? <section className={styles.panel}>
       <div className={styles.line}>
         <h2>NUBO 雲端後端正常</h2>
         <span className={styles.ready}>已連線</span>
