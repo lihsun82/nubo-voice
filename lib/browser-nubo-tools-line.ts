@@ -225,8 +225,12 @@ export async function executeNuboBrowserTool(call: FunctionCall) {
     }
     const args = call.args ?? {};
     const action = args.action === "off" ? "off" : "on";
-    const room = runtime.room?.lightRoom || String(args.room ?? "").trim();
-    const device = runtime.room?.lightDevice || String(args.device ?? "").trim();
+    // In the native X1 app, an omitted target must resolve to the Google Home
+    // room selected on that tablet.  The hotel room number (for example 201)
+    // is not necessarily a Google Home room name and must never overwrite an
+    // explicitly spoken room or device.
+    const room = String(args.room ?? "").trim();
+    const device = String(args.device ?? "").trim();
 
     return controlGoogleHome({
       action,

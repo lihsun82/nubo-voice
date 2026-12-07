@@ -29,11 +29,16 @@ export default function NuboGoogleHomePanel() {
   const visible = devices.filter(d => !room || d.room === room);
   const bound = rooms.some(r => r.room === room && room.trim());
   const ambiguous = (name: string) => rooms.filter(r => matches(r.room, name)).length !== 1;
-  const selectable = (name: string) => Boolean(name.trim()) && !ambiguous(name) && !devices.some(d =>
-    d.controllable && matches(d.room, name) && d.room !== name);
+  const hasControllableDevice = (name: string) => devices.some(d => d.controllable && d.room === name);
+  const selectable = (name: string) => Boolean(name.trim()) && hasControllableDevice(name) &&
+    !ambiguous(name) && !devices.some(d => d.controllable && matches(d.room, name) && d.room !== name);
   const roomSafe = bound && selectable(room);
 
   function bind(next: string) {
+    if (next && !selectable(next)) {
+      setMessage("這個房間沒有可控制的燈具，請選擇清單中可用的房間。");
+      return;
+    }
     try {
       setDefaultGoogleHomeRoom(next);
       if (getDefaultGoogleHomeRoom() !== next) throw new Error();
@@ -93,9 +98,13 @@ export default function NuboGoogleHomePanel() {
     setScan(undefined);
     const result = await listGoogleHomeDevices();
     setScan(result);
-    setRoom(getDefaultGoogleHomeRoom());
+    const savedRoom = getDefaultGoogleHomeRoom();
+    setRoom(savedRoom);
     if (!result.rooms?.length && !result.devices?.length) {
       return "未找到房間或裝置。請確認 Google Home 帳號與已授權的住家。";
+    }
+    if (savedRoom && !result.devices?.some(device => device.controllable && device.room === savedRoom)) {
+      return `「${savedRoom}」沒有可控制的燈具，請重新選擇預設房間。`;
     }
     return result.message || `找到 ${result.rooms?.length ?? 0} 個房間、${result.devices?.length ?? 0} 個裝置。`;
   }
@@ -177,7 +186,7 @@ export default function NuboGoogleHomePanel() {
           <label>預設房間
             <select value={bound ? room : ""} disabled={busy || (!rooms.length && !room)}
               onChange={event => bind(event.target.value)}>
-              <option value="">全部房間</option>
+              <option value="">請選擇有燈具的房間</option>
               {rooms.map(r => <option key={r.structureId + ":" + r.roomId} value={r.room} disabled={!selectable(r.room)}>
                 {r.structure} / {r.room}
               </option>)}
@@ -185,8 +194,8 @@ export default function NuboGoogleHomePanel() {
           </label>
           {switches()}
         </div>
-        {room && !bound && <div className={styles.line}>
-          <small>上次綁定 {room}，請掃描確認。</small>
+        {room && !roomSafe && <div className={styles.line}>
+          <small>「{room}」目前沒有可控制的燈具，請重新選擇。</small>
           <button type="button" disabled={busy} onClick={() => bind("")}>解除綁定</button>
         </div>}
         {scan && <h3>裝置清單（{visible.length}）</h3>}

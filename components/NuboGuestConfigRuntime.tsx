@@ -19,7 +19,6 @@ const RUNTIME_HISTORY_KEY = "nubo_runtime_history_v1";
 const PROFILE_BACKUP_KEY = "nubo_guest_original_voice_profile_v1";
 const TUNING_BACKUP_KEY = "nubo_guest_original_voice_tuning_v1";
 const EMPTY = "__empty__";
-const GOOGLE_HOME_ROOM_KEY = "nubo_google_home_room_v1";
 
 function applyLocalOverride(key: string, backupKey: string, value: unknown | null) {
   const backup = window.localStorage.getItem(backupKey);
@@ -41,11 +40,6 @@ function syncGuestConfig(value: NuboGuestRuntimeConfig) {
   setNuboGuestConfigSnapshot(value);
   window.dispatchEvent(new Event("nubo:guest-config"));
   document.documentElement.dataset.nuboRoom = value.room?.roomNumber ?? "front-desk";
-  if (value.room?.lightEnabled && value.room.lightRoom.trim()) {
-    // The room assignment is authoritative for hotel tablets. Keeping the
-    // native target in sync prevents a tablet from controlling its old room.
-    window.localStorage.setItem(GOOGLE_HOME_ROOM_KEY, value.room.lightRoom.trim());
-  }
   const revision = String(value.revision);
   if (window.sessionStorage.getItem(SEEN_KEY) === revision) return false;
   window.sessionStorage.setItem(SEEN_KEY, revision);

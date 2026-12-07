@@ -11,6 +11,7 @@ const runtime = read("components/NuboGuestConfigRuntime.tsx");
 const runtimeVersion = read("lib/nubo-runtime-version.ts");
 const management = read("components/NuboRoomManagement.tsx");
 const smartHome = read("app/smart-home/page.tsx");
+const googleHomePanel = read("components/NuboGoogleHomePanel.tsx");
 const entry = read("components/NuboX1Entry.tsx");
 
 test("room capabilities are enforced while the front desk keeps the global profile", () => {
@@ -18,9 +19,17 @@ test("room capabilities are enforced while the front desk keeps the global profi
   assert.match(guest, /musicEnabled: room\.musicEnabled/);
   assert.match(tools, /runtime\.room && !runtime\.room\.weatherEnabled/);
   assert.match(tools, /runtime\.room && !runtime\.room\.lightEnabled/);
-  assert.match(tools, /runtime\.room\?\.lightRoom/);
+  assert.doesNotMatch(tools, /const room = runtime\.room\?\.lightRoom/);
+  assert.doesNotMatch(tools, /const device = runtime\.room\?\.lightDevice/);
   assert.match(tools, /runtime\.room\?\.weatherLocation/);
   assert.match(voice, /你目前是.*roomConfig\.roomNumber.*assistantName/s);
+});
+
+test("native Google Home uses the tablet binding and rejects empty target rooms", () => {
+  assert.doesNotMatch(runtime, /nubo_google_home_room_v1/);
+  assert.match(googleHomePanel, /hasControllableDevice/);
+  assert.match(googleHomePanel, /請選擇有燈具的房間/);
+  assert.match(googleHomePanel, /這個房間沒有可控制的燈具/);
 });
 
 test("paired X1 tablets detect deployments and reload only after the call is idle", () => {
