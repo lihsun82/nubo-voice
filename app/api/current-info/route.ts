@@ -183,9 +183,13 @@ const safeFailureCodes = new Set([
   "unsupported_country_region_territory", "server_error", "missing_key", "timeout", "network", "empty",
 ]);
 
+function isJinxinSandbox() {
+  return process.env.RAILWAY_ENVIRONMENT_NAME === "testing" &&
+    process.env.RAILWAY_SERVICE_NAME === "nubo-jinxin-voice-test";
+}
+
 function reportLookupFailure(status: number, code?: unknown, type?: unknown) {
-  if (process.env.RAILWAY_ENVIRONMENT_NAME !== "testing" ||
-      process.env.RAILWAY_SERVICE_NAME !== "nubo-jinxin-voice-test") return;
+  if (!isJinxinSandbox()) return;
   const reason = [code, type].find(item => typeof item === "string" && safeFailureCodes.has(item));
   console.warn("[sandbox:openai:current-info]", status, reason ?? "unknown");
 }
@@ -219,6 +223,9 @@ async function fallbackWebSearch(question: string, typhoon: boolean, now: string
             timezone: "Asia/Taipei",
           },
         };
+    const model = process.env.NUBO_CURRENT_INFO_MODEL || "gpt-5-nano";
+    // Keep the local lookup inside the existing voice deadline without changing other models.
+    const quickLookup = local && isJinxinSandbox() && model === "gpt-5-nano";
     const response = await fetch("https://api.openai.com/v1/responses", {
       method: "POST",
       headers: {
@@ -226,7 +233,12 @@ async function fallbackWebSearch(question: string, typhoon: boolean, now: string
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: process.env.NUBO_CURRENT_INFO_MODEL || "gpt-5-nano",
+        model,
+        ...(quickLookup && {
+          reasoning: { effort: "low" },
+          text: { verbosity: "low" },
+          max_tool_calls: 1,
+        }),
         input: local
           ? `台灣時間 ${now}。請先搜尋台中市北區一中商圈、一中街、錦新街的可靠公開資料，再用繁體中文直接回答：${question}。店家、交通、學校、醫院及旅遊地點只說查到的真實名稱和位置；營業狀態、路線與班次要以近期來源為準，查不到就明說。回答保持精簡。`
           : `台灣時間 ${now}。先搜尋再用繁體中文用 2 到 4 句直接回答：${question}`,
