@@ -9,7 +9,7 @@ import {
   type NuboLanguageMode,
 } from "@/lib/nubo-language-mode";
 import { getNuboNoiseReductionType } from "@/lib/nubo-smart-noise";
-import type { NuboVoiceProfile } from "@/lib/nubo-voice-profile";
+import { getNuboVoiceOption, type NuboVoiceGender, type NuboVoiceProfile } from "@/lib/nubo-voice-profile";
 import {
   NUBO_VOICE_TUNING_EVENT,
   buildNuboVoicePerformanceInstruction,
@@ -17,18 +17,11 @@ import {
   type NuboVoiceTuning,
 } from "@/lib/nubo-voice-tuning";
 
-const OPENAI_REALTIME_CALL_URL = "https://api.openai.com/v1/realtime/calls";
 const NUBO_REALTIME_PROXY_URL = "/api/realtime-token";
 const NUBO_SERVER_VAD_SILENCE_MS = 400;
 
 let realtimeChannel: RTCDataChannel | null = null;
 let realtimeBaseInstructions = "";
-
-async function formValueToText(value: FormDataEntryValue | null) {
-  if (typeof value === "string") return value;
-  if (value instanceof Blob) return value.text();
-  return "";
-}
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -37,12 +30,13 @@ function asRecord(value: unknown): Record<string, unknown> {
 }
 
 function buildInstructions(
+  gender: NuboVoiceGender,
   tuning: NuboVoiceTuning,
   languageMode = readNuboLanguageMode(),
 ) {
   return [
     realtimeBaseInstructions,
-    buildNuboVoicePerformanceInstruction(tuning),
+    buildNuboVoicePerformanceInstruction(tuning, gender),
     buildNuboLanguageInstruction(languageMode),
   ]
     .filter(Boolean)
@@ -60,7 +54,7 @@ function applyLowLatencyTurnDetection(input: Record<string, unknown>) {
   };
 }
 
-function normalizeSession(session: string) {
+function normalizeSession(session: string, profile: NuboVoiceProfile) {
   if (!session.trim()) return "";
 
   try {
@@ -71,6 +65,7 @@ function normalizeSession(session: string) {
     const output = asRecord(audio.output);
 
     // Keep the user's human-like speaking style and exact selected speed.
+    output.voice = profile.voice;
     output.speed = tuning.speed;
     input.noise_reduction = {
       type: getNuboNoiseReductionType(),
@@ -82,7 +77,7 @@ function normalizeSession(session: string) {
 
     realtimeBaseInstructions =
       typeof payload.instructions === "string" ? payload.instructions.trim() : "";
-    payload.instructions = buildInstructions(tuning);
+    payload.instructions = buildInstructions(getNuboVoiceOption(profile)?.gender ?? "neutral", tuning);
     payload.type = "realtime";
     payload.model = "gpt-realtime-2.1-mini";
     return JSON.stringify(payload);
@@ -92,6 +87,7 @@ function normalizeSession(session: string) {
 }
 
 function sendLiveSessionUpdate(
+  gender: NuboVoiceGender,
   tuning = readNuboVoiceTuning(),
   languageMode = readNuboLanguageMode(),
 ) {
@@ -101,7 +97,8 @@ function sendLiveSessionUpdate(
     JSON.stringify({
       type: "session.update",
       session: {
-        instructions: buildInstructions(tuning, languageMode),
+        type: "realtime",
+        instructions: buildInstructions(gender, tuning, languageMode),
         audio: {
           input: {
             noise_reduction: {
@@ -154,11 +151,13 @@ function createTurnTiming(): TurnTiming {
 
 export function OpenAIRealtimeVoiceConsoleFixed({
   profile,
+  ownerRoom,
 }: {
   profile: NuboVoiceProfile;
+  ownerRoom?: string;
 }) {
+  const gender = getNuboVoiceOption(profile)?.gender ?? "neutral";
   useEffect(() => {
-    const nativeFetch = window.fetch.bind(window);
     const nativeCreateDataChannel = RTCPeerConnection.prototype.createDataChannel;
     let updateTimer: number | null = null;
     let turnTiming = createTurnTiming();
@@ -265,7 +264,7 @@ export function OpenAIRealtimeVoiceConsoleFixed({
       if (updateTimer) window.clearTimeout(updateTimer);
       updateTimer = window.setTimeout(() => {
         updateTimer = null;
-        sendLiveSessionUpdate(tuning, languageMode);
+        sendLiveSessionUpdate(gender, tuning, languageMode);
       }, 120);
     };
 
@@ -289,87 +288,46 @@ export function OpenAIRealtimeVoiceConsoleFixed({
     window.addEventListener(NUBO_LANGUAGE_MODE_EVENT, handleLanguageMode);
     window.addEventListener("nubo:smart-noise-ready", handleNoiseReady);
 
-    window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url =
-        typeof input === "string"
-          ? input
-          : input instanceof URL
-            ? input.toString()
-            : input.url;
-
-      if (
-        url !== OPENAI_REALTIME_CALL_URL ||
-        !(init?.body instanceof FormData)
-      ) {
-        return nativeFetch(input, init);
-      }
-
-      const originalForm = init.body;
-      const sdp = await formValueToText(originalForm.get("sdp"));
-      const normalizedSession = normalizeSession(
-        await formValueToText(originalForm.get("session")),
-      );
-
-      if (!sdp.trim()) {
-        throw new Error("OpenAI Realtime SDP 建立失敗，請重新啟動 NUBO。");
-      }
-
-      const proxyForm = new FormData();
-      proxyForm.append("sdp", sdp);
-      if (normalizedSession) proxyForm.append("session", normalizedSession);
-
-      const accessCode = window.sessionStorage.getItem(NUBO_OPENAI_VOICE_ACCESS_STORAGE_KEY)?.trim() || "";
-      const response = await nativeFetch(NUBO_REALTIME_PROXY_URL, {
-        method: "POST",
-        body: proxyForm,
-        headers: { "X-Nubo-Voice-Access": accessCode },
-        cache: "no-store",
-      });
-
-      if (response.ok) return response;
-
-      const body = await response.text();
-      const contentType = response.headers.get("content-type");
-
-      if (isHtmlResponse(contentType, body)) {
-        throw new Error("高擬人語音路由尚未就緒，請重新整理後再啟動 NUBO。");
-      }
-
-      try {
-        const payload = JSON.parse(body) as {
-          error?: unknown;
-          code?: unknown;
-        };
-        if (typeof payload.error === "string" && payload.error.trim()) {
-          const code =
-            typeof payload.code === "string" && payload.code.trim()
-              ? `（${payload.code.trim()}）`
-              : "";
-          throw new Error(`${payload.error.trim()}${code}`);
-        }
-      } catch (cause) {
-        if (
-          cause instanceof Error &&
-          cause.message !== "Unexpected end of JSON input"
-        ) {
-          throw cause;
-        }
-      }
-
-      throw new Error("高擬人即時語音連線建立失敗，請稍後再試。");
-    };
-
     return () => {
       if (updateTimer) window.clearTimeout(updateTimer);
       window.removeEventListener(NUBO_VOICE_TUNING_EVENT, handleLiveTuning);
       window.removeEventListener(NUBO_LANGUAGE_MODE_EVENT, handleLanguageMode);
       window.removeEventListener("nubo:smart-noise-ready", handleNoiseReady);
       RTCPeerConnection.prototype.createDataChannel = nativeCreateDataChannel;
-      window.fetch = nativeFetch;
       realtimeChannel = null;
       realtimeBaseInstructions = "";
     };
-  }, []);
+  }, [gender]);
 
-  return <OpenAIRealtimeVoiceConsole profile={profile} />;
+  // One server-side offer binds the saved voice before any audio is generated.
+  // The browser never needs a second, unused Realtime client secret.
+  const postOffer = async (sdp: string, session: string) => {
+    if (!sdp.trim()) throw new Error("語音連線資料不完整，請再試一次。");
+    const form = new FormData();
+    form.append("sdp", sdp);
+    form.append("session", normalizeSession(session, profile));
+    const headers = new Headers();
+    if (ownerRoom) {
+      headers.set("X-Nubo-Admin-Action", "1");
+      headers.set("X-Nubo-Voice-Room", ownerRoom);
+    } else {
+      headers.set("X-Nubo-Voice-Access", window.sessionStorage.getItem(NUBO_OPENAI_VOICE_ACCESS_STORAGE_KEY)?.trim() || "");
+    }
+    const response = await fetch(NUBO_REALTIME_PROXY_URL, {
+      method: "POST", body: form, headers, credentials: "same-origin", cache: "no-store",
+    });
+    if (response.ok) return response;
+    const text = await response.text();
+    if (isHtmlResponse(response.headers.get("content-type"), text)) {
+      throw new Error("語音服務尚未就緒，請重新整理後再試。");
+    }
+    let message = "語音連線失敗，請稍後再試。";
+    try {
+      const payload = JSON.parse(text);
+      if (typeof payload?.error === "string" && payload.error) message = payload.error;
+    } catch { /* A non-JSON response has no safe message for the guest. */ }
+    throw Object.assign(new Error(message), { status: response.status });
+  };
+
+  return <OpenAIRealtimeVoiceConsole profile={profile} ownerRoom={ownerRoom} postOffer={postOffer} />;
 }

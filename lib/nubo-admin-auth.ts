@@ -222,7 +222,9 @@ export function clearAdminSession(response: NextResponse) {
   });
 }
 
-export async function getAdminSession(request: NextRequest) {
+type SessionRequest = { cookies: Pick<NextRequest["cookies"], "get"> };
+
+export async function getAdminSession(request: SessionRequest) {
   const raw = request.cookies.get(COOKIE_NAME)?.value || "";
   const parts = raw.split(".");
   if (parts.length !== 2 || !ownerEmail()) return null;
@@ -259,7 +261,7 @@ export async function setGuestDeviceSession(response: NextResponse, room: string
   });
 }
 
-export async function getGuestDeviceSession(request: NextRequest): Promise<GuestDeviceSession | null> {
+export async function getGuestDeviceSession(request: SessionRequest): Promise<GuestDeviceSession | null> {
   const raw = request.cookies.get(DEVICE_COOKIE_NAME)?.value || "";
   const parts = raw.split(".");
   if (parts.length !== 2) return null;

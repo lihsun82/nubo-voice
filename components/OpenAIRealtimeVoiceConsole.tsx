@@ -24,9 +24,10 @@ import { queueNuboArrivalTranscript } from "@/lib/nubo-arrival-alert-client";
 import { sendTranscriptToNameAlert } from "@/lib/nubo-name-alert-client";
 import { NuboRealtimeEcoGate, type NuboEcoMode } from "@/lib/nubo-realtime-eco";
 import { notifyNuboVoicePhase } from "@/lib/nubo-voice-phase";
-import { reportNuboKioskSpeech } from "@/lib/nubo-kiosk-language";
+import { NUBO_KIOSK_GREETINGS, reportNuboKioskSpeech, type NuboKioskLanguage } from "@/lib/nubo-kiosk-language";
 import {
   getNuboPersonalityInstruction,
+  getNuboVoiceOption,
   type NuboVoiceProfile,
 } from "@/lib/nubo-voice-profile";
 
@@ -44,24 +45,12 @@ type RealtimeEvent = {
   item_id?: string;
   error?: { message?: string };
   response?: { status?: string };
+  session?: { audio?: { output?: { voice?: string | { id?: string } } } };
 };
 
 type SinkAudioElement = HTMLAudioElement & {
   setSinkId?: (sinkId: string) => Promise<void>;
 };
-
-function extractClientSecret(payload: unknown) {
-  if (!payload || typeof payload !== "object") return "";
-  const value = payload as {
-    value?: unknown;
-    client_secret?: { value?: unknown };
-    clientSecret?: { value?: unknown };
-  };
-
-  const candidate =
-    value.value ?? value.client_secret?.value ?? value.clientSecret?.value;
-  return typeof candidate === "string" ? candidate : "";
-}
 
 /**
  * Gemini tool declarations use uppercase schema type names (OBJECT/STRING).
@@ -139,8 +128,12 @@ function removeStaleNuboAudioOutputs() {
 
 export function OpenAIRealtimeVoiceConsole({
   profile,
+  ownerRoom,
+  postOffer,
 }: {
   profile: NuboVoiceProfile;
+  ownerRoom?: string;
+  postOffer: (sdp: string, session: string) => Promise<Response>;
 }) {
   const { link: bookingPage, handoff: bookingHandoff, resetLink: resetBookingLink } = useGuestBookingPage();
   const bookingUrlRef = useRef<string | null>(null);
@@ -166,11 +159,11 @@ export function OpenAIRealtimeVoiceConsole({
   const [transcript, setTranscript] = useState("");
   const [error, setError] = useState("");
   const [accessCodeDraft, setAccessCodeDraft] = useState("");
-  const [accessReady, setAccessReady] = useState(false);
+  const [accessReady, setAccessReady] = useState(Boolean(ownerRoom));
 
   useEffect(() => {
-    setAccessReady(Boolean(window.sessionStorage.getItem(NUBO_OPENAI_VOICE_ACCESS_STORAGE_KEY)));
-  }, []);
+    setAccessReady(Boolean(ownerRoom || window.sessionStorage.getItem(NUBO_OPENAI_VOICE_ACCESS_STORAGE_KEY)));
+  }, [ownerRoom]);
 
   const saveVoiceAccess = () => {
     const code = accessCodeDraft.trim();
@@ -414,7 +407,7 @@ export function OpenAIRealtimeVoiceConsole({
     }
   };
 
-  const connect = async () => {
+  const connect = async (language: NuboKioskLanguage) => {
     if (
       connectGuardRef.current ||
       state === "connecting" ||
@@ -424,7 +417,7 @@ export function OpenAIRealtimeVoiceConsole({
     }
 
     const accessCode = window.sessionStorage.getItem(NUBO_OPENAI_VOICE_ACCESS_STORAGE_KEY)?.trim() || "";
-    if (accessCode.length < 20) {
+    if (!ownerRoom && accessCode.length < 20) {
       setAccessReady(false);
       setError("請先在下方輸入 OpenAI 語音授權碼（非 API Key）。");
       return;
@@ -447,25 +440,8 @@ export function OpenAIRealtimeVoiceConsole({
     setTranscript("");
 
     try {
-      const [tokenResponse, sessionClockInstruction] = await Promise.all([
-        fetch(
-          `/api/realtime-token?voice=${encodeURIComponent(profile.voice)}`,
-          { cache: "no-store", headers: { "X-Nubo-Voice-Access": accessCode } },
-        ),
-        loadNuboSessionClockInstruction(),
-      ]);
-      const tokenPayload = await tokenResponse.json();
-      if (!tokenResponse.ok) {
-        if (tokenResponse.status === 401) {
-          window.sessionStorage.removeItem(NUBO_OPENAI_VOICE_ACCESS_STORAGE_KEY);
-          setAccessReady(false);
-        }
-        throw new Error(tokenPayload.error ?? "即時語音憑證建立失敗");
-      }
+      const sessionClockInstruction = await loadNuboSessionClockInstruction();
       if (connectionEpochRef.current !== epoch) return;
-
-      const clientSecret = extractClientSecret(tokenPayload);
-      if (!clientSecret) throw new Error("即時語音憑證格式不正確");
 
       const peer = new RTCPeerConnection();
       peerRef.current = peer;
@@ -560,10 +536,37 @@ export function OpenAIRealtimeVoiceConsole({
         }
       });
 
+      // Use the selected Realtime voice from the first word. Never mix in
+      // the front desk's recorded voice, or speak over an early first turn.
+      let greetingPending = true;
       channel.onmessage = (message) => {
-        if (connectionEpochRef.current !== epoch) return;
+        if (connectionEpochRef.current !== epoch || closingRef.current) return;
         try {
-          handleRealtimeEvent(JSON.parse(message.data));
+          const event = JSON.parse(message.data) as RealtimeEvent;
+          if (event.type === "session.created" || event.type === "session.updated") {
+            const actual = event.session?.audio?.output?.voice;
+            if (actual && actual !== profile.voice) {
+              void disconnect().then(() => {
+                setState("error");
+                setError("連線聲線與後台設定不符，請重新開啟首頁再試。");
+              });
+              return;
+            }
+          }
+          if (event.type === "input_audio_buffer.speech_started" || event.type === "response.created") {
+            greetingPending = false;
+          }
+          handleRealtimeEvent(event);
+          if (greetingPending && event.type === "session.updated") {
+            greetingPending = false;
+            sendEvent({
+              type: "response.create",
+              response: {
+                tool_choice: "none",
+                instructions: `Say exactly this greeting once, without adding any words: ${NUBO_KIOSK_GREETINGS[language]}`,
+              },
+            });
+          }
         } catch {
           // Ignore unknown non-JSON data channel messages.
         }
@@ -577,7 +580,7 @@ export function OpenAIRealtimeVoiceConsole({
       await peer.setLocalDescription(offer);
 
       const instructions = `${geminiSystemInstruction}\n\n${BOOKING_FLOW}\n\n${ROOM_PHOTO_GUIDANCE}\n\n${getNuboPersonalityInstruction(
-        profile.personality,
+        profile.personality, getNuboVoiceOption(profile)?.gender,
       )}\n\n${sessionClockInstruction}`;
       const session = {
         type: "realtime",
@@ -611,26 +614,8 @@ export function OpenAIRealtimeVoiceConsole({
         tool_choice: "auto",
       };
 
-      const form = new FormData();
-      form.append(
-        "sdp",
-        new Blob([offer.sdp ?? ""], { type: "application/sdp" }),
-        "offer.sdp",
-      );
-      form.append(
-        "session",
-        new Blob([JSON.stringify(session)], { type: "application/json" }),
-        "session.json",
-      );
-
-      const callResponse = await fetch(
-        "https://api.openai.com/v1/realtime/calls",
-        {
-          method: "POST",
-          headers: { Authorization: `Bearer ${clientSecret}` },
-          body: form,
-        },
-      );
+      if (connectionEpochRef.current !== epoch) return;
+      const callResponse = await postOffer(offer.sdp ?? "", JSON.stringify(session));
       const answerSdp = await callResponse.text();
       if (!callResponse.ok) {
         throw new Error(answerSdp || "即時語音 WebRTC 連線失敗");
@@ -644,14 +629,18 @@ export function OpenAIRealtimeVoiceConsole({
       connectGuardRef.current = false;
       await disconnect();
       setState("error");
+      if (!ownerRoom && cause instanceof Error && "status" in cause && cause.status === 401) {
+        window.sessionStorage.removeItem(NUBO_OPENAI_VOICE_ACCESS_STORAGE_KEY);
+        setAccessReady(false);
+      }
       setError(cause instanceof Error ? cause.message : "即時語音啟動失敗");
     }
   };
 
-  const startWithCallTones = async () => {
+  const startWithCallTones = async (language: NuboKioskLanguage) => {
     if (callTonePendingRef.current || state === "connecting" || state === "connected") return;
     if (!accessReady) {
-      await connect();
+      await connect(language);
       return;
     }
     callTonePendingRef.current = true;
@@ -661,7 +650,7 @@ export function OpenAIRealtimeVoiceConsole({
       await playNuboCallTones();
       if (callTonePendingRef.current && document.visibilityState === "visible") {
         setIsRinging(false);
-        await connect();
+        await connect(language);
       }
     } finally {
       callTonePendingRef.current = false;
@@ -679,7 +668,7 @@ export function OpenAIRealtimeVoiceConsole({
       blockedBookingUrl={bookingPage.blocked ? bookingPage.url : undefined}
       onBookingClick={(url) => bookingHandoff.manual(url)}
       sleeping={ecoMode === "sleeping"}
-      onToggleCall={() => void (state === "connected" ? disconnect() : startWithCallTones())}
+      onToggleCall={(language) => void (state === "connected" ? disconnect() : startWithCallTones(language))}
     >
       {!accessReady ? (
         <div className="voice-transcript">

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminSession, getGuestDeviceSession } from "@/lib/nubo-admin-auth";
+import { resolveNuboVoiceProfile } from "@/lib/nubo-voice-profile-base";
 import { readGuestConfig } from "@/lib/nubo-guest-config-server";
 import { readRoomProfile } from "@/lib/nubo-room-profiles";
 import { getNuboRuntimeVersion } from "@/lib/nubo-runtime-version";
@@ -22,7 +23,10 @@ export async function GET(request: NextRequest) {
     });
   }
   const config = await readGuestConfig();
-  if (!device?.room) return NextResponse.json({ ...config, runtimeVersion, room: null }, {
+  if (!device?.room) return NextResponse.json({
+    ...config, runtimeVersion, room: null,
+    voiceProfile: config.voiceProfile && resolveNuboVoiceProfile(false, config.voiceProfile),
+  }, {
     headers,
   });
   const room = await readRoomProfile(device.room);

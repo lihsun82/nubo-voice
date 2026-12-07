@@ -8,7 +8,6 @@ import {
   NUBO_GEMINI_VOICES,
   NUBO_OPENAI_VOICES,
   NUBO_PERSONALITY_OPTIONS,
-  readNuboVoiceProfile,
   type NuboVoiceEngine,
   type NuboVoiceProfile,
 } from "@/lib/nubo-voice-profile";
@@ -73,7 +72,7 @@ export default function AdminPage() {
     setConfig(value);
     setIdle(value.idleSeconds);
     setWakeWords(value.wakeWords.join("、"));
-    setProfile(value.voiceProfile as NuboVoiceProfile | null || readNuboVoiceProfile());
+    setProfile((value.voiceProfile as NuboVoiceProfile | null) ?? NUBO_DEFAULT_VOICE_PROFILE);
     setTuning(value.voiceTuning as NuboVoiceTuning | null || readNuboVoiceTuning());
   };
 
@@ -121,7 +120,10 @@ export default function AdminPage() {
       const value = await response.json();
       if (!response.ok) throw new Error(value.error || "儲存失敗");
       setConfig(value as AdminConfig);
-      setMessage("已儲存。已配對的旅客平板會在數秒內同步。");
+      if ("voiceProfile" in patch) setProfile(value.voiceProfile ?? NUBO_DEFAULT_VOICE_PROFILE);
+      setMessage("voiceProfile" in patch
+        ? "客房聲線已儲存，下一通生效。櫃檯仍使用 Gemini Live · Leda。"
+        : "已儲存。已配對的旅客平板會在數秒內同步。");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "儲存失敗");
     } finally {
@@ -239,7 +241,8 @@ export default function AdminPage() {
             </section>
             <section id="voice" style={card}>
               <h2>語音設定</h2>
-              <p>{config.voiceProfile ? "後台已指定聲線" : "目前沿用各平板原有聲線，尚未覆蓋已儲存數據。"}</p>
+              <p>聲線套用於已配對的客房，櫃檯維持原聲線。</p>
+              {profile.engine === "openai" && <small>OpenAI 試講需在客房裝置登入管理員帳號或使用私人語音授權碼。</small>}
               <label>語音核心
                 <select style={input} value={profile.engine} onChange={(event) => {
                   const engine = event.target.value as NuboVoiceEngine;
@@ -251,7 +254,7 @@ export default function AdminPage() {
               </label>
               <label>聲線
                 <select style={input} value={profile.voice} onChange={(event) => setProfile({ ...profile, voice: event.target.value as NuboVoiceProfile["voice"] })}>
-                  {voices.map((voice) => <option key={voice.id} value={voice.id}>{voice.label}</option>)}
+                  {voices.map((voice) => <option key={voice.id} value={voice.id}>{voice.label}（{voice.genderLabel}）</option>)}
                 </select>
               </label>
               <label>對話風格
@@ -261,7 +264,7 @@ export default function AdminPage() {
               </label>
               <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
                 <button type="button" style={button} disabled={busy} onClick={() => void save({ voiceProfile: profile })}>儲存聲線</button>
-                <button type="button" style={button} disabled={busy} onClick={() => void save({ voiceProfile: null })}>改回平板原有聲線</button>
+                <button type="button" style={button} disabled={busy} onClick={() => void save({ voiceProfile: null })}>恢復預設聲線</button>
               </div>
             </section>
             <section id="tuning" style={card}>

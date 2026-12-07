@@ -230,16 +230,24 @@ export function normalizeNuboVoiceProfile(
   return { engine, voice, personality };
 }
 
+// Only a verified, enabled room may inherit the managed room voice.
+// Never trust a room number from the URL or a previous room's local storage.
+export function resolveNuboVoiceProfile(roomEnabled: boolean, saved: NuboVoiceProfile | null) {
+  if (roomEnabled && saved) return normalizeNuboVoiceProfile(saved);
+  return {
+    ...NUBO_DEFAULT_VOICE_PROFILE,
+    personality: saved?.personality ?? NUBO_DEFAULT_VOICE_PROFILE.personality,
+  };
+}
+
 export function readNuboVoiceProfile(): NuboVoiceProfile {
   if (typeof window === "undefined") return NUBO_DEFAULT_VOICE_PROFILE;
 
   try {
     const raw = window.localStorage.getItem(NUBO_VOICE_PROFILE_STORAGE_KEY);
-    const saved = raw
+    return raw
       ? normalizeNuboVoiceProfile(JSON.parse(raw))
       : NUBO_DEFAULT_VOICE_PROFILE;
-    // Fixed guest voice; preserve saved personality and the separate tuning data.
-    return { ...saved, engine: "gemini", voice: "Leda" };
   } catch {
     return NUBO_DEFAULT_VOICE_PROFILE;
   }

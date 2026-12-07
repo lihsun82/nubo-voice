@@ -1,3 +1,8 @@
+import { cookies } from "next/headers";
+import { getAdminSession, getGuestDeviceSession } from "@/lib/nubo-admin-auth";
+import { readGuestConfig } from "@/lib/nubo-guest-config-server";
+import { readRoomProfile } from "@/lib/nubo-room-profiles";
+import { resolveNuboVoiceProfile } from "@/lib/nubo-voice-profile-base";
 import NuboX1Entry from "@/components/NuboX1Entry";
 import { NuboAudioPrimeGuard } from "@/components/NuboAudioPrimeGuard";
 import { NuboMultilingualRuntime } from "@/components/NuboMultilingualRuntime";
@@ -9,7 +14,15 @@ import { NuboNearbyResults } from "@/components/NuboNearbyResults";
 
 export const dynamic = "force-dynamic";
 
-export default function HomePage() {
+export default async function HomePage() {
+  const request = { cookies: await cookies() };
+  const [device, admin] = await Promise.all([getGuestDeviceSession(request), getAdminSession(request)]);
+  const [room, config] = await Promise.all([
+    device?.room ? readRoomProfile(device.room) : null,
+    device || admin ? readGuestConfig() : null,
+  ]);
+  const profile = resolveNuboVoiceProfile(Boolean(room?.enabled), config?.voiceProfile ?? null);
+  const ownerRoom = admin && room?.enabled && profile.engine === "openai" ? room.roomNumber : undefined;
   return (
     <main className="shell nubo-guest-shell nubo-concierge-shell">
       <NuboGuestConfigRuntime />
@@ -17,7 +30,7 @@ export default function HomePage() {
       <NuboAudioPrimeGuard />
       <NuboMultilingualRuntime />
       <NuboGuestMusicSlot />
-      <NuboVoiceConsole />
+      <NuboVoiceConsole profile={profile} ownerRoom={ownerRoom} />
       <NuboNearbyResults />
       <NuboX1Entry>
         <img className="nubo-release-wordmark" src="/images/dunray-wordmark.png" alt="DUNRAY" width="143" height="27" />
