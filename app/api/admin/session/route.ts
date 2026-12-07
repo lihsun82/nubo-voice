@@ -18,7 +18,11 @@ export async function GET(request: NextRequest) {
     authenticated: Boolean(session),
     email: session?.email || null,
     clientId: process.env.GOOGLE_CLIENT_ID || null,
-    configured: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.NUBO_ADMIN_GOOGLE_EMAIL),
+    configured: Boolean(
+      process.env.GOOGLE_CLIENT_ID &&
+      process.env.GOOGLE_CLIENT_SECRET &&
+      process.env.NUBO_ADMIN_GOOGLE_EMAIL
+    ),
   }, { headers: noStore });
 }
 

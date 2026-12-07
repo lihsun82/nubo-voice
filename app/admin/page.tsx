@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import AdminTools from "./AdminTools";
 import { NuboRoomPhotoSettings } from "@/components/NuboRoomPhotoSettings";
 import {
@@ -27,13 +27,6 @@ type LineStatus = {
   retryAfterSeconds: number;
   deliveryMode: string;
 };
-type GoogleIdentity = {
-  accounts: { id: {
-    initialize: (value: { client_id: string; callback: (response: { credential: string }) => void }) => void;
-    renderButton: (element: HTMLElement, options: Record<string, string>) => void;
-  } };
-};
-
 const TUNING: Array<{ key: keyof NuboVoiceTuning; label: string; min: number; max: number; step: number }> = [
   { key: "speed", label: "語速", min: 0.85, max: 1.15, step: 0.01 },
   { key: "perceivedPitch", label: "感知音高", min: -30, max: 30, step: 1 },
@@ -62,7 +55,6 @@ const button: React.CSSProperties = {
 };
 
 export default function AdminPage() {
-  const googleButton = useRef<HTMLDivElement>(null);
   const [session, setSession] = useState<AdminSession | null>(null);
   const [config, setConfig] = useState<AdminConfig | null>(null);
   const [lineStatus, setLineStatus] = useState<LineStatus | null>(null);
@@ -87,6 +79,13 @@ export default function AdminPage() {
 
   useEffect(() => {
     let active = true;
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("login_error")) {
+      setMessage("Google 登入未完成，請重新選擇指定的管理員帳號。");
+    }
+    if (params.has("login") || params.has("login_error")) {
+      window.history.replaceState({}, "", "/admin");
+    }
     void fetch("/api/admin/session", { cache: "no-store" })
       .then((response) => response.json())
       .then(async (value: AdminSession) => {
@@ -97,47 +96,6 @@ export default function AdminPage() {
       .catch(() => { if (active) setMessage("無法連接後台，請重新整理。"); });
     return () => { active = false; };
   }, []);
-
-  useEffect(() => {
-    if (!session?.clientId || session.authenticated || !googleButton.current) return;
-    let active = true;
-    const render = () => {
-      const google = (window as typeof window & { google?: GoogleIdentity }).google;
-      if (!active || !google || !googleButton.current) return;
-      googleButton.current.replaceChildren();
-      google.accounts.id.initialize({
-        client_id: session.clientId!,
-        callback: ({ credential }) => {
-          setBusy(true);
-          setMessage("");
-          void fetch("/api/admin/session", {
-            method: "POST",
-            headers: { "Content-Type": "application/json", "x-nubo-admin-action": "1" },
-            body: JSON.stringify({ credential }),
-          }).then(async (response) => {
-            const value = await response.json();
-            if (!response.ok) throw new Error(value.error || "登入失敗");
-            setSession({ ...session, authenticated: true, email: value.email });
-            await loadConfig();
-          }).catch((error) => setMessage(error instanceof Error ? error.message : "登入失敗"))
-            .finally(() => setBusy(false));
-        },
-      });
-      google.accounts.id.renderButton(googleButton.current, {
-        type: "standard", theme: "outline", size: "large", text: "signin_with",
-      });
-    };
-    if ((window as typeof window & { google?: GoogleIdentity }).google) render();
-    else {
-      const script = document.createElement("script");
-      script.src = "https://accounts.google.com/gsi/client";
-      script.async = true;
-      script.onload = render;
-      script.onerror = () => setMessage("Google 登入載入失敗，請使用 Chrome 開啟後台。");
-      document.head.appendChild(script);
-    }
-    return () => { active = false; };
-  }, [session?.clientId, session?.authenticated]);
 
   useEffect(() => {
     if (!session?.authenticated) return;
@@ -218,7 +176,11 @@ export default function AdminPage() {
           <section style={card}>
             <h2>管理員登入</h2>
             <p>請使用指定的 Google 帳號登入。</p>
-            <div ref={googleButton} />
+            <a href="/api/google/oauth/start?mode=admin" style={{
+              ...button, display: "inline-flex", alignItems: "center", justifyContent: "center",
+              width: "fit-content", textDecoration: "none", background: "#fff", color: "#202124",
+            }}>使用 Google 帳戶登入</a>
+            <small>AINUBO X1 會開啟安全瀏覽器；登入完成後會直接進入管理後台。</small>
           </section>
         ) : config ? (
           <>

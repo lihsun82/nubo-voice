@@ -1,4 +1,10 @@
 import { exchangeGoogleCode } from "@/lib/google-auth";
+import { NextResponse } from "next/server";
+import {
+  exchangeGoogleAdminCode,
+  isGoogleAdminOAuthState,
+  setAdminSession,
+} from "@/lib/nubo-admin-auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,6 +23,20 @@ export async function GET(request: Request) {
   const code = url.searchParams.get("code");
   const state = url.searchParams.get("state");
   const oauthError = url.searchParams.get("error");
+
+  if (isGoogleAdminOAuthState(state)) {
+    if (oauthError || !code) {
+      return NextResponse.redirect(new URL("/admin?login_error=cancelled", request.url));
+    }
+    try {
+      const identity = await exchangeGoogleAdminCode(code, state);
+      const response = NextResponse.redirect(new URL("/admin?login=success", request.url));
+      await setAdminSession(response, identity);
+      return response;
+    } catch {
+      return NextResponse.redirect(new URL("/admin?login_error=failed", request.url));
+    }
+  }
 
   if (oauthError) return html("Gmail連接取消", oauthError, false);
   if (!code || !state) return html("Gmail連接失敗", "缺少OAuth授權資料", false);
