@@ -27,6 +27,7 @@ import { notifyNuboVoicePhase } from "@/lib/nubo-voice-phase";
 import { reportNuboKioskSpeech } from "@/lib/nubo-kiosk-language";
 import {
   getNuboPersonalityInstruction,
+  getNuboVoiceOption,
   type NuboVoiceProfile,
 } from "@/lib/nubo-voice-profile";
 
@@ -579,7 +580,7 @@ export function OpenAIRealtimeVoiceConsole({
       await peer.setLocalDescription(offer);
 
       const instructions = `${geminiSystemInstruction}\n\n${BOOKING_FLOW}\n\n${ROOM_PHOTO_GUIDANCE}\n\n${getNuboPersonalityInstruction(
-        profile.personality,
+        profile.personality, getNuboVoiceOption(profile)?.gender,
       )}\n\n${sessionClockInstruction}`;
       const session = {
         type: "realtime",

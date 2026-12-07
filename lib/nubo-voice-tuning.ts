@@ -1,3 +1,5 @@
+import type { NuboVoiceGender } from "./nubo-voice-profile-base";
+
 export const NUBO_VOICE_TUNING_STORAGE_KEY = "nubo_voice_tuning_v1";
 export const NUBO_VOICE_TUNING_EVENT = "nubo:voice-tuning-change";
 
@@ -57,7 +59,11 @@ function intensity(value: number, low: string, medium: string, high: string) {
   return high;
 }
 
-function pitchInstruction(value: number) {
+function pitchInstruction(value: number, gender: NuboVoiceGender) {
+  if (gender !== "female") {
+    const tone = value < -5 ? "略微低穩" : value > 5 ? "略微明亮" : "自然";
+    return `在原聲線音域內保持${tone}的語調，保留原有共鳴，避免假聲。`;
+  }
   if (value <= -20) {
     return "聲線感明顯偏低、偏厚、偏成熟，但不要壓喉、沙啞或故意裝低沉。";
   }
@@ -73,7 +79,7 @@ function pitchInstruction(value: number) {
   return "聲線感明顯提高，呈現更青春、輕亮的年輕女性感；保持自然共鳴，避免尖銳假聲。";
 }
 
-export function buildNuboVoicePerformanceInstruction(tuning: NuboVoiceTuning) {
+export function buildNuboVoicePerformanceInstruction(tuning: NuboVoiceTuning, gender: NuboVoiceGender = "female") {
   const cadence = intensity(
     tuning.cadence,
     "節奏平順自然，避免刻意加重音或戲劇化斷句。",
@@ -98,9 +104,11 @@ export function buildNuboVoicePerformanceInstruction(tuning: NuboVoiceTuning) {
     "語氣放鬆，詞句銜接自然，關鍵詞清楚說完。",
     "語氣從容柔和，句尾平順收束，讓旅客聽清每句重點。",
   );
-  const pitch = pitchInstruction(tuning.perceivedPitch);
+  const pitch = pitchInstruction(tuning.perceivedPitch, gender);
+  const delivery = gender === "female" ? "年輕、自然、溫柔的女性語氣"
+    : gender === "male" ? "所選男聲的自然音色" : "所選聲線的自然音色";
 
-  return `LEO LLM V15.6.22 動態真人語氣核心：\n- 請用年輕、自然、溫柔的女性語氣說話，親切清楚、像平常交談，不要老成，不要像客服，不要像播報員，也不要像在背稿。\n- 保留自然音調與節奏，回答以短句為主，先講重點，再補充一句必要說明。\n- ${pitch}\n- ${cadence}\n- ${emotion}\n- ${fillers}\n- ${relaxed}\n- 音量與能量要像真人自然變化，不要整段固定音量：肯定、驚喜、提醒、抓到重點時可以稍微大聲、有精神；一般說明維持正常音量。\n- 以答案開頭，依正在使用的語言自然發音。思考時省去自言自語，回答前後省去客套收尾和額外服務邀請。查詢進度只有在需要時簡短交代一次。\n- 涉及日期、價格、地址、付款、安全、醫療、法律或操作指令時，關鍵資訊仍要完整、可辨識地說完。\n- 目前參數：語速 ${tuning.speed.toFixed(2)}、頓挫感 ${Math.round(tuning.cadence)}%、情感 ${Math.round(tuning.emotion)}%、語助詞 ${Math.round(tuning.fillers)}%、慵懶感 ${Math.round(tuning.relaxed)}%。\n- 感知音高數值為 ${tuning.perceivedPitch}，只調整聽感與表達，不使用數位變調，不改變播放速度。\n- 以上參數只調整表達方式，不得改變事實、身份、安全規則或工具使用準確度。`;
+  return `LEO LLM V15.6.22 動態真人語氣核心：\n- 請用${delivery}說話，親切清楚、像平常交談，不要老成，不要像客服，不要像播報員，也不要像在背稿。\n- 保留自然音調與節奏，回答以短句為主，先講重點，再補充一句必要說明。\n- ${pitch}\n- ${cadence}\n- ${emotion}\n- ${fillers}\n- ${relaxed}\n- 音量與能量要像真人自然變化，不要整段固定音量：肯定、驚喜、提醒、抓到重點時可以稍微大聲、有精神；一般說明維持正常音量。\n- 以答案開頭，依正在使用的語言自然發音。思考時省去自言自語，回答前後省去客套收尾和額外服務邀請。查詢進度只有在需要時簡短交代一次。\n- 涉及日期、價格、地址、付款、安全、醫療、法律或操作指令時，關鍵資訊仍要完整、可辨識地說完。\n- 目前參數：語速 ${tuning.speed.toFixed(2)}、頓挫感 ${Math.round(tuning.cadence)}%、情感 ${Math.round(tuning.emotion)}%、語助詞 ${Math.round(tuning.fillers)}%、慵懶感 ${Math.round(tuning.relaxed)}%。\n- 感知音高數值為 ${tuning.perceivedPitch}，只調整聽感與表達，不使用數位變調，不改變播放速度。\n- 以上參數只調整表達方式，不得改變事實、身份、安全規則或工具使用準確度。`;
 }
 
 export function readNuboVoiceTuning(): NuboVoiceTuning {

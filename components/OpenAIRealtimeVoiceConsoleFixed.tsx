@@ -9,7 +9,7 @@ import {
   type NuboLanguageMode,
 } from "@/lib/nubo-language-mode";
 import { getNuboNoiseReductionType } from "@/lib/nubo-smart-noise";
-import type { NuboVoiceProfile } from "@/lib/nubo-voice-profile";
+import { getNuboVoiceOption, type NuboVoiceGender, type NuboVoiceProfile } from "@/lib/nubo-voice-profile";
 import {
   NUBO_VOICE_TUNING_EVENT,
   buildNuboVoicePerformanceInstruction,
@@ -37,12 +37,13 @@ function asRecord(value: unknown): Record<string, unknown> {
 }
 
 function buildInstructions(
+  gender: NuboVoiceGender,
   tuning: NuboVoiceTuning,
   languageMode = readNuboLanguageMode(),
 ) {
   return [
     realtimeBaseInstructions,
-    buildNuboVoicePerformanceInstruction(tuning),
+    buildNuboVoicePerformanceInstruction(tuning, gender),
     buildNuboLanguageInstruction(languageMode),
   ]
     .filter(Boolean)
@@ -60,7 +61,7 @@ function applyLowLatencyTurnDetection(input: Record<string, unknown>) {
   };
 }
 
-function normalizeSession(session: string) {
+function normalizeSession(session: string, profile: NuboVoiceProfile) {
   if (!session.trim()) return "";
 
   try {
@@ -71,6 +72,7 @@ function normalizeSession(session: string) {
     const output = asRecord(audio.output);
 
     // Keep the user's human-like speaking style and exact selected speed.
+    output.voice = profile.voice;
     output.speed = tuning.speed;
     input.noise_reduction = {
       type: getNuboNoiseReductionType(),
@@ -82,7 +84,7 @@ function normalizeSession(session: string) {
 
     realtimeBaseInstructions =
       typeof payload.instructions === "string" ? payload.instructions.trim() : "";
-    payload.instructions = buildInstructions(tuning);
+    payload.instructions = buildInstructions(getNuboVoiceOption(profile)?.gender ?? "neutral", tuning);
     payload.type = "realtime";
     payload.model = "gpt-realtime-2.1-mini";
     return JSON.stringify(payload);
@@ -92,6 +94,7 @@ function normalizeSession(session: string) {
 }
 
 function sendLiveSessionUpdate(
+  gender: NuboVoiceGender,
   tuning = readNuboVoiceTuning(),
   languageMode = readNuboLanguageMode(),
 ) {
@@ -101,7 +104,8 @@ function sendLiveSessionUpdate(
     JSON.stringify({
       type: "session.update",
       session: {
-        instructions: buildInstructions(tuning, languageMode),
+        type: "realtime",
+        instructions: buildInstructions(gender, tuning, languageMode),
         audio: {
           input: {
             noise_reduction: {
@@ -267,7 +271,7 @@ export function OpenAIRealtimeVoiceConsoleFixed({
       if (updateTimer) window.clearTimeout(updateTimer);
       updateTimer = window.setTimeout(() => {
         updateTimer = null;
-        sendLiveSessionUpdate(tuning, languageMode);
+        sendLiveSessionUpdate(getNuboVoiceOption(profile)?.gender ?? "neutral", tuning, languageMode);
       }, 120);
     };
 
@@ -309,7 +313,7 @@ export function OpenAIRealtimeVoiceConsoleFixed({
       const originalForm = init.body;
       const sdp = await formValueToText(originalForm.get("sdp"));
       const normalizedSession = normalizeSession(
-        await formValueToText(originalForm.get("session")),
+        await formValueToText(originalForm.get("session")), profile,
       );
 
       if (!sdp.trim()) {
@@ -371,7 +375,7 @@ export function OpenAIRealtimeVoiceConsoleFixed({
       realtimeChannel = null;
       realtimeBaseInstructions = "";
     };
-  }, [previewAccess]);
+  }, [previewAccess, profile]);
 
   return <OpenAIRealtimeVoiceConsole profile={profile} previewAccess={previewAccess} />;
 }

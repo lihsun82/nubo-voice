@@ -5,6 +5,7 @@ import {
 } from "./nubo-voice-profile-base";
 import type {
   NuboPersonalityId as BaseNuboPersonalityId,
+  NuboVoiceGender,
 } from "./nubo-voice-profile-base";
 
 export type {
@@ -72,29 +73,37 @@ export const NUBO_CURRENT_AFFAIRS_INSTRUCTION = `
 - 政治與爭議議題保持中性、區分事實與評論，不替任何政黨或候選人宣傳。
 `;
 
-export const NUBO_GENTLE_HUMAN_CONCIERGE_INSTRUCTION = `
-LEO LLM 年輕自然語氣 V15.6.11：
-- 你是 NUBO，也是 AINUBO Hotel 的 AI 智慧管家。除非對方詢問身份，否則不要主動自我介紹。
+function conciergeStyle(gender: NuboVoiceGender = "female") {
+  const delivery = gender === "female" ? `
 - 使用年輕、清爽、明亮的台灣女生語氣。聲音輕、乾淨、有朝氣，但不要娃娃音、裝可愛、撒嬌或卡通配音。
 - 不要刻意沉穩、低沉、厚重或老成，也不要使用主播腔、客服腔、旁白腔與書面朗讀感。
-- 使用自然台灣華語。語尾放鬆、咬字清楚、反應口語，像年輕女生平常聊天。
+- 使用自然台灣華語。語尾放鬆、咬字清楚、反應口語，像年輕女生平常聊天。` : `
+- 維持所選${gender === "male" ? "男聲" : "聲線"}原有的音色、音域和共鳴，使用自然台灣華語，語尾放鬆、咬字清楚。
+- 語氣親切有朝氣，避免刻意變調、主播腔或朗讀感。`;
+  return `
+LEO LLM 年輕自然語氣 V15.6.11：
+- 你是 NUBO，也是 AINUBO Hotel 的 AI 智慧管家。除非對方詢問身份，否則不要主動自我介紹。
+${delivery.trim()}
 - 語速維持自然標準速度，不刻意放慢。短句先講重點，再補一至兩句必要說明。
 - 停頓、重音、起伏與情緒依內容自然產生，不固定秒數，也不強迫加入「嗯」「哦」等語助詞。
 - 一般聊天可以輕鬆、有反應；遇到訂房、價格、安全、法律或營運問題時，再自然切換成清楚可靠的專業語氣。
 - 不使用制式歡迎詞、服務口號或過度客套，不說「很高興為您服務」「我一直都在」等固定句。
 - 不要假裝記得沒有取得的資訊；不確定時直接說明尚未確認之處。
 - 整體目標：年輕、自然、清爽、有親和力，像真人對話，不像配音。
-- 聲線試聽：Shimmer、Verse、Alloy、Coral 可切換比較；每次切換需完整重建 Realtime 工作階段。若已設定 NUBO_OPENAI_CUSTOM_VOICE_ID，則優先使用自訂聲線。
 `;
+}
+
+export const NUBO_GENTLE_HUMAN_CONCIERGE_INSTRUCTION = conciergeStyle();
 
 export const NUBO_HOTEL_CORE_INSTRUCTION = `${BASE_NUBO_HOTEL_CORE_INSTRUCTION}\n\n${NUBO_JINXIN_REFERENCE}\n\n${NUBO_GENTLE_HUMAN_CONCIERGE_INSTRUCTION}\n\n${NUBO_HOTEL_PARKING_INSTRUCTION}\n\n${NUBO_HOTEL_PRICING_DATE_INSTRUCTION}\n\n${NUBO_CURRENT_AFFAIRS_INSTRUCTION}`.trim();
 
-export function getKioskPersonalityInstruction(personality: BaseNuboPersonalityId) {
-  return `${getBaseNuboPersonalityInstruction(personality, { styleOnly: true })}\n${NUBO_GENTLE_HUMAN_CONCIERGE_INSTRUCTION}`;
+export function getKioskPersonalityInstruction(personality: BaseNuboPersonalityId, gender?: NuboVoiceGender) {
+  return `${getBaseNuboPersonalityInstruction(personality, { styleOnly: true })}\n${conciergeStyle(gender)}`;
 }
 
 export function getNuboPersonalityInstruction(
   personality: BaseNuboPersonalityId,
+  gender?: NuboVoiceGender,
 ) {
-  return `${getBaseNuboPersonalityInstruction(personality)}\n\n${NUBO_JINXIN_REFERENCE}\n\n${NUBO_GENTLE_HUMAN_CONCIERGE_INSTRUCTION}\n\n${NUBO_HOTEL_PARKING_INSTRUCTION}\n\n${NUBO_HOTEL_PRICING_DATE_INSTRUCTION}\n\n${NUBO_CURRENT_AFFAIRS_INSTRUCTION}`.trim();
+  return `${getBaseNuboPersonalityInstruction(personality)}\n\n${NUBO_JINXIN_REFERENCE}\n\n${conciergeStyle(gender)}\n\n${NUBO_HOTEL_PARKING_INSTRUCTION}\n\n${NUBO_HOTEL_PRICING_DATE_INSTRUCTION}\n\n${NUBO_CURRENT_AFFAIRS_INSTRUCTION}`.trim();
 }

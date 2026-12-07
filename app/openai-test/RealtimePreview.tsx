@@ -70,7 +70,7 @@ export function RealtimePreview() {
       <p>僅在這個分頁試講，正式櫃檯維持原設定。</p>
       <label htmlFor="trial-voice">聲線</label>
       <select id="trial-voice" value={voice} disabled={busy} onChange={e => setVoice(e.target.value as OpenAIVoiceName)}>
-        {NUBO_OPENAI_VOICES.map(v => <option key={v.id} value={v.id}>{v.label}</option>)}
+        {NUBO_OPENAI_VOICES.map(v => <option key={v.id} value={v.id}>{v.label}（{v.genderLabel}）</option>)}
       </select>
       <label htmlFor="trial-owner">語音授權碼</label>
       <input id="trial-owner" name="access" required type="password" autoComplete="off"
