@@ -158,8 +158,10 @@ export async function createGoogleAdminAuthUrl() {
 }
 
 export function createGoogleAdminReturnUrl(result: "success" | "cancelled" | "failed") {
-  const publicUrl = process.env.NUBO_PUBLIC_URL?.trim() || "https://nubo.ainubo.com";
-  const target = new URL("/admin", publicUrl);
+  const canonicalUrl = process.env.GOOGLE_REDIRECT_URI?.trim()
+    || process.env.NUBO_PUBLIC_URL?.trim()
+    || "https://nubo.ainubo.com";
+  const target = new URL("/admin", new URL(canonicalUrl).origin);
   if (result === "success") target.searchParams.set("login", "success");
   else target.searchParams.set("login_error", result);
   return target;

@@ -45,6 +45,7 @@ test("tampering with the admin OAuth state is rejected", () => withEnv(async () 
 }));
 
 test("admin OAuth always returns to the public NUBO host instead of Railway's internal host", () => withEnv(() => {
+  process.env.NUBO_PUBLIC_URL = "http://0.0.0.0:8080";
   assert.equal(
     createGoogleAdminReturnUrl("success").toString(),
     "https://nubo.example.invalid/admin?login=success",
