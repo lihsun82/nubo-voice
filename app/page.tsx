@@ -24,8 +24,8 @@ export default async function HomePage() {
   ]);
   // A paired desk has a valid device cookie but no room. Keep its own
   // console even when the owner signs in to manage the device.
-  const webTarget = device ? (room?.enabled ? { room: room.roomNumber } : null) : admin ? { room: null } : null;
-  const liveTarget = webTarget && (await readWebVoice()).settings.enabled ? webTarget : null;
+  const sharedTarget = device ? (room?.enabled ? { room: room.roomNumber } : null) : admin ? { room: null } : null;
+  const liveTarget = sharedTarget && (await readWebVoice()).settings.enabled ? sharedTarget : null;
   const profile = resolveNuboVoiceProfile(Boolean(room?.enabled), config?.voiceProfile ?? null);
   const voiceRoom = room?.enabled && profile.engine === "openai" ? room.roomNumber : undefined;
   return (

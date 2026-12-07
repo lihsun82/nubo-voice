@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAdminSession, getGuestDeviceSession } from "@/lib/nubo-admin-auth";
 import { resolveNuboVoiceProfile } from "@/lib/nubo-voice-profile-base";
 import { readGuestConfig } from "@/lib/nubo-guest-config-server";
+import { LIVE_MODEL } from "@/lib/nubo-web-voice";
 import { readWebVoice } from "@/lib/nubo-web-voice-server";
 import { readRoomProfile } from "@/lib/nubo-room-profiles";
 import { getNuboRuntimeVersion } from "@/lib/nubo-runtime-version";
@@ -23,11 +24,15 @@ export async function GET(request: NextRequest) {
       headers,
     });
   }
-  const config = await readGuestConfig();
-  const webRevision = request.headers.get("x-nubo-web-app") === "1" && (!device || device.room)
-    ? (await readWebVoice()).revision : 0;
+  // The front desk has a signed device without a room, even if its owner
+  // is logged in. It must never follow the shared room engine revision.
+  const [config, shared] = await Promise.all([
+    readGuestConfig(), !device || device.room ? readWebVoice() : null,
+  ]);
+  const sharedRevision = shared?.revision ?? 0;
+  const liveVoice = shared?.settings.enabled ? { model: LIVE_MODEL, ...shared.settings } : null;
   if (!device?.room) return NextResponse.json({
-    ...config, runtimeVersion, room: null, revision: Math.max(config.revision, webRevision),
+    ...config, runtimeVersion, liveVoice, room: null, revision: Math.max(config.revision, sharedRevision),
     voiceProfile: config.voiceProfile && resolveNuboVoiceProfile(false, config.voiceProfile),
   }, {
     headers,
@@ -52,7 +57,8 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({
     ...config,
     runtimeVersion,
-    revision: Math.max(config.revision, room.revision, webRevision),
+    liveVoice,
+    revision: Math.max(config.revision, room.revision, sharedRevision),
     musicEnabled: room.musicEnabled,
     room: {
       roomNumber: room.roomNumber,

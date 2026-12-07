@@ -61,7 +61,16 @@ def run(browser, directory):
     front = page_for(browser, room="", owner=True)
     disabled = page_for(browser, room="202")
     native = page_for(browser, room="201")
-    native.add_init_script("window.NuboNative = {}")
+    bridge = """window.phases = [];
+        window.NuboNative = {setVoicePhase(phase){ phases.push(phase); return true; }};"""
+    native.add_init_script(bridge)
+    native_owner = page_for(browser, owner=True)
+    native_owner.add_init_script(bridge)
+    native_desk = page_for(browser, room="", owner=True)
+    native_desk.add_init_script(bridge)
+    unpaired = page_for(browser)
+    unpaired.add_init_script(bridge)
+    disabled.add_init_script(bridge)
     correct = {**WEB, "X-Nubo-Voice-Room":"201"}
     assert anon.request.post(BASE + ENDPOINT, data={}, headers=WEB).status == 401
     assert guest.request.get(BASE + CONFIG).status == 401
@@ -76,17 +85,19 @@ def run(browser, directory):
     assert owner.request.put(BASE + CONFIG, headers=HEADERS, data={"voice":"sol"}).status == 400
     assert owner.request.put(BASE + CONFIG, headers=WEB, data={}).status == 403
     original = owner.request.get(BASE + "/api/admin/config").json()
-    for other in [anon, front, native, disabled]:
+    assert native_desk.request.get(BASE + "/api/guest-config").json()["liveVoice"] is None
+    assert native.request.get(BASE + "/api/guest-config").json()["liveVoice"]["model"] == "gpt-live-1.1"
+    for other in [anon, unpaired, front, native_desk, disabled]:
         other.goto(BASE + "/?room=201", wait_until="load")
         other.locator(".nubo-kiosk-orb-action").wait_for()
         other.wait_for_timeout(550)
         assert not other.locator("[data-nubo-web-call]").count()
         other.close()
-    print("PASS paired room and same-origin checks, no public, X1, disabled or front desk takeover",flush=True)
+    print("PASS paired room and same-origin checks, no unpaired, disabled or front desk takeover on Web or X1",flush=True)
     owner.goto(LINK)
-    owner.get_by_label("網頁聲線", exact=True).wait_for()
-    assert owner.get_by_label("網頁語音核心").input_value() == "gpt-live-1.1"
-    assert owner.get_by_label("網頁聲線", exact=True).input_value() == "marin"
+    owner.get_by_label("共用聲線", exact=True).wait_for()
+    assert owner.get_by_label("共用語音核心").input_value() == "gpt-live-1.1"
+    assert owner.get_by_label("共用聲線", exact=True).input_value() == "marin"
     assert owner.locator("#web-voice input").evaluate_all("xs=>xs.map(x=>x.value)") == ["1.09","22","3","56"]
     assert "試講" not in owner.locator("body").inner_text()
     assert owner.evaluate("document.documentElement.scrollWidth<=innerWidth")
@@ -94,13 +105,30 @@ def run(browser, directory):
         owner.locator("#web-voice").screenshot(path=os.environ["WEB_SCREENSHOT"])
     assert not (directory/"settings").exists()
     print("PASS screenshot defaults, no preview buttons, no calls from settings", flush=True)
-    page = guest
+    native_owner.goto(BASE + "/admin#web-voice")
+    native_owner.get_by_label("共用聲線",exact=True).wait_for()
+    assert native_owner.get_by_label("共用語音核心").input_value() == "gpt-live-1.1"
+    assert native_owner.get_by_label("共用聲線",exact=True).input_value() == "marin"
+    status = page_for(browser,room="201")
+    status.add_init_script(bridge)
+    status.goto(BASE + "/?native=android-v12")
+    status.wait_for_function("document.documentElement.dataset.nuboRoom === '201'")
+    status.wait_for_timeout(550)
+    status.locator(".nubo-release-entry").click(click_count=5)
+    status.wait_for_url(BASE + "/smart-home")
+    card = status.get_by_role("region",name="客房語音")
+    card.get_by_text("Marin · 自然女聲",exact=True).wait_for()
+    assert "GPT-Live-1.1" in card.inner_text(),card.inner_text()
+    assert status.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    if os.environ.get("X1_SCREENSHOT"):
+        status.screenshot(path=os.environ["X1_SCREENSHOT"])
     errors, writes = [], []
+    page = native
     page.on("pageerror",lambda e:errors.append(str(e)))
     page.on("request",lambda r:writes.append(r.url) if r.method!="GET" else None)
     # Negotiate real SDP and media tracks. Simulate the provider event stream
     # independently of the network so this also runs in sandboxes without UDP.
-    page.add_init_script("""
+    rtc = """
         window.commands = [];
         window.emit = event => window.channel.onmessage({data:JSON.stringify(event)});
         const NativePC = window.RTCPeerConnection;
@@ -131,7 +159,7 @@ def run(browser, directory):
           const stream = await gum(opts);
           window.localMic = stream.getAudioTracks()[0];
           return stream;
-        };""")
+        };"""
 
     peer = browser.new_page()
     peer.goto(BASE + "/api/admin/session")
@@ -143,8 +171,13 @@ def run(browser, directory):
         (directory / "answer").write_text(peer.evaluate(ANSWER, body["sdp"]))
         route.continue_()
 
-    page.route("**" + ENDPOINT, answer)
-    page.goto(BASE + "/",wait_until="load")
+    for client in (guest,native):
+        client.add_init_script(rtc)
+        client.route("**" + ENDPOINT, answer)
+        client.goto(BASE + ("/?native=android-v12" if client==native else "/"),wait_until="load")
+        client.locator("[data-nubo-web-call] .nubo-kiosk-orb-action").wait_for()
+    assert guest.evaluate("!('NuboNative' in window)")
+    assert native.evaluate("!!window.NuboNative")
     page.wait_for_function("document.documentElement.dataset.nuboRoom === '201'")
     button = page.locator("[data-nubo-web-call] .nubo-kiosk-orb-action")
     button.wait_for()
@@ -178,11 +211,20 @@ def run(browser, directory):
     assert results=={"guide":True,"private":False,"light":False},results
     assert page.evaluate("commands.filter(x=>x.type==='response.create').length===3")
     print("PASS normal home call, browser SDP, server-selected Marin, greeting, captions, tool isolation and deduplication",flush=True)
-    owner.get_by_label("網頁聲線",exact=True).select_option("gleam")
+    assert page.evaluate("phases.includes('connecting') && phases.includes('listening') && phases.includes('speaking')")
+    owner.get_by_label("共用聲線",exact=True).select_option("gleam")
+    for name,value in [("語速","1.02"),("感知音高","15"),("明亮度","4"),("頓挫感","72")]:
+        owner.locator("#web-voice").get_by_label(name,exact=True).fill(value)
     with owner.expect_response(lambda r: r.url.endswith(CONFIG) and r.request.method=="PUT") as change:
-        owner.get_by_text("儲存並套用至網頁版",exact=True).click()
+        owner.get_by_text("儲存並同步至 X1 和網頁版",exact=True).click()
     assert change.value.ok and change.value.json()["settings"]["voice"]=="gleam"
     assert original==owner.request.get(BASE+"/api/admin/config").json()
+    status.evaluate("window.dispatchEvent(new Event('nubo:native-foreground'))")
+    card.get_by_text("Sol 風格 · Gleam 美式女聲",exact=True).wait_for()
+    assert all(v in card.inner_text() for v in ["1.02","15","4","72"])
+    native_owner.evaluate("window.dispatchEvent(new Event('focus'))")
+    native_owner.wait_for_function("document.querySelector('[aria-label=共用聲線]').value === 'gleam'")
+    assert native_owner.locator("#web-voice input").evaluate_all("xs=>xs.map(x=>x.value)") == ["1.02","15","4","72"]
     page.wait_for_timeout(2400)
     assert page.evaluate("window.localMic?.readyState==='live' && window.channel?.readyState==='open'")
     page.evaluate("window.micBefore = localMic")
@@ -196,8 +238,17 @@ def run(browser, directory):
     assert json.loads((directory/"settings").read_text())["audio"]["output"]["voice"] == "gleam"
     button.click()
     page.wait_for_function("window.localMic?.readyState==='ended' && window.command==='session.close'")
+    assert page.evaluate("phases.at(-1)==='idle'")
+    x1_session=json.loads((directory/"settings").read_text())
+    assert all(v in x1_session["instructions"] for v in ["1.02","音高 15","明亮度 4","頓挫感 72"])
+    web_button = guest.locator("[data-nubo-web-call] .nubo-kiosk-orb-action")
+    web_button.click()
+    guest.wait_for_function("window.channel?.readyState==='open'")
+    assert json.loads((directory/"settings").read_text()) == x1_session
+    web_button.click()
+    guest.wait_for_function("window.localMic?.readyState==='ended' && window.command==='session.close'")
     assert not errors,errors
-    print("PASS server settings sync on next call, no changes to original settings or interruption, clean hang-up",flush=True)
+    print("PASS identical Web and X1 model, tuning and tools on next call, native phases, five-tap display and clean hang-up",flush=True)
     (directory/"denied").touch()
     button.click()
     page.get_by_text("切換至原有聲線",exact=True).wait_for()
@@ -212,9 +263,15 @@ def run(browser, directory):
     assert owner.request.post(BASE+ENDPOINT,headers=WEB,data=offer).ok
     assert json.loads((directory/"settings").read_text())["audio"]["output"]["voice"] == "gleam"
     settings = owner.request.get(BASE+CONFIG).json()["settings"]
-    assert owner.request.put(BASE+CONFIG,data={**settings,"enabled":False},headers=HEADERS).ok
+    native_owner.get_by_label("共用語音核心").select_option("original")
+    with native_owner.expect_response(lambda r:r.url.endswith(CONFIG) and r.request.method=="PUT") as saved:
+        native_owner.get_by_text("儲存並同步至 X1 和網頁版",exact=True).click()
+    assert saved.value.ok and owner.request.get(BASE+CONFIG).json()["settings"] == {**settings,"enabled":False}
+    status.evaluate("window.dispatchEvent(new Event('nubo:native-foreground'))")
+    card.wait_for(state="detached")
     # Use a fresh local HTTP context. The signed renewal is HTTPS-only.
     again = page_for(browser,room="201")
+    again.add_init_script(bridge)
     rejected = again.request.post(BASE+ENDPOINT,headers=correct,data=offer)
     assert rejected.status==409, (rejected.status,rejected.text()[:100])
     assert owner.request.post(BASE+ENDPOINT,headers=WEB,data=offer).status==409
@@ -222,7 +279,9 @@ def run(browser, directory):
     again.locator(".nubo-kiosk-orb-action").wait_for()
     again.wait_for_timeout(450)
     assert again.locator("[data-nubo-web-call]").count()==0
-    print("PASS provider error recovery, admin web call, client override rejection and disable option",flush=True)
+    assert owner.request.put(BASE+CONFIG,data=settings,headers=HEADERS).ok
+    again.locator("[data-nubo-web-call] .nubo-kiosk-orb-action").wait_for()
+    print("PASS provider error recovery, admin web call, client override rejection, shared disable and idle X1 reactivation",flush=True)
 
 
 if __name__ == "__main__":

@@ -129,7 +129,7 @@ export function startLiveCall(call: LiveCall) {
   async function connect() {
     if (ended) return;
     if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) {
-      return finish("請用最新版 Chrome 或 Safari 開啟語音。", true);
+      return finish("請更新瀏覽器或 X1 的 Android System WebView 後重試。", true);
     }
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true }, video: false,
@@ -201,7 +201,7 @@ export function startLiveCall(call: LiveCall) {
     if (!response.ok) {
       if ([401, 403].includes(response.status)) return finish("請重新登入或確認客房配對。");
       if (response.status === 409) return finish("語音設定已變更，請重新整理。", true);
-      return finish("網頁語音暫時無法連線。", true);
+      return finish("語音服務暫時無法連線。", true);
     }
     const sdp = await response.text();
     if (!ended) await pc.setRemoteDescription({ type: "answer", sdp });
@@ -209,7 +209,9 @@ export function startLiveCall(call: LiveCall) {
 
   void Promise.resolve().then(connect).catch(error => {
     if (ended) return;
-    if (error?.name === "NotAllowedError") finish("請在瀏覽器允許使用麥克風後重試。");
+    if (error?.name === "NotAllowedError") finish("NuboNative" in window
+      ? "請在 Android 設定中允許 X1 使用麥克風後重試。"
+      : "請在瀏覽器允許使用麥克風後重試。");
     else if (!microphone) finish("無法啟用麥克風，請確認裝置可用。");
     else finish(connectionError, true);
   });

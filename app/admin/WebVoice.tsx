@@ -21,10 +21,44 @@ export default function WebVoice() {
         setSaved(data.settings);
         setSettings(data.settings);
       }).catch(() => {
-        if (!controller.signal.aborted) setStatus("無法讀取網頁語音設定，請重新載入。");
+        if (!controller.signal.aborted) setStatus("無法讀取共用語音設定，請重新載入。");
       });
     return () => controller.abort();
   }, [attempt]);
+
+  const dirty = JSON.stringify(settings) !== JSON.stringify(saved);
+
+  // A second, open administrator screen should follow changes without
+  // overwriting a local draft or racing a save in progress.
+  useEffect(() => {
+    if (dirty || saving || !saved) return;
+    const controller = new AbortController();
+    let busy = false;
+    const refresh = async () => {
+      if (document.hidden || busy) return;
+      busy = true;
+      try {
+        const response = await fetch("/api/admin/web-voice", { cache: "no-store", signal: controller.signal });
+        if (!response.ok) return;
+        const { settings: next } = await response.json();
+        if (!controller.signal.aborted && next && JSON.stringify(next) !== JSON.stringify(saved)) {
+          setSettings(next);
+          setSaved(next);
+          setStatus("已載入其他裝置儲存的設定。");
+        }
+      } catch { /* Keep the last confirmed values until the connection returns. */ }
+      finally { busy = false; }
+    };
+    const timer = window.setInterval(refresh, 10_000);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [dirty, saved, saving]);
 
   async function save() {
     if (!settings || saving) return;
@@ -39,14 +73,14 @@ export default function WebVoice() {
       if (!response.ok || !data.settings) throw new Error(data.error || "儲存失敗。");
       setSettings(data.settings);
       setSaved(data.settings);
-      setStatus("已套用至管理員與已配對客房的網頁版，下一通生效。");
+      setStatus("已同步至 X1 與網頁版，下一通生效。");
     } catch (error) {
       setStatus(error instanceof Error && error.message.includes("。") ? error.message : "設定未儲存，請再試一次。");
     } finally { setSaving(false); }
   }
 
   if (!settings || !saved) return <div className={styles.panel}>
-    <p role="status">{status || "正在讀取網頁語音設定…"}</p>
+    <p role="status">{status || "正在讀取共用語音設定…"}</p>
     {status && <button type="button" onClick={() => setAttempt(n => n + 1)}>重新載入</button>}
   </div>;
 
@@ -55,12 +89,11 @@ export default function WebVoice() {
     setStatus("");
   }
 
-  const dirty = JSON.stringify(settings) !== JSON.stringify(saved);
   return <div className={styles.panel}>
     <p className={styles.current}>目前設定 · {saved.enabled ? "GPT-Live-1.1 / " + (saved.voice[0].toUpperCase() + saved.voice.slice(1)) : "原有語音設定"}</p>
-    <p>管理員和已配對的客房網頁會使用這組設定。X1 原生 App 和櫃檯維持原設定。</p>
-    <label>網頁語音核心
-      <select aria-label="網頁語音核心" value={settings.enabled ? LIVE_MODEL : "original"} disabled={saving}
+    <p>管理員與已配對的客房共用這組設定。X1 和網頁版從下一通開始套用，櫃檯維持原設定。</p>
+    <label>共用語音核心
+      <select aria-label="共用語音核心" value={settings.enabled ? LIVE_MODEL : "original"} disabled={saving}
         onChange={e => change({ enabled: e.target.value === LIVE_MODEL })}>
         <option value={LIVE_MODEL}>GPT-Live-1.1</option>
         <option value="original">沿用原有語音設定</option>
@@ -68,14 +101,14 @@ export default function WebVoice() {
     </label>
     {settings.enabled && <>
       <label>聲線
-        <select aria-label="網頁聲線" value={settings.voice} disabled={saving}
+        <select aria-label="共用聲線" value={settings.voice} disabled={saving}
           onChange={e => change({ voice: e.target.value as WebVoiceSettings["voice"] })}>
           {Object.entries(LIVE_OPTIONS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
         </select>
       </label>
       {settings.voice === "gleam" && <p>實際使用北美女聲 Gleam，語氣參考 Sol。</p>}
       <div className={styles.tuning}>
-        <h3>網頁聲線微調</h3>
+        <h3>共用聲線微調</h3>
         <p>數值會轉成語氣指令，實際聽感會略有差異。</p>
         {LIVE_SLIDERS.map(({ key, label, min, max, step }) => (
           <label key={key}>
@@ -87,12 +120,12 @@ export default function WebVoice() {
       </div>
     </>}
     <button className={styles.save} type="button" disabled={saving} onClick={() => void save()}>
-      {saving ? "正在儲存…" : "儲存並套用至網頁版"}
+      {saving ? "正在儲存…" : "儲存並同步至 X1 和網頁版"}
     </button>
     <p role="status">{status || (dirty ? "變更尚未儲存。" : "回到首頁按「點我說話」即可通話。")}</p>
     <div className={styles.actions}>
       <button type="button" disabled={saving} onClick={() => change(WEB_DEFAULTS)}>恢復預設</button>
-      <a href="/" target="_blank" rel="noopener noreferrer">開啟 NUBO 首頁 ↗</a>
+      <a href="/">開啟 NUBO 首頁</a>
     </div>
   </div>;
 }

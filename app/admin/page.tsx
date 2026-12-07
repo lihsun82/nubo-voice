@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import AdminTools from "./AdminTools";
 import WebVoice from "./WebVoice";
-import { isNativeVoiceApp } from "@/lib/nubo-web-voice";
 import { NuboRoomPhotoSettings } from "@/components/NuboRoomPhotoSettings";
 import {
   NUBO_DEFAULT_VOICE_PROFILE,
@@ -66,7 +65,6 @@ export default function AdminPage() {
   const [pairCode, setPairCode] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  const [web, setWeb] = useState(false);
 
   const loadConfig = async () => {
     const response = await fetch("/api/admin/config", { cache: "no-store" });
@@ -82,9 +80,7 @@ export default function AdminPage() {
   useEffect(() => {
     let active = true;
     const params = new URLSearchParams(window.location.search);
-    const browser = !isNativeVoiceApp();
-    setWeb(browser);
-    if (browser && params.has("preview")) {
+    if (params.has("preview")) {
       window.history.replaceState(window.history.state, "", "/admin#web-voice");
     }
     if (params.has("login_error")) {
@@ -117,10 +113,10 @@ export default function AdminPage() {
   }, [session?.authenticated]);
 
   useEffect(() => {
-    if (!config || !web || !["#web-voice", "#voice"].includes(window.location.hash)) return;
+    if (!config || !["#web-voice", "#voice"].includes(window.location.hash)) return;
     const frame = requestAnimationFrame(() => document.getElementById("web-voice")?.scrollIntoView());
     return () => cancelAnimationFrame(frame);
-  }, [Boolean(config), web]);
+  }, [Boolean(config)]);
 
   const save = async (patch: Record<string, unknown>) => {
     setBusy(true);
@@ -136,7 +132,7 @@ export default function AdminPage() {
       setConfig(value as AdminConfig);
       if ("voiceProfile" in patch) setProfile(value.voiceProfile ?? NUBO_DEFAULT_VOICE_PROFILE);
       setMessage("voiceProfile" in patch
-        ? "已儲存客房原有聲線，櫃檯仍使用 Gemini Live · Leda。"
+        ? "已儲存客房備用聲線，櫃檯維持原設定。"
         : "已儲存。已配對的旅客平板會在數秒內同步。");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "儲存失敗");
@@ -206,11 +202,11 @@ export default function AdminPage() {
                 <button type="button" style={button} onClick={() => void logout()}>登出</button>
               </div>
             </section>
-            {web && <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
-              <a style={{ ...button, color: "#a7f3e8", background: "#153849", textDecoration: "none" }} href="#web-voice">網頁語音設定</a>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
+              <a style={{ ...button, color: "#a7f3e8", background: "#153849", textDecoration: "none" }} href="#web-voice">X1 與網頁語音設定</a>
               <a style={{ ...button, textDecoration: "none" }} href="/">開啟 NUBO 首頁</a>
-            </div>}
-            <AdminTools web={web} />
+            </div>
+            <AdminTools />
             <section id="room-photos" style={card}>
               <NuboRoomPhotoSettings fieldStyle={input} buttonStyle={button} />
             </section>
@@ -257,13 +253,13 @@ export default function AdminPage() {
                 wakeWords: wakeWords.split(/[、,，\n]+/).map((word) => word.trim()).filter(Boolean),
               })}>儲存待機與喚醒詞</button>
             </section>
-            {web && <section id="web-voice" style={{ ...card, scrollMarginTop: 10 }}>
-              <h2 style={{ margin: 0 }}>NUBO 網頁語音設定</h2>
+            <section id="web-voice" style={{ ...card, scrollMarginTop: 10 }}>
+              <h2 style={{ margin: 0 }}>X1 與網頁語音設定</h2>
               <WebVoice />
-            </section>}
+            </section>
             <section id="voice" style={card}>
-              <h2>{web ? "X1 與客房備用聲線" : "語音設定"}</h2>
-              <p>{web ? "用於 X1 客房及沿用原設定的客房網頁。櫃檯維持原聲線。" : "聲線套用於已配對的客房，櫃檯維持原聲線。"}</p>
+              <h2>客房備用聲線</h2>
+              <p>停用 GPT-Live-1.1 或手動切換至備用聲線時，客房 X1 和網頁版都會使用這組設定。</p>
               {profile.engine === "openai" && <small>已配對且啟用的客房可直接通話，管理員登出後仍可使用。房客無需輸入授權碼。</small>}
               <label>語音核心
                 <select style={input} value={profile.engine} onChange={(event) => {
@@ -290,7 +286,7 @@ export default function AdminPage() {
               </div>
             </section>
             <section id="tuning" style={card}>
-              <h2>{web ? "X1 與備用聲線微調" : "聲線微調"}</h2>
+              <h2>客房備用聲線微調</h2>
               <p>{config.voiceTuning ? "後台已指定調音數據" : "目前沿用各平板已儲存的調音數據。若在原平板登入後台，以下會帶入該平板的數據。"}</p>
               {TUNING.map((control) => (
                 <label key={control.key} style={{ display: "grid", gap: 6 }}>

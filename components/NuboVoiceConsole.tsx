@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { NuboLiveVoiceConsole } from "@/components/NuboLiveVoiceConsole";
-import { isNativeVoiceApp } from "@/lib/nubo-web-voice";
 import { GeminiVoiceConsole } from "@/components/GeminiVoiceConsole";
 import { OpenAIRealtimeVoiceConsoleFixed } from "@/components/OpenAIRealtimeVoiceConsoleFixed";
 import { NuboVoiceProfileRuntime } from "@/components/NuboVoiceProfileRuntime";
@@ -67,9 +66,7 @@ export function NuboVoiceConsole({
   voiceRoom?: string;
   liveTarget?: { room: string | null } | null;
 }) {
-  const [web, setWeb] = useState<boolean | null>(null);
   const [backup, setBackup] = useState(false);
-  useEffect(() => { setWeb(!isNativeVoiceApp()); }, []);
   useEffect(() => {
     // Erase codes left by the former private trial UI, including after a room change.
     try { window.sessionStorage.removeItem("nubo_openai_voice_access_v1"); } catch { /* Storage may be disabled. */ }
@@ -123,9 +120,9 @@ export function NuboVoiceConsole({
     };
   }, []);
 
-  // Check the native bridge before mounting either microphone provider.
-  if (liveTarget && web === null) return null;
-  if (liveTarget && web && !backup) {
+  // The signed room or admin session selects the engine on both X1 and Web.
+  // A native bridge only provides device capabilities, never authorization.
+  if (liveTarget && !backup) {
     return <NuboLiveVoiceConsole room={liveTarget.room} onBackup={() => setBackup(true)} />;
   }
   const profileKey = `${profile.engine}:${profile.voice}:${profile.personality}`;
@@ -134,7 +131,7 @@ export function NuboVoiceConsole({
     <>
       {backup && <div role="status" style={{ position: "fixed", zIndex: 100, top: 6, left: "50%",
         transform: "translateX(-50%)", background: "#182a44", color: "#fff", borderRadius: 10, padding: "6px 14px",
-        width: "max-content", maxWidth: "94%", fontSize: 14, pointerEvents: "none" }}>暫用備用聲線 · 重新整理可切回網頁語音</div>}
+        width: "max-content", maxWidth: "94%", fontSize: 14, pointerEvents: "none" }}>暫用備用聲線 · 重新整理可切回共用聲線</div>}
       <NuboVoiceProfileRuntime profile={profile} />
       {profile.engine === "openai" && voiceRoom ? (
         <OpenAIRealtimeVoiceConsoleFixed key={voiceRoom + ":" + profileKey} profile={profile} voiceRoom={voiceRoom} />

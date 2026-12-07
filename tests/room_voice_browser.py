@@ -78,6 +78,10 @@ def run(browser, folder):
     errors = []
     owner.on("pageerror", lambda err: errors.append(str(err)[:120]))
     owner.goto(BASE + "/admin")
+    # Exercise the shared opt-out path rather than bypassing Live via the native bridge.
+    voice_url = BASE + "/api/admin/web-voice"
+    live = owner.request.get(voice_url).json()["settings"]
+    assert owner.request.put(voice_url, headers=HEADERS, data={**live, "enabled":False}).ok
     selects = owner.locator("#voice select")
     selects.nth(0).select_option("openai")
     selects.nth(1).select_option("cedar")
@@ -94,7 +98,7 @@ def run(browser, folder):
     assert owner.request.delete(BASE + "/api/admin/session", headers=HEADERS).ok
     owner.context.close()
     tablet = page_for(browser)
-    tablet.add_init_script("window.NuboNative = {}")  # X1 uses the original engine.
+    tablet.add_init_script("window.NuboNative = {}")  # Original engine selected centrally for X1 and Web.
     # Production is HTTPS, this test server is local HTTP.
     tablet.context.add_cookies([dict(url=BASE, name=issued["name"], value=issued["value"], httpOnly=True)])
     tablet.on("pageerror", lambda err: errors.append(str(err)[:120]))

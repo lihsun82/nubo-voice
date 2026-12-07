@@ -14,7 +14,7 @@ export async function PUT(request: NextRequest) {
   if (!isSameOriginAdminWrite(request)) return fail(403, "設定來源無效。");
   if (!await getAdminSession(request)) return fail(401, "請重新登入管理後台。");
   const parsed = webVoiceSchema.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) return fail(400, "請確認網頁聲線與微調數值。");
+  if (!parsed.success) return fail(400, "請確認共用聲線與微調數值。");
   try {
     return NextResponse.json(await saveWebVoice(parsed.data), { headers });
   } catch {

@@ -24,7 +24,7 @@ const pages = [
 ];
 const settings = [
   ["客房照片", "room-photos"], ["LINE 通知", "notifications"], ["櫃檯配對", "pairing"],
-  ["播放權限", "media"], ["待機與喚醒詞", "wake"], ["語音設定", "voice"], ["聲線微調", "tuning"],
+  ["播放權限", "media"], ["待機與喚醒詞", "wake"], ["客房備用聲線", "voice"], ["備用聲線微調", "tuning"],
 ];
 
 function Arrow({ down = false }: { down?: boolean }) {
@@ -79,7 +79,7 @@ function Report({ tool }: { tool: "research" | "radar" | "notices" }) {
   </div>;
 }
 
-export default function AdminTools({ web = false }: { web?: boolean }) {
+export default function AdminTools() {
   const [active, setActive] = useState<Tool>("home");
   const [opened, setOpened] = useState<Partial<Record<Tool, boolean>>>({});
   return (
@@ -112,8 +112,8 @@ export default function AdminTools({ web = false }: { web?: boolean }) {
       <nav aria-label="旅客平板設定" className={styles.links}>
         <h2>櫃檯與客房裝置</h2>
         <div className={styles.grid}>
-          {web && <a href="#web-voice">網頁語音設定<Arrow down /></a>}
-          {settings.map(([label, id]) => <a key={id} href={`#${id}`}>{web && id === "voice" ? "X1 與備用聲線" : label}<Arrow down /></a>)}
+          <a href="#web-voice">X1 與網頁語音設定<Arrow down /></a>
+          {settings.map(([label, id]) => <a key={id} href={`#${id}`}>{label}<Arrow down /></a>)}
           <a href="/pair" target="_blank" rel="noopener noreferrer">輸入配對碼<Arrow /></a>
         </div>
       </nav>

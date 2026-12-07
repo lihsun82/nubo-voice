@@ -22,6 +22,4 @@ export const LIVE_DEFAULTS: LiveSettings = {
 export type WebVoiceSettings = LiveSettings & { enabled: boolean };
 export const WEB_DEFAULTS: WebVoiceSettings = { ...LIVE_DEFAULTS, enabled: true };
 
-export function isNativeVoiceApp() {
-  return typeof window !== "undefined" && ("NuboNative" in window || /\b(?:AinuboX1|NuboX1)\b/i.test(navigator.userAgent));
-}
+export type ActiveLiveVoice = LiveSettings & { model: typeof LIVE_MODEL };

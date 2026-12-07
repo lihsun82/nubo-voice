@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { LIVE_OPTIONS, LIVE_MODEL, type ActiveLiveVoice } from "@/lib/nubo-web-voice";
 import NuboGoogleHomePanel from "@/components/NuboGoogleHomePanel";
 import styles from "@/components/NuboGoogleHomePanel.module.css";
 
@@ -9,28 +10,37 @@ type Access = "checking" | "paired" | "unpaired" | "browser" | "offline" | "disa
 export default function SmartHomePage() {
   const [access, setAccess] = useState<Access>("checking");
   const [retry, setRetry] = useState(0);
+  const [voice, setVoice] = useState<ActiveLiveVoice | null>(null);
   const native = access !== "browser";
 
   useEffect(() => {
     let active = true;
     let paired = false;
     let pending: AbortController | undefined;
-    const checkPairing = async () => {
-      if (pending || paired || !active) return;
+    const checkPairing = async (refresh = false) => {
+      if (pending || (paired && !refresh) || !active) return;
       const cancel = new AbortController();
       pending = cancel;
-      setAccess("checking");
+      if (!paired) setAccess("checking");
       const timer = window.setTimeout(() => cancel.abort(), 10_000);
       try {
         const response = await fetch("/api/guest-config", {
           cache: "no-store", credentials: "same-origin", signal: cancel.signal,
         });
+        const config = response.ok ? await response.json() : null;
         if (!active || !("NuboNative" in window)) return;
+        // Only show the server-selected voice of this paired room. No
+        // local override or access to the administrator's write endpoint.
+        setVoice(config?.room && config.liveVoice?.model === LIVE_MODEL ? config.liveVoice : null);
+        if (paired && response.status >= 500) return;
         paired = response.ok;
         setAccess(paired ? "paired" : response.status === 401 ? "unpaired" :
           response.status === 409 ? "disabled" : "offline");
       } catch {
-        if (active && "NuboNative" in window) setAccess("offline");
+        if (active && "NuboNative" in window) {
+          setVoice(null);
+          if (!paired) setAccess("offline");
+        }
       } finally {
         window.clearTimeout(timer);
         pending = undefined;
@@ -41,12 +51,21 @@ export default function SmartHomePage() {
       if ("NuboNative" in window) void checkPairing();
       else setAccess("browser");
     };
+    const refreshVoice = () => {
+      if (paired && !document.hidden) void checkPairing(true);
+    };
     detect();
+    const timer = window.setInterval(refreshVoice, 10_000);
+    document.addEventListener("visibilitychange", refreshVoice);
+    window.addEventListener("nubo:native-foreground", refreshVoice);
     window.addEventListener("nubo-native-ready", detect);
 
     return () => {
       active = false;
       pending?.abort();
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refreshVoice);
+      window.removeEventListener("nubo:native-foreground", refreshVoice);
       window.removeEventListener("nubo-native-ready", detect);
     };
   }, [retry]);
@@ -72,6 +91,14 @@ export default function SmartHomePage() {
       <h2>{access === "disabled" ? "這間房的 NUBO 尚未啟用" : "暫時無法確認房間設定"}</h2>
       <p>{access === "disabled" ? "請在 NUBO 後台確認房間設定。" : "請檢查網路。已保留本機設定，不需重新配對。"}</p>
       <button type="button" onClick={() => setRetry(value => value + 1)}>重試</button>
+    </section>}
+    {access === "paired" && voice && <section className={styles.panel} aria-label="客房語音" data-nubo-voice-settings="true">
+      <div className={styles.line}>
+        <h2>GPT-Live-1.1</h2>
+        <span className={styles.ready}>與 NUBO 網頁版同步</span>
+      </div>
+      <strong>{LIVE_OPTIONS[voice.voice]}</strong>
+      <p>語速 {voice.speed.toFixed(2)}　感知音高 {voice.perceivedPitch}　明亮度 {voice.brightness}　頓挫感 {voice.cadence}</p>
     </section>}
     {access === "paired" ? <NuboGoogleHomePanel /> : null}
     {access === "unpaired" ? <section className={styles.panel}>
