@@ -8,6 +8,7 @@ import { getNuboGuestConfigSnapshot } from "@/lib/nubo-guest-features";
 import { readGuestGuide } from "@/lib/nubo-kiosk-session";
 import { reportNuboKioskSpeech, type NuboKioskLanguage } from "@/lib/nubo-kiosk-language";
 import { liveDisplayLanguage, liveReplyLanguage } from "@/lib/nubo-live-language";
+import { isLiveFarewell } from "@/lib/nubo-live-farewell";
 import { startLiveCall } from "@/lib/nubo-live-connection";
 import { webVoiceTools } from "@/lib/nubo-live-tools";
 import { notifyNuboVoicePhase } from "@/lib/nubo-voice-phase";
@@ -66,6 +67,20 @@ export function NuboLiveVoiceConsole({ room, onBackup }: Props) {
     let lastDelta = 0;
     let flushTimer: number | undefined;
     let stopping = false;
+    // GPT-Live can interleave both speakers. Only reset the guest buffer
+    // after a quiet interval, so a partial "再見" can still become a question.
+    let guestPhrase = "";
+    let farewellTimer: number | undefined;
+    function checkFarewell(delta: string) {
+      guestPhrase = (guestPhrase + delta).slice(0, 97);
+      clearTimeout(farewellTimer);
+      farewellTimer = window.setTimeout(() => {
+        const goodbye = isLiveFarewell(guestPhrase);
+        guestPhrase = "";
+        if (goodbye && !stopping) active.current?.();
+      }, 1200);
+    }
+
     const bookingLink = loadGuestBookingLink();
     const recentAlerts = new Map<string, number>();
 
@@ -105,6 +120,7 @@ export function NuboLiveVoiceConsole({ room, onBackup }: Props) {
         words = (words + delta).slice(-1600);
         setTranscript(words);
         if (speaker === "guest") {
+          checkFarewell(delta);
           // Update on clear fragments. Keep the question/history flush timer independent.
           const reply = liveReplyLanguage(words);
           if (reply) reportNuboKioskSpeech(words, undefined, liveDisplayLanguage(reply));
@@ -168,6 +184,7 @@ export function NuboLiveVoiceConsole({ room, onBackup }: Props) {
       },
       finished(message, useBackup) {
         stopping = true;
+        clearTimeout(farewellTimer);
         clearTimeout(flushTimer);
         active.current = null;
         liveCall.current = null;
@@ -186,6 +203,7 @@ export function NuboLiveVoiceConsole({ room, onBackup }: Props) {
     liveCall.current = stop;
     active.current = () => {
       stopping = true;
+      clearTimeout(farewellTimer);
       clearTimeout(flushTimer);
       handoff.reset();
       stop();

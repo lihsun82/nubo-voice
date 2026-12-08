@@ -170,7 +170,7 @@ def run(browser, directory):
     assert native.request.get(BASE + "/api/guest-config").json()["liveVoice"]["model"] == "gpt-live-1.1"
     for other in [anon, unpaired, front, native_desk, disabled]:
         other.goto(BASE + "/?room=201", wait_until="load")
-        other.locator(".nubo-kiosk-orb-action").wait_for()
+        other.locator(".nubo-kiosk-dock .nubo-phone-button").wait_for()
         other.wait_for_timeout(550)
         assert not other.locator("[data-nubo-web-call]").count()
         other.close()
@@ -188,7 +188,7 @@ def run(browser, directory):
     # Count audible pulses in the actual browser-decoded asset. A single play
     # event alone cannot verify how many rings are in the clip.
     pulses = owner.evaluate("""async () => {
-        const response = await fetch('/audio/nubo-guest-call-ring.mp3');
+        const response = await fetch('/audio/nubo-live-ring-1500-700.mp3');
         const decoder = new OfflineAudioContext(1, 1, 24000);
         const audio = await decoder.decodeAudioData(await response.arrayBuffer());
         const samples = audio.getChannelData(0);
@@ -196,13 +196,14 @@ def run(browser, directory):
         let active = false;
         for (let i = 0; i < samples.length; i += 480) {
             const on = samples.subarray(i, i + 480).some(x => Math.abs(x) > 0.02);
-            if (on && !active) spans.push(0);
-            if (on) spans[spans.length - 1] += 20;
+            if (on && !active) spans.push([i / 24, 0]);
+            if (on) spans[spans.length - 1][1] += 20;
             active = on;
         }
         return spans;
     }""")
-    assert len(pulses) == 2 and all(900 <= ms <= 1100 for ms in pulses), pulses
+    assert len(pulses) == 2 and all(1460 <= ms <= 1540 for _, ms in pulses), pulses
+    assert 660 <= pulses[1][0] - sum(pulses[0]) <= 740, pulses
     print("PASS decoded dial pulses in ms", pulses, flush=True)
     assert owner.get_by_label("共用語音核心").input_value() == "gpt-live-1.1"
     assert owner.get_by_label("共用聲線", exact=True).input_value() == "marin"
@@ -243,7 +244,7 @@ def run(browser, directory):
         window.dialEvents = [];
         const play = HTMLMediaElement.prototype.play;
         HTMLMediaElement.prototype.play = function() {
-          if (this.src.endsWith('/audio/nubo-guest-call-ring.mp3')) {
+          if (this.src.endsWith('/audio/nubo-live-ring-1500-700.mp3')) {
             window.dialAudio = this;
             dialEvents.push('play');
             this.addEventListener('ended',()=>dialEvents.push('end'),{once:true,capture:true});
@@ -303,15 +304,20 @@ def run(browser, directory):
         client.add_init_script(rtc)
         client.route("**" + ENDPOINT, answer)
         client.goto(BASE + ("/?native=android-v12" if client==native else "/"),wait_until="load")
-        client.locator("[data-nubo-web-call] .nubo-kiosk-orb-action").wait_for()
+        client.locator("[data-nubo-web-call] .nubo-kiosk-dock .nubo-phone-button").wait_for()
         client.wait_for_function("document.documentElement.dataset.nuboRoom === '201'")
         client.wait_for_load_state("load")
     assert guest.evaluate("!('NuboNative' in window)")
     assert native.evaluate("!!window.NuboNative")
     page.wait_for_function("document.documentElement.dataset.nuboRoom === '201'")
-    button = page.locator("[data-nubo-web-call] .nubo-kiosk-orb-action")
+    button = page.locator("[data-nubo-web-call] .nubo-kiosk-dock .nubo-phone-button")
     button.wait_for()
+    def tap_orb(client):
+        box = client.locator(".nubo-kiosk-orb").bounding_box()
+        client.mouse.click(box["x"] + box["width"]/2, box["y"] + box["height"]/2)
+    tap_orb(page)
     page.wait_for_timeout(650)
+    assert page.evaluate("dialEvents.length === 0")
     assert not page.evaluate("!!window.localMic")
     assert not (directory/"settings").exists()
     for client in (page, guest):
@@ -344,6 +350,8 @@ def run(browser, directory):
     print("PASS hang up during dial stops guest sound and mic without opening a session",flush=True)
     button.click()
     page.wait_for_function("window.channel?.readyState==='open' && document.querySelector('[data-nubo-web-call] audio').srcObject")
+    tap_orb(page)
+    assert page.evaluate("localMic.readyState==='live' && channel.readyState==='open' && commands.length===0")
     two_rings = ["play","end","offer"]
     assert page.evaluate("dialEvents") == two_rings, page.evaluate("dialEvents")
     session = json.loads((directory / "settings").read_text())
@@ -455,7 +463,7 @@ def run(browser, directory):
     x1_session=json.loads((directory/"settings").read_text())
     assert all(v in x1_session["instructions"] for v in ["1.02","音高 15","明亮度 4","頓挫感 72"])
     assert all(v in x1_session["instructions"] for v in ["更柔和","稍微客觀","更富有情感","句間停頓更短","台灣口音稍微明顯","稍微活潑","更正式","一般回答更詳細"])
-    web_button = guest.locator("[data-nubo-web-call] .nubo-kiosk-orb-action")
+    web_button = guest.locator("[data-nubo-web-call] .nubo-kiosk-dock .nubo-phone-button")
     web_button.click()
     guest.wait_for_function("window.channel?.readyState==='open'")
     assert guest.evaluate("dialEvents") == two_rings, guest.evaluate("dialEvents")
@@ -469,7 +477,18 @@ def run(browser, directory):
     assert guest.evaluate("commands.length===0 && dialEvents.length===3")
     print("PASS Web English first turn and mid-call switches without a new offer or extra reply",flush=True)
     concierge_checks(guest)
-    web_button.click()
+    guest.evaluate("""() => {
+        emit({type:'session.output_transcript.delta',delta:'再見！'});
+        emit({type:'session.input_transcript.delta',delta:'沒事了'});
+        emit({type:'session.input_transcript.delta',delta:'嗎？我還有問題'});
+    }""")
+    guest.wait_for_timeout(1500)
+    assert guest.evaluate("channel.readyState==='open' && localMic.readyState==='live'")
+    guest.evaluate("""() => {
+        emit({type:'session.input_transcript.delta',delta:'Bye'});
+        emit({type:'session.output_transcript.delta',delta:'好的'});
+        emit({type:'session.input_transcript.delta',delta:' bye!'});
+    }""")
     guest.wait_for_function("window.localMic?.readyState==='ended' && window.command==='session.close'")
     assert not errors,errors
     print("PASS identical Web and X1 model, tuning and tools on next call, native phases, five-tap display and clean hang-up",flush=True)
@@ -484,7 +503,7 @@ def run(browser, directory):
     page.wait_for_function("document.querySelector('.nubo-concierge').dataset.voiceLanguage==='zh'")
     print("PASS manual Taiwanese opening and automatic reset after hang-up",flush=True)
     # A broken audio CDN must not prevent a call or block provider error handling.
-    page.route("**/audio/nubo-guest-call-ring.mp3", lambda route:route.fulfill(status=404))
+    page.route("**/audio/nubo-live-ring-1500-700.mp3", lambda route:route.fulfill(status=404))
     (directory/"denied").touch()
     button.click()
     page.get_by_text("切換至原有聲線",exact=True).wait_for()
@@ -536,11 +555,11 @@ def run(browser, directory):
     assert rejected.status==409, (rejected.status,rejected.text()[:100])
     assert owner.request.post(BASE+ENDPOINT,headers=WEB,data=offer).status==409
     again.goto(BASE+"/",wait_until="load")
-    again.locator(".nubo-kiosk-orb-action").wait_for()
+    again.locator(".nubo-kiosk-dock .nubo-phone-button").wait_for()
     again.wait_for_timeout(450)
     assert again.locator("[data-nubo-web-call]").count()==0
     assert owner.request.put(BASE+CONFIG,data=settings,headers=HEADERS).ok
-    again.locator("[data-nubo-web-call] .nubo-kiosk-orb-action").wait_for()
+    again.locator("[data-nubo-web-call] .nubo-kiosk-dock .nubo-phone-button").wait_for()
     print("PASS provider error recovery, admin web call, client override rejection, shared disable and idle X1 reactivation",flush=True)
 
 

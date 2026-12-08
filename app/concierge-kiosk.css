@@ -269,8 +269,9 @@ body:has(.nubo-concierge-shell)::after {
   border: 0;
   border-radius: 50%;
   background: transparent;
+  pointer-events: none;
+  user-select: none;
 }
-.nubo-concierge-shell .nubo-kiosk-orb-action:disabled { opacity: 1; cursor: wait; }
 
 .nubo-concierge-shell .nubo-kiosk-orb {
   width: 100%;
@@ -395,14 +396,17 @@ body:has(.nubo-concierge-shell)::after {
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   justify-self: center;
-  gap: clamp(12px, 2.5vw, 28px);
-  width: min(100%, 420px);
+  --call-diameter: 86px;
+  /* Preserve a readable two-line shortcut on narrow phones and split layouts. */
+  column-gap: clamp(12px, calc((100% - var(--call-diameter)) / 2 - 74px), 1.5cm);
+  width: min(100%, 480px);
 }
 .nubo-concierge-shell .nubo-kiosk-dock > a {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   justify-self: end;
+  text-wrap: balance;
   max-width: 100%;
   min-height: 44px;
   padding: 4px 8px;
@@ -417,6 +421,7 @@ body:has(.nubo-concierge-shell)::after {
   text-decoration: none;
   overflow-wrap: anywhere;
 }
+.nubo-concierge-shell .nubo-kiosk-dock > a > span { word-break: keep-all; }
 .nubo-concierge-shell .nubo-kiosk-dock > a:last-child { justify-self: start; }
 .nubo-concierge-shell .nubo-kiosk-language button { cursor: pointer; }
 .nubo-concierge-shell .nubo-kiosk-dock .nubo-phone-button {
@@ -425,10 +430,10 @@ body:has(.nubo-concierge-shell)::after {
   align-items: center;
   justify-content: center;
   gap: 3px;
-  width: 66px;
-  height: 66px;
-  min-width: 66px;
-  min-height: 66px;
+  width: var(--call-diameter);
+  height: var(--call-diameter);
+  min-width: var(--call-diameter);
+  min-height: var(--call-diameter);
   border-color: #dec469 !important;
   background: linear-gradient(135deg, #d4af37, #ffe38a 50%, #d79d13) !important;
   color: #181102 !important;
@@ -440,12 +445,12 @@ body:has(.nubo-concierge-shell)::after {
   color: #fff !important;
   box-shadow: 0 0 24px #d94e5763 !important;
 }
-.nubo-concierge-shell .nubo-kiosk-dock .nubo-phone-button svg { width: 23px; height: 23px; }
+.nubo-concierge-shell .nubo-kiosk-dock .nubo-phone-button svg { width: 30px; height: 30px; }
 .nubo-concierge-shell .nubo-kiosk-dock .nubo-phone-button > small {
   color: inherit !important;
-  font-size: 10px;
+  font-size: 13px;
   font-weight: 800;
-  line-height: 1;
+  line-height: 1.1;
   margin-inline: 4px;
 }
 .nubo-concierge-shell .nubo-kiosk-dock .nubo-phone-live-dot {
@@ -646,11 +651,8 @@ body:has(> .nubo-concierge-shell) > .pwa-install {
   .nubo-concierge-shell .nubo-kiosk-tile strong { font-size: 15px; }
   .nubo-concierge-shell .nubo-kiosk-tile small { font-size: 12px; }
   .nubo-concierge-shell .nubo-kiosk-dock > a { padding-inline: 11px; font-size: 13px; }
-  .nubo-concierge-shell .nubo-kiosk-dock .nubo-phone-button {
-    width: 76px;
-    height: 76px;
-  }
-  .nubo-concierge-shell .nubo-kiosk-dock .nubo-phone-button > small { font-size: 11px; }
+  .nubo-concierge-shell .nubo-kiosk-dock { --call-diameter: 99px; }
+  .nubo-concierge-shell .nubo-kiosk-dock .nubo-phone-button > small { font-size: 14px; }
 }
 
 @media (min-width: 800px) and (orientation: landscape) {
@@ -685,8 +687,21 @@ body:has(> .nubo-concierge-shell) > .pwa-install {
     gap: 8px;
   }
   .nubo-concierge-shell .nubo-kiosk-tile-icon { width: 29px; height: 29px; }
-  .nubo-concierge-shell .nubo-kiosk-dock .nubo-phone-button { width: 68px; height: 68px; }
+  .nubo-concierge-shell .nubo-kiosk-dock { --call-diameter: 88px; }
   .nubo-concierge-shell .nubo-kiosk-dock > a { padding-inline: 6px; font-size: 12px; }
+}
+
+@media (min-width: 800px) and (max-width: 1023px) and (orientation: landscape) {
+  .nubo-concierge-shell .nubo-kiosk-dock > a { padding-inline: 5px; font-size: 12px; }
+}
+
+/* Reserve space for the larger call control on short landscape screens. */
+@media (orientation: landscape) and (max-height: 520px) {
+  .nubo-concierge-shell .nubo-kiosk-call-panel { align-self: start; }
+  .shell.nubo-guest-shell.nubo-concierge-shell {
+    --kiosk-orb-size: clamp(80px, calc((100svh - var(--kiosk-inset-top) - var(--kiosk-inset-bottom)
+      - var(--kiosk-header-height) - 2 * var(--kiosk-gap) - 146px) * .8), 240px);
+  }
 }
 
 @media (max-width: 599px) and (max-height: 880px) {

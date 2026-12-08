@@ -54,12 +54,13 @@ function playMedia(audio: HTMLAudioElement, url: string, timeout: number, signal
   });
 }
 
-// Play the original two-ring clip once on the dial gesture.
+// GPT-Live only. Two 1.5 s rings separated by 0.7 s, on the original tap.
+const LIVE_RING_URL = "/audio/nubo-live-ring-1500-700.mp3";
 export async function playLiveDial(signal: AbortSignal) {
   if (signal.aborted) return;
   const audio = new Audio();
   try {
-    await playMedia(audio, RING_URL, 6500, signal);
+    await playMedia(audio, LIVE_RING_URL, 6500, signal);
   } finally {
     audio.removeAttribute("src");
     audio.load();

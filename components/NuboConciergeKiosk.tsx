@@ -302,6 +302,12 @@ export function NuboConciergeKiosk({
     </>
   );
 
+  // Give compact Chinese shortcuts a natural line break without changing their labels.
+  const shortcut = (index: 0 | 1) => {
+    const text = copy.hints[index];
+    const split = index === 0 ? 4 : 3;
+    return language === "zh" ? <span>{text.slice(0, split)}<wbr />{text.slice(split)}</span> : text;
+  };
   const languageLabel = NUBO_KIOSK_LANGUAGES.find(([id]) => id === voiceLanguage)?.[2];
 
   return (
@@ -355,15 +361,14 @@ export function NuboConciergeKiosk({
         <div className="nubo-kiosk-call-panel">
           <section className="nubo-kiosk-stage" data-phase={phase}>
             <div className="nubo-kiosk-status" role="status"><span aria-hidden="true" />{status}</div>
-            <button type="button" className="nubo-kiosk-orb-action" onClick={() => onToggleCall(voiceLanguage)} disabled={busy}
-              aria-label={inCall ? copy.controls[1] : copy.controls[0]}>
+            <div className="nubo-kiosk-orb-action" aria-hidden="true">
               <NuboKioskOrb phase={phase} />
-            </button>
+            </div>
           </section>
           <div className="nubo-kiosk-dock">
-            <a href={blockedBookingUrl ?? HOTEL_WEBSITE_URL} onClick={openBooking} target="_blank" rel="noopener noreferrer">{blockedBookingUrl ? manualBookingLabel[language] : copy.hints[0]}</a>
+            <a href={blockedBookingUrl ?? HOTEL_WEBSITE_URL} onClick={openBooking} target="_blank" rel="noopener noreferrer">{blockedBookingUrl ? manualBookingLabel[language] : shortcut(0)}</a>
             <NuboPhoneAction state={inCall ? "connected" : state} onClick={() => onToggleCall(voiceLanguage)} kioskLabels={copy.controls} />
-            <a href={FOOD_MAP_URL} onClick={listFood} target="_blank" rel="noopener noreferrer">{copy.hints[1]}</a>
+            <a href={FOOD_MAP_URL} onClick={listFood} target="_blank" rel="noopener noreferrer">{shortcut(1)}</a>
           </div>
         </div>
 

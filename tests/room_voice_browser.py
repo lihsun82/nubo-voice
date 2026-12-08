@@ -127,7 +127,7 @@ def run(browser, folder):
         window.testTrack = silent.stream.getAudioTracks()[0];
     }""")
     with tablet.expect_response(lambda r: "/api/realtime-token" in r.url, timeout=16000) as result:
-        tablet.locator(".nubo-kiosk-orb-action").click()
+        tablet.locator(".nubo-kiosk-dock .nubo-phone-button").click()
     assert result.value.status == 502
     headers = result.value.request.headers
     assert headers.get("x-nubo-voice-room") == "201"
@@ -237,7 +237,7 @@ def run(browser, folder):
         }});
     """)
     tablet.reload(wait_until="networkidle")
-    tablet.locator(".nubo-kiosk-orb-action").click()
+    tablet.locator(".nubo-kiosk-dock .nubo-phone-button").click()
     tablet.wait_for_function("window.testEvents?.some(e => e.type === 'response.create')")
     tablet.evaluate("""() => {
         emit('error', {error:{code:'response_cancel_not_active'}});
@@ -272,7 +272,7 @@ def run(browser, folder):
         assert tablet.locator(".nubo-kiosk-response [role=alert]").count() == 1
         assert "Private upstream" not in tablet.locator("body").inner_text()
     def dial():
-        tablet.locator(".nubo-kiosk-orb-action").click()
+        tablet.locator(".nubo-kiosk-dock .nubo-phone-button").click()
     failure(lambda: tablet.evaluate("changeState('failed')"), "rtc_failed")
     assert "點我說話" in tablet.locator(".voice-transcript").inner_text()
     tablet.evaluate("window.testVoice = 'shimmer'")
@@ -298,7 +298,7 @@ def run(browser, folder):
     assert offer(tablet, ROOM) == 403
     tablet.wait_for_timeout(2650)
     assert tablet.evaluate("window.testTrack?.readyState === 'live'")
-    tablet.locator(".nubo-kiosk-orb-action").click()
+    tablet.locator(".nubo-kiosk-dock .nubo-phone-button").click()
     tablet.wait_for_function("typeof window.testTrack === 'undefined'")
     tablet.wait_for_function("document.documentElement.dataset.nuboRoom === '201'")
     tablet.wait_for_load_state("networkidle")
