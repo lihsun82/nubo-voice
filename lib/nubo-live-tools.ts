@@ -20,8 +20,8 @@ export function webVoiceTools(room: { lightEnabled: boolean; weatherEnabled: boo
   return [
     tool("get_current_time", "查詢台灣現在時間與日期。", {}),
     tool("get_jinxin_room_rates", "查房型與參考牌價，不能當作即時空房。", { date: text, roomCode: text }),
-    tool("pms_check_availability", "即時查單房住宿。日期用 YYYY-MM-DD，adults 為單房成人人數。",
-      { ...dates, ...preference }, ["checkIn", "checkOut", "adults"]),
+    tool("pms_check_availability", "每次訂房查詢都須查 PMS。checkIn 用台灣日期 YYYY-MM-DD，adults 為每房成人數。提供 checkOut 或 nights，缺少先問，不猜一晚。roomCode 僅限明確指定房型。",
+      { ...dates, ...preference, nights: { type: "integer", minimum: 1 }, roomCode: text }, ["checkIn", "adults"]),
     tool("pms_check_rest_availability", "即時查休息。startAt 用 now 或含台灣時區的完整時間。",
       { startAt: text, durationMinutes: number, ...preference }, ["durationMinutes"]),
     tool("pms_lookup_reservation", "用本人提供的訂單編號和姓氏核對訂單。",
@@ -39,7 +39,7 @@ export function webVoiceTools(room: { lightEnabled: boolean; weatherEnabled: boo
     tool("get_guest_kiosk_buttons", "查自助機指定語言的畫面按鍵。", {
       language: { type: "string", enum: ["zh-TW", "en", "ja", "ko", "vi", "id", "th", "zh-CN"] },
     }, ["language"]),
-    tool("search_nearby", "查詢附近地點。", { query: text, location: text }, ["query"]),
+    tool("search_nearby", "每次詢問周邊美食都查地圖並列出店家。附近指台中市北區一中商圈。query 傳餐飲種類或美食餐廳，保留飲食偏好。", { query: text, location: text }, ["query"]),
     tool("research_now", "查詢旅客需要的即時公開資訊。", { question: text }, ["question"]),
     tool("travel_plan", "依旅客資料規劃行程。", { origin: text, destination: text, departureDate: text,
       returnDate: text, travelers: number, budget: text, preferences: text },

@@ -11,6 +11,8 @@ import { startLiveCall } from "@/lib/nubo-live-connection";
 import { webVoiceTools } from "@/lib/nubo-live-tools";
 import { notifyNuboVoicePhase } from "@/lib/nubo-voice-phase";
 import { loadGuestBookingLink, useGuestBookingPage } from "@/lib/use-guest-booking-page";
+import { stayRequest, stayAnswer } from "@/lib/nubo-live-stay";
+import { showNearby } from "@/lib/nubo-live-nearby";
 import { inventoryPurpose } from "@/lib/nubo-booking-handoff";
 import type { RoomPhotoRequest } from "@/lib/nubo-room-photos";
 import { reportRoomVoiceFailure } from "@/lib/nubo-room-voice-status";
@@ -21,16 +23,6 @@ const actionStyle: React.CSSProperties = {
   left: "50%", transform: "translateX(-50%)", background: "#132b48", color: "#fff",
   padding: "14px 20px", border: "1px solid #a7f3e8", borderRadius: 16, width: "max-content",
 };
-
-function idleMessage(language: NuboKioskLanguage, seconds: number) {
-  return {
-    zh: `已連續 ${seconds} 秒沒有對話，麥克風已關閉。`,
-    en: `Microphone off after ${seconds} seconds of silence.`,
-    ja: `${seconds}秒間会話がなかったため、マイクをオフにしました。`,
-    ko: `${seconds}초 동안 대화가 없어 마이크를 껐습니다.`,
-    vi: `Đã tắt micrô sau ${seconds} giây không có hội thoại.`,
-  }[language];
-}
 
 export function NuboLiveVoiceConsole({ room, onBackup }: Props) {
   const { handoff, link, resetLink } = useGuestBookingPage();
@@ -47,11 +39,12 @@ export function NuboLiveVoiceConsole({ room, onBackup }: Props) {
 
   useEffect(() => {
     const end = () => active.current?.();
-    // Permission sheets, switching tabs and X1 overlays can all hide a
-    // live call temporarily. Navigating away still releases the mic.
+    const visibility = () => { if (document.hidden) end(); };
     window.addEventListener("pagehide", end);
+    document.addEventListener("visibilitychange", visibility);
     return () => {
       window.removeEventListener("pagehide", end);
+      document.removeEventListener("visibilitychange", visibility);
       end();
     };
   }, []);
@@ -129,6 +122,7 @@ export function NuboLiveVoiceConsole({ room, onBackup }: Props) {
             Object.keys(args).some(key => !Object.hasOwn(definition.parameters.properties, key))) {
           return { ok: false, error: "tool_unavailable" };
         }
+        if (name === "search_nearby") return showNearby(args.query, args.location);
         if (name === "get_guest_guide") return readGuestGuide(args.topic);
         if (name === "show_room_photos") {
           const floor = handoff.roomPhotoFloor(args.roomCode);
@@ -149,21 +143,25 @@ export function NuboLiveVoiceConsole({ room, onBackup }: Props) {
           const url = await bookingLink;
           return stopping ? { ok: false } : handoff.request(args, url);
         }
+        const stay = purpose === "stay" ? stayRequest(args) : null;
+        if (purpose === "stay" && !stay) return { ok: false, inventoryConfirmed: false,
+          message: "請只確認缺少或互相矛盾的入住日、住幾晚或退房日及每房成人數，不可猜測。" };
+        if (stay) args = stay.args;
         const result = await executeNuboBrowserTool({ id, name, args });
         if (stopping) return { ok: false };
         if (result && typeof result === "object") {
           if (name === "pms_lookup_reservation") handoff.rememberReservation(revision, result);
           if (purpose) {
             const url = await bookingLink;
-            if (!stopping) return handoff.inventory(revision, purpose, args, result, url);
+            if (!stopping) {
+              const reply = handoff.inventory(revision, purpose, args, result, url);
+              return stay ? stayAnswer(stay, reply) : reply;
+            }
           }
         }
         return result;
       },
-      notice(message) {
-        if (!stopping) setTranscript(message);
-      },
-      finished(message, useBackup, idleAfter) {
+      finished(message, useBackup) {
         stopping = true;
         clearTimeout(flushTimer);
         active.current = null;
@@ -171,7 +169,7 @@ export function NuboLiveVoiceConsole({ room, onBackup }: Props) {
         resetLink();
         setBlocked(false);
         setPhoto(null);
-        setTranscript(idleAfter ? idleMessage(language, idleAfter) : "");
+        setTranscript("");
         setError(message || "");
         setBackup(Boolean(useBackup));
         setState(message ? "error" : "idle");

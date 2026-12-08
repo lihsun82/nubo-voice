@@ -377,6 +377,9 @@ async function fetchOverpass(endpoint: string, data: string) {
 }
 
 function buildOverpassData(query: string, lat: number, lng: number, radius: number) {
+  if (query === "美食餐廳") {
+    return `[out:json][timeout:5];nwr(around:${radius},${lat},${lng})["name"]["amenity"~"^(restaurant|fast_food|cafe|food_court)$"];out center tags 100;`;
+  }
   if (isVegetarianQuery(query)) {
     // Tight vegetarian query: this intentionally favors precision over recall.
     return `[out:json][timeout:7];(nwr(around:${radius},${lat},${lng})["name"]["diet:vegetarian"~"^(yes|only)$",i];nwr(around:${radius},${lat},${lng})["name"]["diet:vegan"~"^(yes|only)$",i];nwr(around:${radius},${lat},${lng})["name"]["cuisine"~"vegetarian|vegan|plant.?based",i];nwr(around:${radius},${lat},${lng})["name"~"素食|蔬食|純素|全素|奶蛋素|蛋奶素|vegan|vegetarian|plant.?based",i];);out center tags 70;`;
@@ -436,7 +439,7 @@ export async function POST(request: NextRequest) {
         lng: inputLng,
         label: location || "目前位置",
       };
-    } else if (/一中商圈|一中街|yizhong/i.test(location) && !/台北|臺北|台南|臺南/i.test(location)) {
+    } else if (/一中商圈|一中街|台中一中|臺中一中|錦新街|新寶智慧酒店|yizhong|^(?:本館|飯店|酒店|旅館)(?:附近|周邊|週邊)?$/i.test(location) && !/台北|臺北|台南|臺南/i.test(location)) {
       // The hotel's local shopping district has a stable center. Avoid a
       // geocoder miss or timeout when guests use the common short name.
       anchor = { lat: 24.14953, lng: 120.68518, label: "台中市北區一中商圈" };
@@ -455,7 +458,7 @@ export async function POST(request: NextRequest) {
 
     // Prefer Google Places when a dedicated server-side key exists. Text Search
     // handles intent such as 素食餐廳 much more accurately than generic OSM tags.
-    const googleResults = await searchGooglePlaces(
+    const candidates = await searchGooglePlaces(
       query,
       anchor.lat,
       anchor.lng,
@@ -463,6 +466,8 @@ export async function POST(request: NextRequest) {
       limit,
     );
 
+    const googleResults = candidates?.filter(place => place.distanceMeters <= radius &&
+      (query !== "美食餐廳" || /餐|小吃|食|飯|鍋|麵|酒吧|燒烤|咖啡|甜點|料理|牛排|披薩|restaurant|cafe|food|bistro/i.test(place.category)));
     if (googleResults && googleResults.length > 0) {
       return NextResponse.json({
         ok: true,
@@ -489,7 +494,11 @@ export async function POST(request: NextRequest) {
     const cached = readCache(cacheKey);
     if (cached) return NextResponse.json(cached);
 
-    const raw = await overpass(query, anchor.lat, anchor.lng, radius);
+    // Preserve verified Google matches when the secondary provider is offline.
+    const raw = await overpass(query, anchor.lat, anchor.lng, radius).catch(error => {
+      if (!googleResults?.length) throw error;
+      return { elements: [] };
+    });
     const seen = new Set<string>();
     const results: PlaceResult[] = [];
 

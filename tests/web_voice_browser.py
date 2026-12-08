@@ -54,6 +54,59 @@ ANSWER = """async sdp => {
 }"""
 
 
+def concierge_checks(page):
+    def invoke(name, uid, args):
+        page.evaluate("""([name,call_id,args])=>window.emit({type:'response.event',event:{
+          type:'response.output_item.done',item:{type:'function_call',name,call_id,arguments:JSON.stringify(args)}}})""", [name,uid,args])
+        page.wait_for_function("uid=>commands.some(c=>c.item?.call_id===uid)",arg=uid,timeout=6000)
+        return page.evaluate("uid=>JSON.parse(commands.find(c=>c.item?.call_id===uid).item.output)",uid)
+    queries = []
+    def pms(route):
+        queries.append(route.request.post_data_json)
+        if len(queries)==1:
+            route.fulfill(json={"source":"live","covered":True,"inventoryView":"guest-room-types-v1",
+              "asOf":page.evaluate("new Date().toISOString()"),"roomTypes":[{"name":"智享雙人房","code":"CD","availableCount":2}]})
+        else:
+            route.fulfill(status=503,json={"error":"room_readiness_unverified"})
+    page.route("**/api/pms/v1/availability",pms)
+    stay = {"checkIn":"2026-12-12","adults":2,"navigation":"information_only"}
+    assert invoke("pms_check_availability","missing",stay)["inventoryConfirmed"] is False and not queries
+    quote = invoke("pms_check_availability","dates",{**stay,"nights":2})
+    assert queries==[{"checkIn":"2026-12-12","checkOut":"2026-12-14","adults":2}],queries
+    assert quote["stay"]["nights"]==2 and quote["reference"]["totalTwd"]==4760 and "roomTypes" not in quote,quote
+    pending=invoke("pms_check_availability","today",{**stay,"checkIn":"2026-12-08","nights":1})
+    assert pending["referenceOnly"]["totalTwd"]==1880 and not pending["bookingOffers"] and pending["handoff"]=="none",pending
+    assert not pending["inventoryConfirmed"] and len(queries)==2
+    maps=[]
+    def places(route):
+        maps.append(route.request.post_data_json)
+        if len(maps)==2:
+            route.fulfill(status=500,json={"error":"private diagnostic"})
+            return
+        route.fulfill(json={"ok":True,"resolvedLocation":"台中市北區一中商圈","results":[
+          {"name":f"測試餐廳{i}","category":"餐廳","distanceMeters":35+i,"address":"一中街","provider":"google",
+           "mapsUrl":"javascript:alert(1)" if i==1 else f"https://www.google.com/maps/search/?api=1&query={i}"}
+          for i in range(10)]})
+    page.route("**/api/places/search",places)
+    args={"query":"附近有什麼好吃的","location":"新寶智慧酒店 台中錦新館"}
+    restaurants=invoke("search_nearby","food1",args)
+    assert restaurants["resultCount"]==10 and maps[0]["query"]=="美食餐廳" and maps[0]["location"]=="台中市北區一中商圈",maps
+    panel=page.locator(".nubo-kiosk-response + .nubo-nearby-results")
+    panel.locator("li").last.wait_for()
+    assert panel.locator("li").count()==10
+    assert panel.evaluate("p=>p.scrollWidth<=p.clientWidth+1 && p.getBoundingClientRect().top < innerHeight && [...p.querySelectorAll('li a')].every(a=>a.href.startsWith('https://www.google.com/maps/'))")
+    if os.environ.get("FOOD_SHOT"):
+        panel.screenshot(path=os.environ["FOOD_SHOT"])
+    result=invoke("search_nearby","food2",args)
+    assert not result["ok"] and "private" not in str(result) and len(maps)==2
+    panel.locator("li").first.wait_for(state="detached")
+    page.locator(".nubo-kiosk-dock a").last.click()
+    panel.locator("li").last.wait_for()
+    assert len(maps)==3 and panel.locator("li").count()==10
+    panel.locator("button").click()
+    print("PASS PMS date/price, missing nights, unready protection, 10 map links below reply, retry, shortcut",flush=True)
+
+
 def run(browser, directory):
     anon = page_for(browser)
     owner = page_for(browser, owner=True)
@@ -133,16 +186,7 @@ def run(browser, directory):
         window.emit = event => window.channel.onmessage({data:JSON.stringify(event)});
         const NativePC = window.RTCPeerConnection;
         window.RTCPeerConnection = class extends NativePC {
-          async getStats() {
-            if (!window.quietTest) return super.getStats();
-            const t = performance.now()/1000;
-            const report = (type,energy) => ({kind:'audio',id:type,type,audioLevel:0,
-                totalSamplesDuration:t,totalAudioEnergy:energy});
-            return new Map([['input',report('media-source',quietTest.input)],
-                ['output',report('inbound-rtp',quietTest.output)]]);
-          }
           createDataChannel(name) {
-            window.rtcPeer = this;
             super.createDataChannel(name);
             window.channel = {
               label:name, readyState:"connecting",
@@ -181,15 +225,12 @@ def run(browser, directory):
         route.continue_()
 
     for client in (guest,native):
-        client.clock.install()
         client.add_init_script(rtc)
         client.route("**" + ENDPOINT, answer)
         client.goto(BASE + ("/?native=android-v12" if client==native else "/"),wait_until="load")
         client.locator("[data-nubo-web-call] .nubo-kiosk-orb-action").wait_for()
-    # Initial synchronization can reload once after the first room cookie.
-    native.wait_for_timeout(700)
-    for client in (guest,native):
-        client.get_by_text("201 房",exact=True).wait_for()
+        client.wait_for_function("document.documentElement.dataset.nuboRoom === '201'")
+        client.wait_for_load_state("load")
     assert guest.evaluate("!('NuboNative' in window)")
     assert native.evaluate("!!window.NuboNative")
     page.wait_for_function("document.documentElement.dataset.nuboRoom === '201'")
@@ -226,6 +267,7 @@ def run(browser, directory):
     assert page.evaluate("commands.filter(x=>x.type==='response.create').length===3")
     print("PASS normal home call, browser SDP, server-selected Marin, greeting, captions, tool isolation and deduplication",flush=True)
     assert page.evaluate("phases.includes('connecting') && phases.includes('listening') && phases.includes('speaking')")
+    concierge_checks(page)
     owner.get_by_label("共用聲線",exact=True).select_option("gleam")
     for name,value in [("語速","1.02"),("感知音高","15"),("明亮度","4"),("頓挫感","72")]:
         owner.locator("#web-voice").get_by_label(name,exact=True).fill(value)
@@ -259,47 +301,11 @@ def run(browser, directory):
     web_button.click()
     guest.wait_for_function("window.channel?.readyState==='open'")
     assert json.loads((directory/"settings").read_text()) == x1_session
+    concierge_checks(guest)
     web_button.click()
     guest.wait_for_function("window.localMic?.readyState==='ended' && window.command==='session.close'")
     assert not errors,errors
     print("PASS identical Web and X1 model, tuning and tools on next call, native phases, five-tap display and clean hang-up",flush=True)
-    for client in (guest, native):
-        client.evaluate("window.quietTest={input:0,output:0}")
-        client.locator("[data-nubo-web-call] .nubo-kiosk-orb-action").click()
-        client.wait_for_function("window.channel?.readyState==='open'")
-        client.evaluate("""() => {
-          Object.defineProperty(document, 'hidden', {value:true,configurable:true});
-          document.dispatchEvent(new Event('visibilitychange'));
-          delete document.hidden;
-          document.dispatchEvent(new Event('visibilitychange'));
-          emit({type:'response.event',event:{type:'response.failed'}});
-          emit({type:'error',error:{type:'invalid_request_error',client_event_id:'rejected'}});
-        }""")
-        def active():
-            assert client.evaluate("localMic.readyState==='live' && channel.readyState==='open'"), client.locator(".voice-transcript").first.inner_text()
-        active()
-        # A short Wi-Fi interruption must not close the call after seven seconds.
-        client.evaluate("""() => {Object.defineProperty(rtcPeer,'connectionState',
-            {value:'disconnected',configurable:true});rtcPeer.onconnectionstatechange()}""")
-        client.clock.fast_forward(8400)
-        active()
-        client.evaluate("""() => {Object.defineProperty(rtcPeer,'connectionState',
-            {value:'connected',configurable:true});rtcPeer.onconnectionstatechange()}""")
-        for side in ["input", "output"]:
-            client.clock.fast_forward(28500 if side == "input" else 26500)
-            active()
-            # No transcript and the instantaneous level is zero at every poll.
-            client.evaluate("side=>{quietTest[side]+=0.05}", side)
-            client.clock.fast_forward(600)
-            client.clock.fast_forward(1650)
-            active()
-        client.clock.fast_forward(26900)
-        active()
-        client.clock.fast_forward(2100)
-        client.wait_for_function("localMic.readyState==='ended' && window.command==='session.close'")
-        client.get_by_text("已連續 30 秒沒有對話，麥克風已關閉。",exact=True).wait_for()
-        client.evaluate("delete window.quietTest")
-    print("PASS Web and X1: tab switch, Wi-Fi recovery, failed query, speech near each deadline, then 30s quiet",flush=True)
     (directory/"denied").touch()
     button.click()
     page.get_by_text("切換至原有聲線",exact=True).wait_for()

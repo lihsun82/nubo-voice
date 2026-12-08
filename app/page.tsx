@@ -11,7 +11,6 @@ import { NuboSmartNoiseRuntime } from "@/components/NuboSmartNoiseRuntime";
 import { NuboVoiceConsole } from "@/components/NuboVoiceConsole";
 import { NuboGuestMusicSlot } from "@/components/NuboGuestMusicSlot";
 import { NuboGuestConfigRuntime } from "@/components/NuboGuestConfigRuntime";
-import { NuboNearbyResults } from "@/components/NuboNearbyResults";
 
 export const dynamic = "force-dynamic";
 
@@ -36,7 +35,6 @@ export default async function HomePage() {
       <NuboMultilingualRuntime />
       <NuboGuestMusicSlot />
       <NuboVoiceConsole profile={profile} voiceRoom={voiceRoom} liveTarget={liveTarget} />
-      <NuboNearbyResults />
       <NuboX1Entry>
         <img className="nubo-release-wordmark" src="/images/dunray-wordmark.png" alt="DUNRAY" width="143" height="27" />
         <img className="nubo-release-round-mark" src="/images/ainubo-hotels-mark.webp" alt="AINUBO HOTELS" width="32" height="32" />

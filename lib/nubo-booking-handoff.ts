@@ -14,7 +14,7 @@ export function inventoryPurpose(toolName?: string) {
   return null;
 }
 
-function stayReference(code: string, name: string, checkIn: unknown, checkOut: unknown) {
+export function stayReference(code: string, name: string, checkIn: unknown, checkOut: unknown) {
   const rate = JINXIN_ROOM_RATES.find(room => room.code === code && room.name === name);
   if (!rate || typeof checkIn !== "string" || typeof checkOut !== "string") return null;
   const start = Date.parse(checkIn), end = Date.parse(checkOut);
@@ -58,12 +58,16 @@ export const BOOKING_HANDOFF_TOOL = {
   },
 };
 
-export const BOOKING_FLOW = `錦新館接待分流：
+function bookingFlow(live: boolean) {
+  return `錦新館接待分流：
 明確要求開自助頁、訂房網頁或 nubosci.ainubohub.com 就呼叫 guide_guest_booking(purpose=open_page)，不查房、不追問、不假設已有訂單。pageStatus=opened 只說當前一步（待機頁請輕觸螢幕開始），blocked 請點 NUBO 畫面的訂房／入住連結。問怎麼開、已在操作或拒絕開頁時只回答問題。
 已向飯店或 OTA 訂妥，呼叫 guide_guest_booking(purpose=existing)，引導用本館入住 QR 或確認信編號。第三方編號查不到請飯店核對，勿重訂。預付勿重付，只付原訂單已核對的尾款。
-新訂住宿或休息，條件齊就查 PMS。只選本次 bookingOffers 中符合日期、人數、設備的一種房。referenceTwd 是每房全程或休息時段參考總價，空值說房價待確認。handoff=after_spoken_quote 只報房型、參考總價、下一步，說完自動開頁，免追問或另開。已在頁面、只問資訊或拒絕開頁傳 navigation=information_only。以上情況、無合適房或團體待報價均不自動開頁。勿用 open_website 代替。
+新訂住宿或休息，條件齊就查 PMS。只選本次 bookingOffers 中符合日期、人數、設備的一種房。referenceTwd 是每房全程或休息時段參考總價，空值說房價待確認。handoff=after_spoken_quote ${live ? "依本次查詢報住宿日期、晚數、人數或休息時段，再報" : "只報"}房型、參考總價、下一步，說完自動開頁，免追問或另開。已在頁面、只問資訊或拒絕開頁傳 navigation=information_only。以上情況、無合適房或團體待報價均不自動開頁。勿用 open_website 代替。
 cross_midnight_rest_needs_confirmation 只報已知方案價和「跨日房況請洽櫃檯。」不可說客滿、停賣或改用隔天房況。
 自助頁住宿按「現場訂房」、短休按「休息」，顯示洽櫃檯則按「客服協助」。正式訂房頁依旅客描述的日期、房型、金額、付款方式一次帶一步。付款由本人確認，不口述卡號或驗證碼。未顯示成功不得稱已付款或訂妥。未跳頁請點 NUBO 訂房／入住連結。勿宣稱看見其他分頁。`;
+}
+export const BOOKING_FLOW = bookingFlow(false);
+export const LIVE_BOOKING_FLOW = bookingFlow(true);
 
 // Speech-to-text may write prices in local digits, words or Chinese numerals.
 function quotedOffer(text: string, offers: Offer[]) {

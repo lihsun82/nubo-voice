@@ -6,6 +6,8 @@ import { tryNativeAndroidLaunch } from "../lib/mobile-direct-app-v4";
 import type { MouseEvent } from "react";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { NuboNearbyResults } from "@/components/NuboNearbyResults";
+import { showNearby } from "@/lib/nubo-live-nearby";
 import { NuboKioskOrb } from "@/components/NuboKioskOrb";
 import { NuboPhoneAction } from "@/components/NuboPhoneAction";
 import { NuboRoomPhotoGallery } from "@/components/NuboRoomPhotoGallery";
@@ -181,6 +183,11 @@ export function NuboConciergeKiosk({
     if (state !== "connected" && state !== "ringing" && state !== "connecting") return;
     if (tryNativeAndroidLaunch(event.currentTarget.href, "網站")) event.preventDefault();
   };
+  const listFood = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    void showNearby("美食餐廳");
+  };
   const openBooking = (event: MouseEvent<HTMLAnchorElement>) => {
     onBookingClick?.(event.currentTarget.href);
     openDuringCall(event);
@@ -338,7 +345,7 @@ export function NuboConciergeKiosk({
           <div className="nubo-kiosk-dock">
             <a href={blockedBookingUrl ?? HOTEL_WEBSITE_URL} onClick={openBooking} target="_blank" rel="noopener noreferrer">{blockedBookingUrl ? manualBookingLabel[language] : copy.hints[0]}</a>
             <NuboPhoneAction state={inCall ? "connected" : state} onClick={() => onToggleCall(language)} kioskLabels={copy.controls} />
-            <a href={FOOD_MAP_URL} onClick={openDuringCall} target="_blank" rel="noopener noreferrer">{copy.hints[1]}</a>
+            <a href={FOOD_MAP_URL} onClick={listFood} target="_blank" rel="noopener noreferrer">{copy.hints[1]}</a>
           </div>
         </div>
 
@@ -350,6 +357,7 @@ export function NuboConciergeKiosk({
             </p>
           </section>
 
+          <NuboNearbyResults onMap={openDuringCall} />
           <nav aria-labelledby="nubo-kiosk-services-title" className="nubo-kiosk-services">
             <h2 id="nubo-kiosk-services-title">{copy.services}</h2>
             <div className="nubo-kiosk-grid">
