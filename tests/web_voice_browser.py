@@ -147,11 +147,41 @@ def run(browser, directory):
         assert not other.locator("[data-nubo-web-call]").count()
         other.close()
     print("PASS paired room and same-origin checks, no unpaired, disabled or front desk takeover on Web or X1",flush=True)
+    # A saved pre-upgrade voice file must retain the exact voice/tuning.
+    old = dict(voice="shimmer",enabled=True,speed=1.04,perceivedPitch=-3,brightness=2,cadence=42)
+    legacy_file=directory/"nubo-web-voice.json"
+    legacy_file.write_text(json.dumps(dict(settings=old,revision=91)))
+    restored=owner.request.get(BASE+CONFIG).json()
+    assert restored["revision"]==91 and all(restored["settings"][k]==v for k,v in old.items())
+    assert list(restored["settings"]["delivery"].values())==[0]*8
+    legacy_file.unlink()
     owner.goto(LINK)
     owner.get_by_label("共用聲線", exact=True).wait_for()
+    # Count audible pulses in the actual browser-decoded asset. A single play
+    # event alone cannot distinguish three rings from the former two-ring clip.
+    pulses = owner.evaluate("""async () => {
+        const response = await fetch('/audio/nubo-live-dial-3.mp3');
+        const decoder = new OfflineAudioContext(1, 1, 24000);
+        const audio = await decoder.decodeAudioData(await response.arrayBuffer());
+        const samples = audio.getChannelData(0);
+        const spans = [];
+        let active = false;
+        for (let i = 0; i < samples.length; i += 480) {
+            const on = samples.subarray(i, i + 480).some(x => Math.abs(x) > 0.02);
+            if (on && !active) spans.push(0);
+            if (on) spans[spans.length - 1] += 20;
+            active = on;
+        }
+        return spans;
+    }""")
+    assert len(pulses) == 3 and all(900 <= ms <= 1100 for ms in pulses), pulses
+    print("PASS decoded dial pulses in ms", pulses, flush=True)
     assert owner.get_by_label("共用語音核心").input_value() == "gpt-live-1.1"
     assert owner.get_by_label("共用聲線", exact=True).input_value() == "marin"
-    assert owner.locator("#web-voice input").evaluate_all("xs=>xs.map(x=>x.value)") == ["1.09","22","3","56"]
+    assert owner.locator("#web-voice input").evaluate_all("xs=>xs.map(x=>x.value)") == ["1.09","22","3","56"]+["0"]*8
+    additions=["cedar","coral","sage","ash","echo","willow"]
+    assert owner.locator("#web-voice [aria-label=共用聲線] option").evaluate_all("xs=>xs.map(x=>x.value)") == ["gleam","marin","shimmer"]+additions
+    assert not owner.locator("#web-voice details").evaluate("e=>e.open")
     assert "試講" not in owner.locator("body").inner_text()
     assert owner.evaluate("document.documentElement.scrollWidth<=innerWidth")
     if os.environ.get("WEB_SCREENSHOT"):
@@ -185,7 +215,7 @@ def run(browser, directory):
         window.dialEvents = [];
         const play = HTMLMediaElement.prototype.play;
         HTMLMediaElement.prototype.play = function() {
-          if (this.src.endsWith('/audio/nubo-guest-call-ring.mp3')) {
+          if (this.src.endsWith('/audio/nubo-live-dial-3.mp3')) {
             window.dialAudio = this;
             dialEvents.push('play');
             this.addEventListener('ended',()=>dialEvents.push('end'),{once:true,capture:true});
@@ -265,11 +295,12 @@ def run(browser, directory):
     print("PASS hang up during dial stops guest sound and mic without opening a session",flush=True)
     button.click()
     page.wait_for_function("window.channel?.readyState==='open' && document.querySelector('[data-nubo-web-call] audio').srcObject")
-    four_rings = ["play","end","play","end","offer"]
-    assert page.evaluate("dialEvents") == four_rings, page.evaluate("dialEvents")
+    three_rings = ["play","end","offer"]
+    assert page.evaluate("dialEvents") == three_rings, page.evaluate("dialEvents")
     session = json.loads((directory / "settings").read_text())
     assert session["model"] == "gpt-live-1.1" and session["audio"] == {"output":{"voice":"marin"}}
     assert all(v in session["instructions"] for v in ["1.09","音高 22","明亮度 3","頓挫感 56","NUBO"])
+    assert "說話風格微調" not in session["instructions"]
     assert session["input"][0]["role"]=="developer" and session["store"] is False
     tools = [t["name"] for t in session["delegation"]["responses"]["tools"]]
     assert "pms_check_availability" in tools and "show_room_photos" in tools and "get_weather" in tools
@@ -297,6 +328,14 @@ def run(browser, directory):
     owner.get_by_label("共用聲線",exact=True).select_option("gleam")
     for name,value in [("語速","1.02"),("感知音高","15"),("明亮度","4"),("頓挫感","72")]:
         owner.locator("#web-voice").get_by_label(name,exact=True).fill(value)
+    owner.locator("#web-voice summary").click()
+    advanced=owner.locator("#web-voice details")
+    levels=["2","-1","2","-2","1","1","2","2"]
+    for i,value in enumerate(levels):
+        advanced.locator("input").nth(i).fill(value)
+    assert owner.evaluate("document.documentElement.scrollWidth<=innerWidth")
+    if os.environ.get("ADV_SCREENSHOT"):
+        advanced.screenshot(path=os.environ["ADV_SCREENSHOT"])
     with owner.expect_response(lambda r: r.url.endswith(CONFIG) and r.request.method=="PUT") as change:
         owner.get_by_text("儲存並同步至 X1 和網頁版",exact=True).click()
     assert change.value.ok and change.value.json()["settings"]["voice"]=="gleam"
@@ -306,7 +345,8 @@ def run(browser, directory):
     assert all(v in card.inner_text() for v in ["1.02","15","4","72"])
     native_owner.evaluate("window.dispatchEvent(new Event('focus'))")
     native_owner.wait_for_function("document.querySelector('[aria-label=共用聲線]').value === 'gleam'")
-    assert native_owner.locator("#web-voice input").evaluate_all("xs=>xs.map(x=>x.value)") == ["1.02","15","4","72"]
+    assert native_owner.locator("#web-voice input").evaluate_all("xs=>xs.map(x=>x.value)") == ["1.02","15","4","72"]+levels
+    assert "溫柔度 更柔和" in card.inner_text() and "回答詳細程度 更詳細" in card.inner_text()
     page.wait_for_timeout(2400)
     assert page.evaluate("window.localMic?.readyState==='live' && window.channel?.readyState==='open'")
     page.evaluate("window.micBefore = localMic")
@@ -323,12 +363,13 @@ def run(browser, directory):
     assert page.evaluate("phases.at(-1)==='idle'")
     x1_session=json.loads((directory/"settings").read_text())
     assert all(v in x1_session["instructions"] for v in ["1.02","音高 15","明亮度 4","頓挫感 72"])
+    assert all(v in x1_session["instructions"] for v in ["更柔和","稍微客觀","更富有情感","句間停頓更短","台灣口音稍微明顯","稍微活潑","更正式","一般回答更詳細"])
     web_button = guest.locator("[data-nubo-web-call] .nubo-kiosk-orb-action")
     web_button.click()
     guest.wait_for_function("window.channel?.readyState==='open'")
-    assert guest.evaluate("dialEvents") == four_rings, guest.evaluate("dialEvents")
-    assert page.evaluate("dialEvents") == four_rings * 2
-    print("PASS Web, X1 and redial complete two two-pulse clips before the Live offer", flush=True)
+    assert guest.evaluate("dialEvents") == three_rings, guest.evaluate("dialEvents")
+    assert page.evaluate("dialEvents") == three_rings * 2
+    print("PASS Web, X1 and redial complete one three-pulse clip before the Live offer", flush=True)
     assert json.loads((directory/"settings").read_text()) == x1_session
     concierge_checks(guest)
     web_button.click()
@@ -336,7 +377,7 @@ def run(browser, directory):
     assert not errors,errors
     print("PASS identical Web and X1 model, tuning and tools on next call, native phases, five-tap display and clean hang-up",flush=True)
     # A broken audio CDN must not prevent a call or block provider error handling.
-    page.route("**/audio/nubo-guest-call-ring.mp3", lambda route:route.fulfill(status=404))
+    page.route("**/audio/nubo-live-dial-3.mp3", lambda route:route.fulfill(status=404))
     (directory/"denied").touch()
     button.click()
     page.get_by_text("切換至原有聲線",exact=True).wait_for()
@@ -351,6 +392,30 @@ def run(browser, directory):
     assert owner.request.post(BASE+ENDPOINT,headers=WEB,data=offer).ok
     assert json.loads((directory/"settings").read_text())["audio"]["output"]["voice"] == "gleam"
     settings = owner.request.get(BASE+CONFIG).json()["settings"]
+    for voice in additions:
+        requested={**settings,"voice":voice}
+        assert owner.request.put(BASE+CONFIG,headers=HEADERS,data=requested).ok
+        # Use a fresh local HTTP page. Successful calls issue HTTPS-only renewal cookies.
+        paired=page_for(browser,room="201")
+        assert paired.request.get(BASE+"/api/guest-config").json()["liveVoice"]["voice"]==voice
+        for client,head in [(owner,WEB),(paired,correct)]:
+            assert client.request.post(BASE+ENDPOINT,headers=head,data=offer).ok
+            sent=json.loads((directory/"settings").read_text())
+            assert sent["audio"]["output"]["voice"]==voice and "所選女聲" not in sent["instructions"]
+            assert "一般回答更詳細" in sent["instructions"]
+        paired.close()
+    for bad in [{"voice":"sol"},{"delivery":{**settings["delivery"],"energy":3}},{"delivery":{"detail":-1}}]:
+        assert owner.request.put(BASE+CONFIG,headers=HEADERS,data={**settings,**bad}).status==400
+    # Old admin tabs that omit delivery must not wipe the newly saved controls.
+    assert owner.request.put(BASE+CONFIG,headers=HEADERS,data={k:v for k,v in settings.items() if k!="delivery"}).json()["settings"]==settings
+    native_owner.evaluate("window.dispatchEvent(new Event('focus'))")
+    native_owner.wait_for_function("document.querySelector('[aria-label=共用聲線]').value === 'gleam'")
+    native_owner.locator("#web-voice summary").click()
+    native_owner.get_by_text("重設進階語氣",exact=True).click()
+    assert native_owner.locator("#web-voice input").evaluate_all("xs=>xs.map(x=>x.value)") == ["1.02","15","4","72"]+["0"]*8
+    native_owner.reload()
+    native_owner.get_by_label("共用聲線",exact=True).wait_for()
+    print("PASS six additional voices, eight style settings, legacy file and tab, validation, reset and Web/X1 sync",flush=True)
     native_owner.get_by_label("共用語音核心").select_option("original")
     with native_owner.expect_response(lambda r:r.url.endswith(CONFIG) and r.request.method=="PUT") as saved:
         native_owner.get_by_text("儲存並同步至 X1 和網頁版",exact=True).click()

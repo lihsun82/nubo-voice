@@ -31,3 +31,9 @@
 .actions button { font-size: 14px; padding: 9px; flex: 1 0 max-content; width: auto; background: #264567; }
 .panel p.current { color: #98e9dd; font-weight: 600; font-size: 16px; }
 .actions a { display: grid; align-items: center; padding-inline: 10px; color: #a7f3e8; min-height: 44px; }
+
+.advanced { min-width: 0; border-top: 1px solid #384d70; }
+.advanced summary { color: #98e9dd; cursor: pointer; padding: 13px 0; font-weight: 600; }
+.advanced .tuning { gap: 16px; }
+.advanced .tuning label { gap: 3px; }
+.ends { color: #c6d7ef; }

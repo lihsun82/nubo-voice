@@ -54,15 +54,13 @@ function playMedia(audio: HTMLAudioElement, url: string, timeout: number, signal
   });
 }
 
-// The original 2.6 s guest dial clip contains two pulses, including the gap
-// after the second one. Reuse the gesture-authorized player on mobile for both passes.
+// One file with three full pulses keeps mobile playback on the original tap.
+const LIVE_DIAL_URL = "/audio/nubo-live-dial-3.mp3";
 export async function playLiveDial(signal: AbortSignal) {
   if (signal.aborted) return;
   const audio = new Audio();
   try {
-    for (let pass = 0; pass < 2 && !signal.aborted; pass++) {
-      await playMedia(audio, RING_URL, 4800, signal);
-    }
+    await playMedia(audio, LIVE_DIAL_URL, 6500, signal);
   } finally {
     audio.removeAttribute("src");
     audio.load();

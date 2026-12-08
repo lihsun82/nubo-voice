@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAdminSession, getGuestDeviceSession, isSameOriginRequest, renewActiveVoiceDevice } from "@/lib/nubo-admin-auth";
 import { readRoomProfile } from "@/lib/nubo-room-profiles";
 import { readWebVoice } from "@/lib/nubo-web-voice-server";
-import { LIVE_MODEL } from "@/lib/nubo-web-voice";
+import { deliveryInstructions, LIVE_MODEL } from "@/lib/nubo-web-voice";
 import { webVoiceTools } from "@/lib/nubo-live-tools";
 import { LIVE_CONCIERGE_INSTRUCTION } from "@/lib/nubo-kiosk-session";
 import { LIVE_BOOKING_FLOW } from "@/lib/nubo-booking-handoff";
@@ -41,9 +41,12 @@ export async function POST(request: NextRequest) {
   const instructions = [
     LIVE_CONCIERGE_INSTRUCTION, scope,
     "預設用" + language + "。跟隨旅客當下的語言，中文使用台灣華語，英文使用自然美式口音。",
-    voice === "gleam" ? "用放鬆、俐落的北美女聲，語氣親切、略帶笑意。" : "保留所選女聲，自然放鬆，像面對面聊天。",
+    voice === "gleam" ? "用放鬆、俐落的北美女聲，語氣親切、略帶笑意。"
+      : voice === "marin" || voice === "shimmer" ? "保留所選女聲，自然放鬆，像面對面聊天。"
+      : "保留所選聲線的自然音色，像面對面聊天。",
     "語速約為日常對話的 " + speed.toFixed(2) + " 倍，數字要清楚。感知音高 " + perceivedPitch +
       "（-30 低至 30 高），明亮度 " + brightness + "（-8 柔暗至 8 明亮），頓挫感 " + cadence + "（0 平順至 100 強調）。不要朗讀參數。",
+    ...deliveryInstructions(settings.delivery),
     "需要查證的即時資訊、房況、報價、訂單、訂房引導、客房照片、服務通知、設備操作及其他工具需求，交給後端處理。依結果回答，未確認不得聲稱成功。同一要求只通報一次。查房和查店為唯讀查詢，追問時可重新查。",
   ].join("\n");
   try {

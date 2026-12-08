@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { LIVE_MODEL, LIVE_OPTIONS, LIVE_SLIDERS, WEB_DEFAULTS, type WebVoiceSettings } from "@/lib/nubo-web-voice";
+import { DEFAULT_DELIVERY, DELIVERY, levelText, LIVE_MODEL, LIVE_OPTIONS, LIVE_SLIDERS, WEB_DEFAULTS, type WebVoiceSettings } from "@/lib/nubo-web-voice";
 import styles from "./WebVoice.module.css";
 
 export default function WebVoice() {
@@ -118,6 +118,24 @@ export default function WebVoice() {
           </label>
         ))}
       </div>
+      <details className={styles.advanced}>
+        <summary>進階語氣微調{Object.values(settings.delivery).some(Boolean) ? " · 已調整" : ""}</summary>
+        <div className={styles.tuning}>
+          <p>中央沿用原設定，往左右各有兩段。台灣口音只影響華語。</p>
+          {DELIVERY.map(({ key, label, low, high }) => {
+            const value = settings.delivery[key];
+            const text = levelText(value, low, high);
+            return <label key={key}>
+              <span>{label}<output>{text}</output></span>
+              <input type="range" min={-2} max={2} step={1} value={value} disabled={saving}
+                aria-label={label} aria-valuetext={text}
+                onChange={e => change({ delivery: { ...settings.delivery, [key]: e.target.valueAsNumber } })} />
+              <span className={styles.ends}><small>{low}</small><small>{high}</small></span>
+            </label>;
+          })}
+          <button type="button" disabled={saving} onClick={() => change({ delivery: DEFAULT_DELIVERY })}>重設進階語氣</button>
+        </div>
+      </details>
     </>}
     <button className={styles.save} type="button" disabled={saving} onClick={() => void save()}>
       {saving ? "正在儲存…" : "儲存並同步至 X1 和網頁版"}

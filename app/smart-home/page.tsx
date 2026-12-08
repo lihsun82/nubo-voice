@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { LIVE_OPTIONS, LIVE_MODEL, type ActiveLiveVoice } from "@/lib/nubo-web-voice";
+import { DELIVERY, levelText, LIVE_OPTIONS, LIVE_MODEL, type ActiveLiveVoice } from "@/lib/nubo-web-voice";
 import NuboGoogleHomePanel from "@/components/NuboGoogleHomePanel";
 import styles from "@/components/NuboGoogleHomePanel.module.css";
 
@@ -99,6 +99,10 @@ export default function SmartHomePage() {
       </div>
       <strong>{LIVE_OPTIONS[voice.voice]}</strong>
       <p>語速 {voice.speed.toFixed(2)}　感知音高 {voice.perceivedPitch}　明亮度 {voice.brightness}　頓挫感 {voice.cadence}</p>
+      {voice.delivery && DELIVERY.some(({ key }) => voice.delivery[key]) && <p>
+        {DELIVERY.filter(({ key }) => voice.delivery[key]).map(({ key, label, low, high }) =>
+          label + " " + levelText(voice.delivery[key], low, high)).join("　")}
+      </p>}
     </section>}
     {access === "paired" ? <NuboGoogleHomePanel /> : null}
     {access === "unpaired" ? <section className={styles.panel}>
