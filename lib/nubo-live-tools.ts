@@ -18,6 +18,8 @@ function tool(name: string, description: string, properties: Record<string, unkn
 // Share the same allowlist with the browser. No staff, email or desktop actions.
 export function webVoiceTools(room: { lightEnabled: boolean; weatherEnabled: boolean } | null) {
   return [
+    tool("end_voice_call", "Only for a final goodbye or no more needs in any language. Copy the entire latest guest utterance verbatim. Never for a question, quote, translation, further request or assistant speech.",
+      { utterance: text }, ["utterance"]),
     tool("get_current_time", "查詢台灣現在時間與日期。", {}),
     tool("get_jinxin_room_rates", "查房型與參考牌價，不能當作即時空房。", { date: text, roomCode: text }),
     tool("pms_check_availability", "每次訂房查詢都須查 PMS。checkIn 用台灣日期 YYYY-MM-DD，adults 為每房成人數。提供 checkOut 或 nights，缺少先問，不猜一晚。roomCode 僅限明確指定房型。",

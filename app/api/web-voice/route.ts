@@ -53,6 +53,7 @@ async function handle(request: NextRequest, change: boolean) {
   const scope = room ? "這是已配對的客房。房務需求由系統帶入本房，勿猜測或改為別房。" : "不要假設來電者所在房號。";
   const instructions = [
     LIVE_LANGUAGE_RULE, LIVE_CONCIERGE_INSTRUCTION, scope,
+    "旅客用任何語言明確道別或表示沒事了，將完整原句交後端 end_voice_call，不必回話。單純致謝、引用、問句、否定或仍有需求時勿掛斷。",
     ...(body.language === "nan" ? ["Guest selected Taiwanese Hokkien. Use natural Tâi-gí from the welcome onward, even if captions look like Mandarin, until the guest explicitly changes language, selects auto, or speaks another non-Chinese language."] : []),
     voice === "gleam" ? "用放鬆、俐落的北美女聲，語氣親切、略帶笑意。"
       : voice === "marin" || voice === "shimmer" ? "保留所選女聲，自然放鬆，像面對面聊天。"

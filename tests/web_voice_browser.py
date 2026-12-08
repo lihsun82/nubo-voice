@@ -321,7 +321,7 @@ def run(browser, directory):
     assert not page.evaluate("!!window.localMic")
     assert not (directory/"settings").exists()
     for client in (page, guest):
-        assert "1.70V" in client.locator(".nubo-release-entry").inner_text()
+        assert "1.71V" in client.locator(".nubo-release-entry").inner_text()
     def pick(client,code):
         client.locator(".nubo-kiosk-language > button").click()
         menu=client.locator("#nubo-kiosk-language-options")
@@ -370,6 +370,7 @@ def run(browser, directory):
         assert hint["type"]=="session.instructions.append" and lang in hint["content"]
     print("PASS built server steers the same Live session through a private mock websocket",flush=True)
     tools = [t["name"] for t in session["delegation"]["responses"]["tools"]]
+    assert "end_voice_call" in tools
     assert "pms_check_availability" in tools and "show_room_photos" in tools and "get_weather" in tools
     assert not {"google_home_light","gmail_search","open_desktop_app","device_setting"}.intersection(tools)
     def switch_language(client, parts, locale):
