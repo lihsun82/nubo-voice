@@ -186,9 +186,9 @@ def run(browser, directory):
     owner.goto(LINK)
     owner.get_by_label("共用聲線", exact=True).wait_for()
     # Count audible pulses in the actual browser-decoded asset. A single play
-    # event alone cannot distinguish three rings from the former two-ring clip.
+    # event alone cannot verify how many rings are in the clip.
     pulses = owner.evaluate("""async () => {
-        const response = await fetch('/audio/nubo-live-dial-3.mp3');
+        const response = await fetch('/audio/nubo-guest-call-ring.mp3');
         const decoder = new OfflineAudioContext(1, 1, 24000);
         const audio = await decoder.decodeAudioData(await response.arrayBuffer());
         const samples = audio.getChannelData(0);
@@ -202,7 +202,7 @@ def run(browser, directory):
         }
         return spans;
     }""")
-    assert len(pulses) == 3 and all(900 <= ms <= 1100 for ms in pulses), pulses
+    assert len(pulses) == 2 and all(900 <= ms <= 1100 for ms in pulses), pulses
     print("PASS decoded dial pulses in ms", pulses, flush=True)
     assert owner.get_by_label("共用語音核心").input_value() == "gpt-live-1.1"
     assert owner.get_by_label("共用聲線", exact=True).input_value() == "marin"
@@ -243,7 +243,7 @@ def run(browser, directory):
         window.dialEvents = [];
         const play = HTMLMediaElement.prototype.play;
         HTMLMediaElement.prototype.play = function() {
-          if (this.src.endsWith('/audio/nubo-live-dial-3.mp3')) {
+          if (this.src.endsWith('/audio/nubo-guest-call-ring.mp3')) {
             window.dialAudio = this;
             dialEvents.push('play');
             this.addEventListener('ended',()=>dialEvents.push('end'),{once:true,capture:true});
@@ -315,7 +315,7 @@ def run(browser, directory):
     assert not page.evaluate("!!window.localMic")
     assert not (directory/"settings").exists()
     for client in (page, guest):
-        assert "1.69.5v" in client.locator(".nubo-release-entry").inner_text()
+        assert "1.70V" in client.locator(".nubo-release-entry").inner_text()
     def pick(client,code):
         client.locator(".nubo-kiosk-language > button").click()
         menu=client.locator("#nubo-kiosk-language-options")
@@ -344,8 +344,8 @@ def run(browser, directory):
     print("PASS hang up during dial stops guest sound and mic without opening a session",flush=True)
     button.click()
     page.wait_for_function("window.channel?.readyState==='open' && document.querySelector('[data-nubo-web-call] audio').srcObject")
-    three_rings = ["play","end","offer"]
-    assert page.evaluate("dialEvents") == three_rings, page.evaluate("dialEvents")
+    two_rings = ["play","end","offer"]
+    assert page.evaluate("dialEvents") == two_rings, page.evaluate("dialEvents")
     session = json.loads((directory / "settings").read_text())
     assert session["model"] == "gpt-live-1.1" and session["audio"] == {"output":{"voice":"marin"}}
     assert all(v in session["instructions"] for v in ["1.09","音高 22","明亮度 3","頓挫感 56","NUBO"])
@@ -458,9 +458,9 @@ def run(browser, directory):
     web_button = guest.locator("[data-nubo-web-call] .nubo-kiosk-orb-action")
     web_button.click()
     guest.wait_for_function("window.channel?.readyState==='open'")
-    assert guest.evaluate("dialEvents") == three_rings, guest.evaluate("dialEvents")
-    assert page.evaluate("dialEvents") == three_rings * 2
-    print("PASS Web, X1 and redial complete one three-pulse clip before the Live offer", flush=True)
+    assert guest.evaluate("dialEvents") == two_rings, guest.evaluate("dialEvents")
+    assert page.evaluate("dialEvents") == two_rings * 2
+    print("PASS Web, X1 and redial complete one two-pulse clip before the Live offer", flush=True)
     assert json.loads((directory/"settings").read_text()) == x1_session
     switch_language(guest,["Hel","lo"],"en")
     switch_language(guest,["こんにちは"],"ja")
@@ -484,7 +484,7 @@ def run(browser, directory):
     page.wait_for_function("document.querySelector('.nubo-concierge').dataset.voiceLanguage==='zh'")
     print("PASS manual Taiwanese opening and automatic reset after hang-up",flush=True)
     # A broken audio CDN must not prevent a call or block provider error handling.
-    page.route("**/audio/nubo-live-dial-3.mp3", lambda route:route.fulfill(status=404))
+    page.route("**/audio/nubo-guest-call-ring.mp3", lambda route:route.fulfill(status=404))
     (directory/"denied").touch()
     button.click()
     page.get_by_text("切換至原有聲線",exact=True).wait_for()

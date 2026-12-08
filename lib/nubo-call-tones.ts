@@ -54,13 +54,12 @@ function playMedia(audio: HTMLAudioElement, url: string, timeout: number, signal
   });
 }
 
-// One file with three full pulses keeps mobile playback on the original tap.
-const LIVE_DIAL_URL = "/audio/nubo-live-dial-3.mp3";
+// Play the original two-ring clip once on the dial gesture.
 export async function playLiveDial(signal: AbortSignal) {
   if (signal.aborted) return;
   const audio = new Audio();
   try {
-    await playMedia(audio, LIVE_DIAL_URL, 6500, signal);
+    await playMedia(audio, RING_URL, 6500, signal);
   } finally {
     audio.removeAttribute("src");
     audio.load();
