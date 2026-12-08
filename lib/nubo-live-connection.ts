@@ -1,5 +1,5 @@
 import { playLiveDial } from "./nubo-call-tones";
-import type { NuboKioskLanguage } from "./nubo-kiosk-language";
+import type { NuboKioskLanguage, LanguagePreference } from "./nubo-kiosk-language";
 import { getNuboGuestConfigSnapshot } from "./nubo-guest-features";
 
 function gatherIce(peer: RTCPeerConnection, signal: AbortSignal) {
@@ -38,6 +38,7 @@ type LiveCall = {
 export function startLiveCall(call: LiveCall) {
   const { player, room, language } = call;
   const abort = new AbortController();
+  let languageHandle: string | null = null;
   // Play synchronously on the tap. Prepare local WebRTC in parallel, but never
   // start a paid session (or its automatic greeting) over the guest dial tone.
   const dial = playLiveDial(abort.signal)
@@ -210,6 +211,7 @@ export function startLiveCall(call: LiveCall) {
       if (response.status === 409) return finish("語音設定已變更，請重新整理。", true);
       return finish("語音服務暫時無法連線。", true);
     }
+    languageHandle = response.headers.get("X-Nubo-Call-Language");
     const sdp = await response.text();
     if (!ended) await pc.setRemoteDescription({ type: "answer", sdp });
   }
@@ -222,5 +224,16 @@ export function startLiveCall(call: LiveCall) {
     else if (!microphone) finish("無法啟用麥克風，請確認裝置可用。");
     else finish(connectionError, true);
   });
-  return stop;
+  async function chooseLanguage(choice: LanguagePreference) {
+    if (!ready || ended || closing || !languageHandle) return false;
+    const response = await fetch("/api/web-voice", {
+      method: "PATCH", cache: "no-store", redirect: "error",
+      signal: AbortSignal.any([abort.signal, AbortSignal.timeout(4000)]),
+      headers: { "Content-Type": "application/json", "X-Nubo-Web-App": "1",
+        ...(room ? { "X-Nubo-Voice-Room": room } : {}) },
+      body: JSON.stringify({ handle: languageHandle, language: choice }),
+    });
+    return response.ok && !ended && !closing;
+  }
+  return Object.assign(stop, { chooseLanguage });
 }

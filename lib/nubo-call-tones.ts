@@ -27,7 +27,7 @@ function loadClip(url: string) {
 }
 
 export function preloadNuboCallOpening(language: NuboKioskLanguage) {
-  void Promise.allSettled([loadClip(RING_URL), loadClip(greetingUrl(language))]);
+  void Promise.allSettled(language === "nan" ? [loadClip(RING_URL)] : [loadClip(RING_URL), loadClip(greetingUrl(language))]);
 }
 
 function playMedia(audio: HTMLAudioElement, url: string, timeout: number, signal?: AbortSignal) {
@@ -173,7 +173,7 @@ export class NuboCallOpening {
   }
 
   async playGreeting() {
-    if (this.speakerTimedOut) return;
+    if (this.speakerTimedOut || this.language === "nan") return;
     await this.play(greetingUrl(this.language), this.language === "zh" ? 5800 : 8500);
     const signal = this.controller.signal;
     if (signal.aborted) return;

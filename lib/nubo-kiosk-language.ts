@@ -1,19 +1,19 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { detectNuboGuestSpeechLanguage, detectSpokenLanguage, type NuboKioskLanguage } from "./nubo-spoken-language.ts";
+import { detectNuboGuestSpeechLanguage, detectSpokenLanguage, requestedLanguage, type NuboKioskLanguage, type NuboTextLanguage, type LanguagePreference } from "./nubo-spoken-language.ts";
 export { NUBO_KIOSK_LANGUAGES, checkNuboEnglishReply, checkNuboMandarinReply,
-  detectNuboGuestReplyLanguage, detectNuboGuestSpeechLanguage, type NuboKioskLanguage } from "./nubo-spoken-language.ts";
+  detectNuboGuestReplyLanguage, detectNuboGuestSpeechLanguage, type NuboKioskLanguage, type NuboTextLanguage, type LanguagePreference } from "./nubo-spoken-language.ts";
 
-type LanguagePreference = NuboKioskLanguage | "auto";
 
 export const NUBO_KIOSK_LOCALES: Record<NuboKioskLanguage, string> = {
-  zh: "zh-Hant-TW", en: "en", ja: "ja", ko: "ko", vi: "vi-VN",
+  zh: "zh-Hant-TW", nan: "nan-TW", en: "en", ja: "ja", ko: "ko", vi: "vi-VN",
 };
 
-// These captions match the fixed recordings used at call start.
+// Taiwanese uses a spoken greeting from the active voice instead of a recording.
 export const NUBO_KIOSK_GREETINGS: Record<NuboKioskLanguage, string> = {
   zh: "Hello~歡迎新寶智慧酒店，我是你的智慧管家NUBO",
+  nan: "Hello～歡迎來新寶智慧酒店，我是恁的智慧管家 NUBO。",
   en: "Hello, welcome to AINUBO Smart Hotel. I'm NUBO, your AI concierge.",
   ja: "Hello、AINUBOスマートホテルへようこそ。AIコンシェルジュのヌーボです。",
   ko: "Hello, 아이누보 스마트 호텔에 오신 것을 환영합니다. 저는 AI 컨시어지 누보입니다.",
@@ -43,8 +43,8 @@ export function isNuboOpeningEcho(text: string, language: NuboKioskLanguage) {
   return Math.min(...previous) <= tolerance;
 }
 
-type Snapshot = { language: NuboKioskLanguage; preference: LanguagePreference };
-const initial: Snapshot = { language: "zh", preference: "auto" };
+type Snapshot = { language: NuboTextLanguage; voiceLanguage: NuboKioskLanguage; preference: LanguagePreference };
+const initial: Snapshot = { language: "zh", voiceLanguage: "zh", preference: "auto" };
 const listeners = new Set<() => void>();
 let snapshot = initial;
 let spokenLanguage: NuboKioskLanguage = "zh";
@@ -64,9 +64,9 @@ function subscribe(listener: () => void) {
 }
 
 function updatePreference(preference: LanguagePreference) {
-  const language = preference === "auto" ? spokenLanguage : preference;
-  if (snapshot.language === language && snapshot.preference === preference) return;
-  snapshot = { language, preference };
+  const voiceLanguage = preference === "auto" ? spokenLanguage : preference;
+  if (snapshot.voiceLanguage === voiceLanguage && snapshot.preference === preference) return;
+  snapshot = { language: voiceLanguage === "nan" ? "zh" : voiceLanguage, voiceLanguage, preference };
   listeners.forEach((listener) => listener());
 }
 
@@ -74,11 +74,17 @@ export function reportNuboKioskSpeech(text: string, languageCode?: unknown, repl
   guestSpeechLanguage = detectNuboGuestSpeechLanguage(text, languageCode) ?? reply ?? guestSpeechLanguage;
   const next = reply ?? detectSpokenLanguage(text, languageCode);
   if (!next) return false;
-  const current = snapshot.language;
+  const current = snapshot.voiceLanguage;
+  // ASR may normalize Taiwanese speech to Mandarin text. A manual selection
+  // survives that ambiguity, but explicit switches and other languages win.
+  if (snapshot.preference === "nan" && next === "zh" && !requestedLanguage(text.normalize("NFKC").trim().toLowerCase())) {
+    spokenLanguage = next;
+    return false;
+  }
   spokenLanguage = next;
   // A new spoken language takes over from the welcome screen's manual selection.
   updatePreference(current !== next ? "auto" : snapshot.preference);
-  return snapshot.language !== current;
+  return snapshot.voiceLanguage !== current;
 }
 
 export function selectNuboKioskLanguage(preference: LanguagePreference) {
@@ -90,6 +96,8 @@ export function resetNuboKioskLanguage() {
   spokenLanguage = "zh";
   updatePreference("auto");
 }
+
+export function getNuboKioskLanguage() { return snapshot; }
 
 export function useNuboKioskLanguage() {
   return useSyncExternalStore(subscribe, () => snapshot, () => initial);

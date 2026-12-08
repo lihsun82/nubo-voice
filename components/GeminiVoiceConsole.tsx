@@ -28,7 +28,7 @@ import { getNuboGuestConfigSnapshot } from "@/lib/nubo-guest-features";
 import {
   isNuboOpeningEcho, NUBO_KIOSK_GREETINGS, checkNuboEnglishReply, checkNuboMandarinReply, clearNuboGuestSpeechLanguage,
   detectNuboGuestReplyLanguage, detectNuboGuestSpeechLanguage,
-  getNuboGuestSpeechLanguage, reportNuboKioskSpeech, type NuboKioskLanguage,
+  getNuboGuestSpeechLanguage, getNuboKioskLanguage, reportNuboKioskSpeech, type NuboKioskLanguage,
 } from "@/lib/nubo-kiosk-language";
 import { NUBO_KIOSK_LANGUAGE_INSTRUCTION } from "@/lib/nubo-native-language";
 import { needsBookingSpeechReview, classifyNuboArrivalIntent, isNuboArrivalCancellation, isPlainFrontDeskRequest } from "@/lib/nubo-arrival-intent";
@@ -876,8 +876,8 @@ export function GeminiVoiceConsole() {
           ? "查詢等候提示由櫃檯播放，直接查 PMS。"
           : "";
         const roomInstruction = roomConfig ? `你目前是${roomConfig.roomNumber}房的「${roomConfig.assistantName}」。只服務本房旅客，未指定房號的燈光要求固定使用本房設定。${roomConfig.weatherEnabled ? `未指定地點的天氣查詢預設為${roomConfig.weatherLocation}。` : "這間房未開放天氣查詢。"}${roomConfig.lightEnabled ? "這間房已開放燈光控制。" : "這間房未開放燈光控制。"}` : "";
-        const sessionInstruction = [NUBO_KIOSK_LANGUAGE_INSTRUCTION, KIOSK_CONCIERGE_INSTRUCTION, roomInstruction, sessionClockInstruction, BOOKING_FLOW, lookupCueInstruction, ROOM_PHOTO_GUIDANCE, GREETING_INSTRUCTION,
-          openingLanguage && `The local recording says “${NUBO_KIOSK_GREETINGS[openingLanguage]}”. If that recording is all you hear, stay silent. If a guest speaks over it, answer just the guest.`,
+        const sessionInstruction = [NUBO_KIOSK_LANGUAGE_INSTRUCTION, KIOSK_CONCIERGE_INSTRUCTION, roomInstruction, sessionClockInstruction, BOOKING_FLOW, lookupCueInstruction, ROOM_PHOTO_GUIDANCE, openingLanguage === "nan" ? "Use natural Taiwanese Hokkien for the welcome and ambiguous follow-ups. Follow clear guest language changes." : GREETING_INSTRUCTION,
+          openingLanguage && openingLanguage !== "nan" && `The local recording says “${NUBO_KIOSK_GREETINGS[openingLanguage]}”. If that recording is all you hear, stay silent. If a guest speaks over it, answer just the guest.`,
         ]
           .filter(Boolean).join("\n\n");
         const tools = geminiFunctionDeclarations
@@ -924,7 +924,7 @@ export function GeminiVoiceConsole() {
             hasModelAudio = false;
             lookupCuePlayed = false;
             spokenTurnLanguage = null;
-            if (replyLanguage === "nan") replyLanguage = "zh";
+            // Keep Taiwanese for short follow-ups until a different language is detected.
             awaitingGuestTranscript = true;
             interimReplyLanguage = null;
             guestActivityStartedAt = performance.now();
@@ -994,6 +994,9 @@ export function GeminiVoiceConsole() {
             reconnectAttemptsRef.current = 0;
             callActiveRef.current = true;
             sentOpeningAudio = microphone.finishOpening(microphoneSinkRef.current, (endsInSilence) => liveAudioInput.finishBufferedSpeech(endsInSilence));
+            if (opening && openingLanguage === "nan" && !sentOpeningAudio && !silentUntilWakeRef.current) {
+              socket.send(JSON.stringify({ realtimeInput: { text: "僅用臺灣台語簡短歡迎旅客來新寶智慧酒店，自我介紹是智慧管家 NUBO。旅客若已開口，直接回答，不重複開場。" } }));
+            }
             if (callOpeningRef.current === opening) releaseCallOpening();
             setState("connected");
             notifyNuboVoicePhase("listening");
@@ -1022,6 +1025,7 @@ export function GeminiVoiceConsole() {
                 kioskResponseBufferRef.current = "";
                 setKioskResponse("");
               }
+              if (getNuboKioskLanguage().preference === "nan") replyLanguage = spokenTurnLanguage = "nan";
               const reply = readNuboShortReply(userText);
               followUpRef.current = reply ? { reply, question: lastQuestionRef.current } : null;
             }
@@ -1827,7 +1831,7 @@ void runLocalVoiceCommand(trimmedUserText)              .then((command) => {
     callToneRef.current = Promise.all([opening.ring, ready, opening.sessionReady]).then(async () => {
       if (callOpeningRef.current !== opening || closingRef.current) return;
       setIsRinging(false);
-      if (!silentUntilWakeRef.current && !opening.input.hasSpeechBeforeGreeting()) {
+      if (language !== "nan" && !silentUntilWakeRef.current && !opening.input.hasSpeechBeforeGreeting()) {
         setKioskResponse(NUBO_KIOSK_GREETINGS[language]);
         notifyNuboVoicePhase("speaking");
         setState("connected");

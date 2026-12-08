@@ -35,6 +35,7 @@ export function NuboLiveVoiceConsole({ room, onBackup }: Props) {
   const [photo, setPhoto] = useState<RoomPhotoRequest | null>(null);
   const audio = useRef<HTMLAudioElement>(null);
   const active = useRef<(() => void) | null>(null);
+  const liveCall = useRef<ReturnType<typeof startLiveCall> | null>(null);
   const browsing = useRef(false);
   const browse = useCallback((open: boolean) => { browsing.current = open; }, []);
 
@@ -169,6 +170,7 @@ export function NuboLiveVoiceConsole({ room, onBackup }: Props) {
         stopping = true;
         clearTimeout(flushTimer);
         active.current = null;
+        liveCall.current = null;
         handoff.reset();
         resetLink();
         setBlocked(false);
@@ -181,6 +183,7 @@ export function NuboLiveVoiceConsole({ room, onBackup }: Props) {
         if (room && message) reportRoomVoiceFailure(useBackup ? "rtc_failed" : "session_error");
       },
     });
+    liveCall.current = stop;
     active.current = () => {
       stopping = true;
       clearTimeout(flushTimer);
@@ -191,6 +194,7 @@ export function NuboLiveVoiceConsole({ room, onBackup }: Props) {
 
   return <div data-nubo-web-call="live" style={{ display: "contents" }}>
     <NuboConciergeKiosk state={state} transcript={transcript} callError={error} canCancelDial
+      onLanguageChange={choice => liveCall.current?.chooseLanguage(choice) ?? Promise.resolve(false)}
       onToggleCall={toggle} roomPhotoRequest={photo} onPhotoBrowsingChange={browse}
       blockedBookingUrl={link.blocked ? link.url : undefined} onBookingClick={url => handoff.manual(url)}
       getRoomPhotoFloor={() => handoff.roomPhotoFloor()}>

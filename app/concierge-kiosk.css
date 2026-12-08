@@ -191,6 +191,9 @@ body:has(.nubo-concierge-shell)::after {
 .nubo-concierge-shell .nubo-kiosk-language > button svg { width: 12px; height: 12px; }
 
 .nubo-concierge-shell .nubo-kiosk-language ul {
+  max-height: min(65dvh, 360px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   position: absolute;
   top: 100%;
   right: 0;

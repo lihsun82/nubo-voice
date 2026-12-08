@@ -4,7 +4,7 @@ import { readRoomProfile } from "@/lib/nubo-room-profiles";
 import { readWebVoice } from "@/lib/nubo-web-voice-server";
 import { deliveryInstructions, LIVE_MODEL } from "@/lib/nubo-web-voice";
 import { LIVE_LANGUAGE_RULE } from "@/lib/nubo-live-language";
-import { attachLiveLanguage } from "@/lib/nubo-live-language-server";
+import { attachLiveLanguage, setLiveLanguage } from "@/lib/nubo-live-language-server";
 import { webVoiceTools } from "@/lib/nubo-live-tools";
 import { LIVE_CONCIERGE_INSTRUCTION } from "@/lib/nubo-kiosk-session";
 import { LIVE_BOOKING_FLOW } from "@/lib/nubo-booking-handoff";
@@ -13,9 +13,12 @@ import { ROOM_PHOTO_GUIDANCE } from "@/lib/nubo-room-photos";
 export const runtime = "nodejs";
 const headers = { "Cache-Control": "private, no-store" };
 const error = (status: number, code: string) => NextResponse.json({ code }, { status, headers });
-const languages = { zh: "台灣華語", en: "American English", ja: "日本語", ko: "한국어", vi: "Tiếng Việt" };
+const languages = { zh: "台灣華語", nan: "臺灣台語（Taiwanese Hokkien，Tâi-gí）", en: "American English", ja: "日本語", ko: "한국어", vi: "Tiếng Việt" };
 
-export async function POST(request: NextRequest) {
+export async function PATCH(request: NextRequest) { return handle(request, true); }
+export async function POST(request: NextRequest) { return handle(request, false); }
+
+async function handle(request: NextRequest, change: boolean) {
   if (!isSameOriginRequest(request) || request.headers.get("x-nubo-web-app") !== "1") return error(403, "origin");
   // A device cookie always takes precedence, including a paired front desk
   // with an admin still logged in. Never treat a room label as authorization.
@@ -31,6 +34,14 @@ export async function POST(request: NextRequest) {
   if (!request.headers.get("content-type")?.startsWith("application/json")) return error(415, "format");
   if (Number(request.headers.get("content-length")) > 65536) return error(413, "size");
   const body = await request.json().catch(() => null);
+  const owner = device ? JSON.stringify([device.id, device.room]) : "admin";
+  if (change) {
+    const choice = body?.language;
+    if (typeof body?.handle !== "string" || body.handle.length !== 36 || typeof choice !== "string" ||
+        (choice !== "auto" && !Object.hasOwn(languages, choice))) return error(400, "language");
+    if (!setLiveLanguage(body.handle, owner, choice as keyof typeof languages | "auto")) return error(409, "inactive");
+    return new NextResponse(null, { status: 204, headers });
+  }
   const sdp = body?.sdp;
   if (typeof sdp !== "string" || sdp.length > 64000 || !/^v=0\r?\n/.test(sdp) ||
       !/^m=audio /m.test(sdp) || !/^m=application /m.test(sdp)) return error(400, "offer");
@@ -42,6 +53,7 @@ export async function POST(request: NextRequest) {
   const scope = room ? "這是已配對的客房。房務需求由系統帶入本房，勿猜測或改為別房。" : "不要假設來電者所在房號。";
   const instructions = [
     LIVE_LANGUAGE_RULE, LIVE_CONCIERGE_INSTRUCTION, scope,
+    ...(body.language === "nan" ? ["Guest selected Taiwanese Hokkien. Use natural Tâi-gí from the welcome onward, even if captions look like Mandarin, until the guest explicitly changes language, selects auto, or speaks another non-Chinese language."] : []),
     voice === "gleam" ? "用放鬆、俐落的北美女聲，語氣親切、略帶笑意。"
       : voice === "marin" || voice === "shimmer" ? "保留所選女聲，自然放鬆，像面對面聊天。"
       : "保留所選聲線的自然音色，像面對面聊天。",
@@ -59,7 +71,9 @@ export async function POST(request: NextRequest) {
         session: {
           model: LIVE_MODEL, audio: { output: { voice } }, instructions, store: false,
           input: [{ type: "message", role: "developer", content: [{ type: "input_text",
-            text: "僅開場使用" + language + "，立即簡短歡迎旅客到新寶智慧酒店，自我介紹是智慧管家 NUBO，然後停下聆聽。只開場一次。若旅客已開口，停止開場，直接用旅客當下的語言回答。" }] }],
+            text: body.language === "nan"
+              ? "直接用臺灣台語開場一次：「歡迎來新寶智慧酒店，我是恁的智慧管家 NUBO。請問有啥物會當共恁服務？」講完就停。若旅客已經開口，免閣開場，直接回答。"
+              : "僅開場使用" + language + "，立即簡短歡迎旅客到新寶智慧酒店，自我介紹是智慧管家 NUBO，然後停下聆聽。只開場一次。若旅客已開口，停止開場，直接用旅客當下的語言回答。" }] }],
           delegation: { type: "responses", responses: {
             model: "gpt-5.4-mini", parallel_tool_calls: false,
             instructions: [LIVE_CONCIERGE_INSTRUCTION, scope, LIVE_BOOKING_FLOW, ROOM_PHOTO_GUIDANCE,
@@ -82,7 +96,10 @@ export async function POST(request: NextRequest) {
     }
     const answer = new NextResponse(transport.sdp, { headers: { ...headers, "Content-Type": "application/sdp" } });
     if (device) await renewActiveVoiceDevice(answer, device);
-    if (!request.signal.aborted) attachLiveLanguage(session?.id, key);
+    if (!request.signal.aborted) {
+      const handle = attachLiveLanguage(session?.id, key, undefined, owner, body.language === "nan" ? "nan" : "auto");
+      if (handle) answer.headers.set("X-Nubo-Call-Language", handle);
+    }
     return answer;
   } catch {
     return error(502, "unavailable");

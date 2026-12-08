@@ -619,7 +619,7 @@ export function OpenAIRealtimeVoiceConsole({
             event_id: "nubo_greeting",
             response: {
               tool_choice: "none",
-              instructions: `Say exactly this greeting once, without adding any words: ${NUBO_KIOSK_GREETINGS[language]}`,
+              instructions: language === "nan" ? "Greet once in natural Taiwanese Hokkien (台語), introducing yourself as NUBO at 新寶智慧酒店." : `Say exactly this greeting once, without adding any words: ${NUBO_KIOSK_GREETINGS[language]}`,
             },
           })) fail("channel_closed");
         }

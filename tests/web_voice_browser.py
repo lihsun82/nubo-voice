@@ -30,9 +30,10 @@ side.on("connection", (socket,req) => {
   const sent = [];
   socket.on("message", data => {
     sent.push(JSON.parse(data));
+    fs.writeFileSync(dir+"/last_hint",JSON.stringify(sent.at(-1)));
     if (sent.length === 3) {
       fs.writeFileSync(dir+"/language", JSON.stringify(sent));
-      socket.send(JSON.stringify({type:"session.closed"}));
+      // Keep this call open for in-call menu selections.
     }
   });
   const push = (delta, id, speaker="input") =>
@@ -251,7 +252,7 @@ def run(browser, directory):
         };
         const request = window.fetch;
         window.fetch = function(url,...rest) {
-          if (url==='/api/web-voice') dialEvents.push('offer');
+          if (url==='/api/web-voice' && rest[0]?.method==='POST') dialEvents.push('offer');
           return request.call(this,url,...rest);
         };
         window.commands = [];
@@ -290,6 +291,8 @@ def run(browser, directory):
     peer.goto(BASE + "/api/admin/session")
 
     def answer(route):
+        if route.request.method == "PATCH":
+            return route.continue_()
         body = route.request.post_data_json
         assert set(body) == {"language","sdp"}
         assert route.request.headers["x-nubo-voice-room"] == "201"
@@ -313,6 +316,25 @@ def run(browser, directory):
     assert not (directory/"settings").exists()
     for client in (page, guest):
         assert "1.69.5v" in client.locator(".nubo-release-entry").inner_text()
+    def pick(client,code):
+        client.locator(".nubo-kiosk-language > button").click()
+        menu=client.locator("#nubo-kiosk-language-options")
+        menu.wait_for()
+        assert menu.locator("button").count()==7
+        assert "台語" in menu.locator("button").nth(2).inner_text()
+        assert menu.evaluate("e=>e.getBoundingClientRect().right<=innerWidth && e.getBoundingClientRect().bottom<=innerHeight")
+        if os.environ.get("TAIGI_SHOT") and code=="nan-TW":
+            client.screenshot(path=os.environ["TAIGI_SHOT"])
+        target = menu.locator("button").first if code=="auto" else menu.locator('button[lang="'+code+'"]')
+        target.click()
+        menu.wait_for(state="detached",timeout=5000)
+    for client in (page,guest):
+        pick(client,"nan-TW")
+        assert "台語" in client.locator(".nubo-kiosk-language > button").inner_text()
+        assert client.locator(".nubo-concierge").get_attribute("data-voice-language")=="nan"
+        pick(client,"auto")
+        assert "繁中" in client.locator(".nubo-kiosk-language > button").inner_text()
+    print("PASS Traditional Chinese, Taiwanese and four other languages in Web and X1 menus",flush=True)
     button.click()
     page.wait_for_function("window.dialAudio?.currentTime > 0.1 && window.localMic?.readyState==='live'")
     button.click()
@@ -350,6 +372,28 @@ def run(browser, directory):
     switch_language(page,["201"],"ja")
     switch_language(page,["Hello, I'm Lee"],"en")
     switch_language(page,["請問幾點退房"],"zh-Hant-TW")
+    def follow_taigi(client):
+        client.evaluate("""()=>{for(const delta of ['今仔','日敢有空房？']) emit({type:'session.input_transcript.delta',delta})}""")
+        client.wait_for_function("document.querySelector('.nubo-concierge').dataset.voiceLanguage==='nan'",timeout=850)
+        assert "台語" in client.locator(".nubo-kiosk-language > button").inner_text()
+        assert client.evaluate("document.documentElement.lang==='zh-Hant-TW'")
+        client.evaluate("""()=>emit({type:'session.output_transcript.delta',delta:'恁幾位？'})""")
+        switch_language(client,["201"],"zh-Hant-TW")
+        assert "台語" in client.locator(".nubo-kiosk-language > button").inner_text()
+        switch_language(client,["English, please."],"en")
+        switch_language(client,["請問幾點退房？"],"zh-Hant-TW")
+        assert "繁中" in client.locator(".nubo-kiosk-language > button").inner_text()
+    follow_taigi(page)
+    with page.expect_response(lambda r: r.request.method=="PATCH" and r.url.endswith(ENDPOINT)) as patched:
+        pick(page,"nan-TW")
+    assert patched.value.status==204
+    assert "Taiwanese Hokkien" in json.loads((directory/"last_hint").read_text())["content"]
+    change=patched.value.request.post_data_json
+    assert owner.request.patch(BASE+ENDPOINT,headers=WEB,data=change).status==409
+    assert owner.request.patch(BASE+ENDPOINT,headers=WEB,data={**change,"language":"arbitrary text"}).status==400
+    pick(page,"auto")
+    assert "Resume following" in json.loads((directory/"last_hint").read_text())["content"]
+    print("PASS in-call Taigi and auto on the same connection, owner isolation and language allowlist",flush=True)
     assert page.evaluate("commands.length===0 && dialEvents.length===3")
     print("PASS X1 Japanese introduction, neutral number, English, Mandarin before speech flush",flush=True)
     page.evaluate("""() => {
@@ -421,6 +465,7 @@ def run(browser, directory):
     switch_language(guest,["Hel","lo"],"en")
     switch_language(guest,["こんにちは"],"ja")
     switch_language(guest,["你好"],"zh-Hant-TW")
+    follow_taigi(guest)
     assert guest.evaluate("commands.length===0 && dialEvents.length===3")
     print("PASS Web English first turn and mid-call switches without a new offer or extra reply",flush=True)
     concierge_checks(guest)
@@ -428,6 +473,16 @@ def run(browser, directory):
     guest.wait_for_function("window.localMic?.readyState==='ended' && window.command==='session.close'")
     assert not errors,errors
     print("PASS identical Web and X1 model, tuning and tools on next call, native phases, five-tap display and clean hang-up",flush=True)
+    pick(page,"nan-TW")
+    button.click()
+    page.wait_for_function("window.channel?.readyState==='open'")
+    taiwanese=json.loads((directory/"settings").read_text())
+    assert "臺灣台語" in taiwanese["input"][0]["content"][0]["text"]
+    assert "Guest selected Taiwanese Hokkien" in taiwanese["instructions"]
+    assert taiwanese["audio"]==x1_session["audio"]
+    button.click()
+    page.wait_for_function("document.querySelector('.nubo-concierge').dataset.voiceLanguage==='zh'")
+    print("PASS manual Taiwanese opening and automatic reset after hang-up",flush=True)
     # A broken audio CDN must not prevent a call or block provider error handling.
     page.route("**/audio/nubo-live-dial-3.mp3", lambda route:route.fulfill(status=404))
     (directory/"denied").touch()

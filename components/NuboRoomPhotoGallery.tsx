@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { NuboKioskLanguage } from "@/lib/nubo-kiosk-language";
+import type { NuboTextLanguage } from "@/lib/nubo-kiosk-language";
 import type { RoomPhotoFloor, RoomPhotoFloorGallery, RoomPhotoRequest } from "@/lib/nubo-room-photos";
 
 const COPY = {
@@ -10,17 +10,17 @@ const COPY = {
   ja: { loading: "客室の写真を読み込んでいます…", empty: "客室の写真は準備中です。", failed: "写真を読み込めませんでした。しばらくしてからお試しください。", floors: "フロア", photo: "客室の写真" },
   ko: { loading: "객실 사진을 불러오는 중…", empty: "객실 사진을 준비 중입니다.", failed: "사진을 불러올 수 없습니다. 잠시 후 다시 시도해 주세요.", floors: "층", photo: "객실 사진" },
   vi: { loading: "Đang tải ảnh phòng…", empty: "Hiện chưa có ảnh phòng.", failed: "Không tải được ảnh. Vui lòng thử lại sau.", floors: "Tầng", photo: "Ảnh phòng" },
-} satisfies Record<NuboKioskLanguage, { loading: string; empty: string; failed: string; floors: string; photo: string }>;
-const ALL_PHOTOS: Record<NuboKioskLanguage, string> = {
+} satisfies Record<NuboTextLanguage, { loading: string; empty: string; failed: string; floors: string; photo: string }>;
+const ALL_PHOTOS: Record<NuboTextLanguage, string> = {
   zh: "查看全部照片", en: "All photos", ja: "すべての写真", ko: "전체 사진", vi: "Tất cả ảnh",
 };
 
-const CHOOSE_FLOOR: Record<NuboKioskLanguage, string> = {
+const CHOOSE_FLOOR: Record<NuboTextLanguage, string> = {
   zh: "請選擇要查看的樓層。", en: "Choose a floor to view its photos.", ja: "写真を見るフロアを選んでください。",
   ko: "사진을 볼 층을 선택해 주세요.", vi: "Chọn tầng để xem ảnh phòng.",
 };
 
-const FLOOR_EMPTY: Record<NuboKioskLanguage, (floor: RoomPhotoFloor) => string> = {
+const FLOOR_EMPTY: Record<NuboTextLanguage, (floor: RoomPhotoFloor) => string> = {
   zh: floor => `${floor} 目前尚無客房照片。`,
   en: floor => `No room photos are available for ${floor} yet.`,
   ja: floor => `${floor} の客室写真は準備中です。`,
@@ -30,7 +30,7 @@ const FLOOR_EMPTY: Record<NuboKioskLanguage, (floor: RoomPhotoFloor) => string> 
 
 export function NuboRoomPhotoGallery({ request, contextFloor, language, title, close, onClose, children }: {
   request: RoomPhotoRequest; contextFloor: RoomPhotoFloor | null;
-  language: NuboKioskLanguage; title: string; close: string; onClose: () => void; children: ReactNode;
+  language: NuboTextLanguage; title: string; close: string; onClose: () => void; children: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [floors, setFloors] = useState<RoomPhotoFloorGallery[] | null>(null);

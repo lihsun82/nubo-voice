@@ -85,3 +85,43 @@ test("trusted sideband uses only its own session and ignores audio, malformed da
   assert.equal(ws.readyState,3);
   assert.doesNotThrow(()=>attachLiveLanguage(null,"unused",()=>assert.fail()));
 });
+
+test("Taiwanese hotel speech, romanization and direct requests switch without treating Mandarin as Taiwanese", () => {
+  for (const text of ["今仔日敢有空房？","阮欲蹛兩暝","我欲歇睏","這間一暝偌濟錢？","便所佇佗位？","停車場按怎行？",
+    "恁遮有早餐無？","明仔載幾點退房？","台語","請用臺灣台語回答","你會曉講台語無？","Lí hó","Guá beh tī chia"]) {
+    assert.equal(liveReplyLanguage(text),"nan",text);
+  }
+  for (const text of ["我沒有說台語，請問幾點退房？","這馬路附近有什麼好吃的？","拍謝，我想訂房","我想住一晚","請用國語回答","我的房間這馬桶壞掉了"]) {
+    assert.equal(liveReplyLanguage(text),"zh",text);
+  }
+  assert.equal(liveReplyLanguage("My name is Li Ho."),"en");
+  assert.equal(liveReplyLanguage("201"),null);
+});
+
+test("automatic Taigi follows the first clear fragment and changes back without another call", () => {
+  const sent=[];
+  const read=trackLiveLanguage(s=>sent.push(JSON.parse(s).content));
+  read(guest("今仔","start")); read(guest("日敢有空房？","next"));
+  assert.equal(sent.length,1);
+  assert.match(sent[0],/Taiwanese Hokkien/);
+  read(answer);read(guest("201","num"));read(answer);read(guest("一暝","stay"));
+  assert.equal(sent.length,1);
+  read(answer);read(guest("請問幾點退房？","change"));
+  assert.match(sent[1],/Taiwan Mandarin/);
+});
+
+test("manual Taigi resists normalized captions but releases for explicit switches or auto", () => {
+  const sent=[];
+  const read=trackLiveLanguage(s=>sent.push(JSON.parse(s).content),"nan");
+  read(guest("請問幾點退房？","forgiving"));
+  assert.equal(sent.length,0);
+  read(answer);read(guest("請用中文回答","release"));
+  assert.match(sent.at(-1),/Taiwan Mandarin/);
+  assert.ok(read.choose("nan"));
+  assert.match(sent.at(-1),/Taiwanese Hokkien/);
+  read(guest("こんにちは","foreign"));
+  assert.match(sent.at(-1),/Japanese/);
+  assert.ok(read.choose("auto"));
+  read(guest("請問有房間嗎","auto"));
+  assert.match(sent.at(-1),/Taiwan Mandarin/);
+});

@@ -100,3 +100,26 @@ test("Mandarin playback rejects a Hokkien reply and can play a corrected answer"
   assert.equal(checkNuboMandarinReply("有空房。", false, "nan-TW"), "mismatch");
   assert.equal(checkNuboMandarinReply("我幫您查一下。", false), "match");
 });
+
+test("Taiwanese has an independent voice label, traditional text, automatic reset and explicit overrides", async () => {
+  const { getNuboKioskLanguage: current, NUBO_KIOSK_LANGUAGES } = await import("../lib/nubo-kiosk-language.ts");
+  resetNuboKioskLanguage();
+  assert.deepEqual(NUBO_KIOSK_LANGUAGES.map(x=>x[0]),["zh","nan","en","ja","ko","vi"]);
+  reportNuboKioskSpeech("欲蹛兩暝");
+  assert.deepEqual(current(),{voiceLanguage:"nan",language:"zh",preference:"auto"});
+  reportNuboKioskSpeech("201");
+  assert.equal(current().voiceLanguage,"nan");
+  reportNuboKioskSpeech("請問附近有停車場嗎？");
+  assert.equal(current().voiceLanguage,"zh");
+  selectNuboKioskLanguage("nan");
+  reportNuboKioskSpeech("房間多少錢？");
+  assert.equal(current().voiceLanguage,"nan");
+  reportNuboKioskSpeech("請用國語回答");
+  assert.equal(current().voiceLanguage,"zh");
+  selectNuboKioskLanguage("nan");
+  reportNuboKioskSpeech("Hello");
+  assert.equal(current().voiceLanguage,"en");
+  resetNuboKioskLanguage();
+  assert.equal(current().preference,"auto");
+  assert.equal(current().voiceLanguage,"zh");
+});

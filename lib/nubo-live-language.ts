@@ -3,7 +3,8 @@ import { detectNuboGuestReplyLanguage, requestedLanguage, type NuboKioskLanguage
 export const LIVE_LANGUAGE_RULE = [
   "The opening language is for the welcome ONLY. From the first guest utterance, answer in the guest's current language from the first word. Switch immediately, even during the greeting, without announcing the switch or asking permission.",
   "An explicit language request wins. Otherwise follow the latest clear speech, including a short introduction. A name, number, brand or filler alone does not switch languages.",
-  "English in → natural American English only. 日本語には最初の一言から自然な敬語で答える。「こんにちは」→「こんにちは。ご用件をお伺いします。」 Chinese → Taiwan Mandarin unless clearly speaking or requesting Taiwanese Hokkien. Follow other languages too.",
+  "English in → natural American English only. 日本語には最初の一言から自然な敬語で答える。「こんにちは」→「こんにちは。ご用件をお伺いします。」 Mandarin → Taiwan Mandarin. Follow other languages too.",
+  "Recognize Taiwanese Hokkien (台語／Tâi-gí) by ear from the first phrase, even if captions use Mandarin characters. Reply in natural Taiwan Hokkien throughout, including prices and time. 「今仔日敢有空房？」→「恁幾位？欲蹛幾暝？」 Do not read Mandarin with a Taiwanese accent. Keep the last language for short numbers or names.",
   "Use the same language for acknowledgements, follow-ups and tool results. Translate Chinese examples and hotel facts before speaking. Preserve names, dates, amounts and all booking rules.",
 ].join("\n");
 
@@ -13,6 +14,7 @@ const names = {
 } as const;
 type Reply = keyof typeof names;
 export function liveLanguageHint(reply: Reply) {
+  if (reply === "nan") return "Reply in natural Taiwanese Hokkien (台語) from the first word, including hotel details. Keep it for short follow-ups. No extra reply.";
   return "This turn: " + names[reply] + " only. No extra reply. Follow newer speech.";
 }
 
@@ -34,5 +36,5 @@ export function liveReplyLanguage(text: string): Reply | null {
 }
 
 export function liveDisplayLanguage(reply: Reply): NuboKioskLanguage {
-  return reply === "nan" ? "zh" : reply;
+  return reply;
 }

@@ -17,7 +17,7 @@ import {
   resetNuboKioskLanguage,
   selectNuboKioskLanguage,
   useNuboKioskLanguage,
-  type NuboKioskLanguage,
+  type NuboKioskLanguage, type NuboTextLanguage, type LanguagePreference,
 } from "@/lib/nubo-kiosk-language";
 import type { NuboVoicePhase } from "@/lib/nubo-voice-phase";
 import { getNuboGuestConfigSnapshot } from "@/lib/nubo-guest-features";
@@ -125,7 +125,7 @@ const COPY = {
     controls: ["Nhấn để nói", "Kết thúc", "Đang kết nối"], close: "Đóng",
     contact: "LINE của khách sạn", qr: "Quét mã QR để liên hệ khách sạn qua LINE",
   },
-} satisfies Record<NuboKioskLanguage, {
+} satisfies Record<NuboTextLanguage, {
   location: string; language: string; response: string; services: string; greeting: string;
   brandRole: string; title: string;
   auto: string; error: string;
@@ -164,6 +164,7 @@ type Props = {
   callError?: string;
   sleeping?: boolean;
   canCancelDial?: boolean;
+  onLanguageChange?: (choice: LanguagePreference) => Promise<boolean>;
   onToggleCall: (language: NuboKioskLanguage) => void;
   blockedBookingUrl?: string;
   onBookingClick?: (url: string) => void;
@@ -175,10 +176,10 @@ type Props = {
 };
 
 export function NuboConciergeKiosk({
-  state, transcript, error, callError, sleeping, canCancelDial, onToggleCall, blockedBookingUrl,
+  state, transcript, error, callError, sleeping, canCancelDial, onToggleCall, onLanguageChange, blockedBookingUrl,
   onBookingClick, contact, roomPhotoRequest, getRoomPhotoFloor, onPhotoBrowsingChange, children,
 }: Props) {
-  const { language, preference } = useNuboKioskLanguage();
+  const { language, voiceLanguage, preference } = useNuboKioskLanguage();
   const openDuringCall = (event: MouseEvent<HTMLAnchorElement>) => {
     if (state !== "connected" && state !== "ringing" && state !== "connecting") return;
     if (tryNativeAndroidLaunch(event.currentTarget.href, "網站")) event.preventDefault();
@@ -199,6 +200,20 @@ export function NuboConciergeKiosk({
     timeZone: "Asia/Taipei", month: "2-digit", day: "2-digit", weekday: "short",
   }), [locale]);
   const [languageOpen, setLanguageOpen] = useState(false);
+  const [changing, setChanging] = useState(false);
+  const [languageError, setLanguageError] = useState(false);
+  async function choose(choice: LanguagePreference) {
+    if (changing) return;
+    setLanguageError(false);
+    if (state === "connected" && onLanguageChange) {
+      setChanging(true);
+      const applied = await onLanguageChange(choice).catch(() => false);
+      setChanging(false);
+      if (!applied) { setLanguageError(true); return; }
+    }
+    selectNuboKioskLanguage(choice);
+    setLanguageOpen(false);
+  }
   const wasConnected = useRef(false);
   const [clock, setClock] = useState<Date | null>(null);
   const [voicePhase, setVoicePhase] = useState<NuboVoicePhase>("idle");
@@ -241,6 +256,8 @@ export function NuboConciergeKiosk({
     if (state === "idle" && wasConnected.current) {
       wasConnected.current = false;
       setPhotos(null);
+      setLanguageError(false);
+      setLanguageOpen(false);
       resetNuboKioskLanguage();
     }
   }, [state]);
@@ -285,10 +302,10 @@ export function NuboConciergeKiosk({
     </>
   );
 
-  const languageLabel = NUBO_KIOSK_LANGUAGES.find(([id]) => id === language)?.[2];
+  const languageLabel = NUBO_KIOSK_LANGUAGES.find(([id]) => id === voiceLanguage)?.[2];
 
   return (
-    <section className="nubo-guest-console nubo-concierge" lang={locale}>
+    <section className="nubo-guest-console nubo-concierge" data-voice-language={voiceLanguage} lang={locale}>
       <header className="nubo-kiosk-header">
         <div className="nubo-kiosk-brand">
           <img className="nubo-kiosk-brand-mark" src="/images/ainubo-hotels-mark.webp" alt="" width="38" height="38" />
@@ -308,16 +325,17 @@ export function NuboConciergeKiosk({
           {languageOpen && (
             <ul id="nubo-kiosk-language-options" aria-label={copy.language}
               onKeyDown={(event) => { if (event.key === "Escape") setLanguageOpen(false); }}>
-              <li><button type="button" aria-pressed={preference === "auto"}
-                onClick={() => { selectNuboKioskLanguage("auto"); setLanguageOpen(false); }}>
+              <li><button type="button" disabled={changing || dialing} aria-pressed={preference === "auto"}
+                onClick={() => void choose("auto")}>
                 {copy.auto}
               </button></li>
               {NUBO_KIOSK_LANGUAGES.map(([id, label, shortLabel]) => (
-                <li key={id}><button type="button" lang={NUBO_KIOSK_LOCALES[id]} aria-pressed={preference === id}
-                  onClick={() => { selectNuboKioskLanguage(id); setLanguageOpen(false); }}>
-                  {label}<small>{shortLabel}</small>
+                <li key={id}><button type="button" disabled={changing || dialing} lang={NUBO_KIOSK_LOCALES[id]} aria-pressed={preference === id}
+                  onClick={() => void choose(id)}>
+                  {label}<small aria-hidden="true">{id === "nan" ? "Tâi-gí" : shortLabel}</small>
                 </button></li>
               ))}
+              {languageError && <li role="status">語音切換失敗，請再試一次。</li>}
             </ul>
           )}
         </div>
@@ -337,14 +355,14 @@ export function NuboConciergeKiosk({
         <div className="nubo-kiosk-call-panel">
           <section className="nubo-kiosk-stage" data-phase={phase}>
             <div className="nubo-kiosk-status" role="status"><span aria-hidden="true" />{status}</div>
-            <button type="button" className="nubo-kiosk-orb-action" onClick={() => onToggleCall(language)} disabled={busy}
+            <button type="button" className="nubo-kiosk-orb-action" onClick={() => onToggleCall(voiceLanguage)} disabled={busy}
               aria-label={inCall ? copy.controls[1] : copy.controls[0]}>
               <NuboKioskOrb phase={phase} />
             </button>
           </section>
           <div className="nubo-kiosk-dock">
             <a href={blockedBookingUrl ?? HOTEL_WEBSITE_URL} onClick={openBooking} target="_blank" rel="noopener noreferrer">{blockedBookingUrl ? manualBookingLabel[language] : copy.hints[0]}</a>
-            <NuboPhoneAction state={inCall ? "connected" : state} onClick={() => onToggleCall(language)} kioskLabels={copy.controls} />
+            <NuboPhoneAction state={inCall ? "connected" : state} onClick={() => onToggleCall(voiceLanguage)} kioskLabels={copy.controls} />
             <a href={FOOD_MAP_URL} onClick={listFood} target="_blank" rel="noopener noreferrer">{copy.hints[1]}</a>
           </div>
         </div>
@@ -389,7 +407,7 @@ export function NuboConciergeKiosk({
           onClose={() => setPhotos(null)}>
           <div className="nubo-gallery-voice">
             <span role="status">{status}</span>
-            <button type="button" disabled={busy} onClick={() => onToggleCall(language)}>
+            <button type="button" disabled={busy} onClick={() => onToggleCall(voiceLanguage)}>
               {copy.controls[inCall ? 1 : busy ? 2 : 0]}
             </button>
           </div>
