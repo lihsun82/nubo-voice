@@ -38,7 +38,7 @@ export default async function HomePage() {
       <NuboX1Entry>
         <img className="nubo-release-wordmark" src="/images/dunray-wordmark.png" alt="DUNRAY" width="143" height="27" />
         <img className="nubo-release-round-mark" src="/images/ainubo-hotels-mark.webp" alt="AINUBO HOTELS" width="32" height="32" />
-        <span>DUNRAY . AINUBO16.8V版</span>
+        <span>DUNRAY . AINUBO 1.69.5v版</span>
       </NuboX1Entry>
     </main>
   );

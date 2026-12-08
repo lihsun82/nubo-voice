@@ -26,7 +26,7 @@ const actionStyle: React.CSSProperties = {
 
 export function NuboLiveVoiceConsole({ room, onBackup }: Props) {
   const { handoff, link, resetLink } = useGuestBookingPage();
-  const [state, setState] = useState<"idle" | "connecting" | "connected" | "error">("idle");
+  const [state, setState] = useState<"idle" | "ringing" | "connecting" | "connected" | "error">("idle");
   const [transcript, setTranscript] = useState("");
   const [error, setError] = useState("");
   const [blocked, setBlocked] = useState(false);
@@ -57,7 +57,7 @@ export function NuboLiveVoiceConsole({ room, onBackup }: Props) {
     setBlocked(false);
     setError("");
     setTranscript("");
-    setState("connecting");
+    setState("ringing");
     notifyNuboVoicePhase("connecting");
     let lastSpeaker = "";
     let words = "";
@@ -85,6 +85,7 @@ export function NuboLiveVoiceConsole({ room, onBackup }: Props) {
 
     const stop = startLiveCall({
       player, room, language, browsing: () => browsing.current,
+      connecting() { setState("connecting"); },
       connected() {
         setState("connected");
         notifyNuboVoicePhase("listening");

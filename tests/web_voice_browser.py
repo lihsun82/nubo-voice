@@ -182,6 +182,21 @@ def run(browser, directory):
     # Negotiate real SDP and media tracks. Simulate the provider event stream
     # independently of the network so this also runs in sandboxes without UDP.
     rtc = """
+        window.dialEvents = [];
+        const play = HTMLMediaElement.prototype.play;
+        HTMLMediaElement.prototype.play = function() {
+          if (this.src.endsWith('/audio/nubo-guest-call-ring.mp3')) {
+            window.dialAudio = this;
+            dialEvents.push('play');
+            this.addEventListener('ended',()=>dialEvents.push('end'),{once:true,capture:true});
+          }
+          return play.call(this);
+        };
+        const request = window.fetch;
+        window.fetch = function(url,...rest) {
+          if (url==='/api/web-voice') dialEvents.push('offer');
+          return request.call(this,url,...rest);
+        };
         window.commands = [];
         window.emit = event => window.channel.onmessage({data:JSON.stringify(event)});
         const NativePC = window.RTCPeerConnection;
@@ -239,8 +254,19 @@ def run(browser, directory):
     page.wait_for_timeout(650)
     assert not page.evaluate("!!window.localMic")
     assert not (directory/"settings").exists()
+    for client in (page, guest):
+        assert "1.69.5v" in client.locator(".nubo-release-entry").inner_text()
+    button.click()
+    page.wait_for_function("window.dialAudio?.currentTime > 0.1 && window.localMic?.readyState==='live'")
+    button.click()
+    page.wait_for_function("dialAudio.paused && localMic.readyState==='ended'")
+    assert page.evaluate("dialEvents") == ["play"] and not (directory/"settings").exists()
+    page.evaluate("window.dialEvents=[]")
+    print("PASS hang up during dial stops guest sound and mic without opening a session",flush=True)
     button.click()
     page.wait_for_function("window.channel?.readyState==='open' && document.querySelector('[data-nubo-web-call] audio').srcObject")
+    four_rings = ["play","end","play","end","offer"]
+    assert page.evaluate("dialEvents") == four_rings, page.evaluate("dialEvents")
     session = json.loads((directory / "settings").read_text())
     assert session["model"] == "gpt-live-1.1" and session["audio"] == {"output":{"voice":"marin"}}
     assert all(v in session["instructions"] for v in ["1.09","音高 22","明亮度 3","頓挫感 56","NUBO"])
@@ -300,12 +326,17 @@ def run(browser, directory):
     web_button = guest.locator("[data-nubo-web-call] .nubo-kiosk-orb-action")
     web_button.click()
     guest.wait_for_function("window.channel?.readyState==='open'")
+    assert guest.evaluate("dialEvents") == four_rings, guest.evaluate("dialEvents")
+    assert page.evaluate("dialEvents") == four_rings * 2
+    print("PASS Web, X1 and redial complete two two-pulse clips before the Live offer", flush=True)
     assert json.loads((directory/"settings").read_text()) == x1_session
     concierge_checks(guest)
     web_button.click()
     guest.wait_for_function("window.localMic?.readyState==='ended' && window.command==='session.close'")
     assert not errors,errors
     print("PASS identical Web and X1 model, tuning and tools on next call, native phases, five-tap display and clean hang-up",flush=True)
+    # A broken audio CDN must not prevent a call or block provider error handling.
+    page.route("**/audio/nubo-guest-call-ring.mp3", lambda route:route.fulfill(status=404))
     (directory/"denied").touch()
     button.click()
     page.get_by_text("切換至原有聲線",exact=True).wait_for()

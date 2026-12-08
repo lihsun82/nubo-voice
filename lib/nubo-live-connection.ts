@@ -1,3 +1,4 @@
+import { playLiveDial } from "./nubo-call-tones";
 import type { NuboKioskLanguage } from "./nubo-kiosk-language";
 import { getNuboGuestConfigSnapshot } from "./nubo-guest-features";
 
@@ -25,6 +26,7 @@ type LiveCall = {
   player: HTMLAudioElement;
   room: string | null;
   language: NuboKioskLanguage;
+  connecting: () => void;
   connected: () => void;
   finished: (error?: string, offerBackup?: boolean) => void;
   caption: (speaker: "guest" | "assistant", delta: string) => void;
@@ -36,6 +38,11 @@ type LiveCall = {
 export function startLiveCall(call: LiveCall) {
   const { player, room, language } = call;
   const abort = new AbortController();
+  // Play synchronously on the tap. Prepare local WebRTC in parallel, but never
+  // start a paid session (or its automatic greeting) over the guest dial tone.
+  const dial = playLiveDial(abort.signal)
+    .catch(() => { /* A blocked or missing sound must not block a call. */ })
+    .then(() => { if (!abort.signal.aborted) call.connecting(); });
   let peer: RTCPeerConnection | undefined;
   let channel: RTCDataChannel | undefined;
   let microphone: MediaStream | undefined;
@@ -190,7 +197,7 @@ export function startLiveCall(call: LiveCall) {
       }
     };
     await pc.setLocalDescription(await pc.createOffer());
-    await gatherIce(pc, abort.signal);
+    await Promise.all([gatherIce(pc, abort.signal), dial]);
     if (ended) return;
     const response = await fetch("/api/web-voice", {
       method: "POST", cache: "no-store", redirect: "error", signal: abort.signal,

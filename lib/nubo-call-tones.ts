@@ -54,6 +54,21 @@ function playMedia(audio: HTMLAudioElement, url: string, timeout: number, signal
   });
 }
 
+// The original 2.6 s guest dial clip contains two pulses, including the gap
+// after the second one. Reuse the gesture-authorized player on mobile for both passes.
+export async function playLiveDial(signal: AbortSignal) {
+  if (signal.aborted) return;
+  const audio = new Audio();
+  try {
+    for (let pass = 0; pass < 2 && !signal.aborted; pass++) {
+      await playMedia(audio, RING_URL, 4800, signal);
+    }
+  } finally {
+    audio.removeAttribute("src");
+    audio.load();
+  }
+}
+
 export function playNuboCallTones() {
   return playMedia(new Audio(), RING_URL, 4000).catch(() => undefined);
 }
