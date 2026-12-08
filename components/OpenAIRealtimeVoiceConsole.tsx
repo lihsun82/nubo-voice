@@ -1,5 +1,7 @@
 "use client";
 
+import { callMeter, estimate } from "@/lib/nubo-call-meter";
+
 import { ROOM_PHOTO_TOOL, ROOM_PHOTO_GUIDANCE, type RoomPhotoRequest } from "@/lib/nubo-room-photos";
 
 import { BOOKING_FLOW, BOOKING_HANDOFF_TOOL, inventoryPurpose } from "@/lib/nubo-booking-handoff";
@@ -150,6 +152,7 @@ export function OpenAIRealtimeVoiceConsole({
   const [roomPhotoRequest, setRoomPhotoRequest] = useState<RoomPhotoRequest | null>(null);
   const peerRef = useRef<RTCPeerConnection | null>(null);
   const channelRef = useRef<RTCDataChannel | null>(null);
+  const usageRef = useRef<ReturnType<typeof callMeter> | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const ecoGateRef = useRef<NuboRealtimeEcoGate | null>(null);
@@ -214,6 +217,8 @@ export function OpenAIRealtimeVoiceConsole({
     connectGuardRef.current = false;
     closingRef.current = true;
     sendEvent({ type: "response.cancel" });
+    usageRef.current?.finish("stop");
+    usageRef.current = null;
     channelRef.current?.close();
     peerRef.current?.close();
     await ecoGateRef.current?.destroy();
@@ -434,6 +439,8 @@ export function OpenAIRealtimeVoiceConsole({
     }
 
     connectGuardRef.current = true;
+    usageRef.current?.finish("superseded");
+    usageRef.current = null;
     const epoch = connectionEpochRef.current + 1;
     connectionEpochRef.current = epoch;
     bookingHandoff.reset();
@@ -506,6 +513,7 @@ export function OpenAIRealtimeVoiceConsole({
           peer.connectionState === "disconnected"
         ) {
           connectGuardRef.current = false;
+          if (peer.connectionState === "failed") usageRef.current?.finish("error");
           setState("error");
           setError("即時語音連線中斷，請重新啟動 NUBO。");
         }
@@ -543,6 +551,18 @@ export function OpenAIRealtimeVoiceConsole({
 
       const channel = peer.createDataChannel("oai-events");
       channelRef.current = channel;
+      // Only /openai-test passes previewAccess. Do not touch the regular kiosk.
+      const meter = previewAccess ? callMeter("realtime", summary => {
+        const body = JSON.stringify(summary);
+        void fetch("/api/sandbox-voice-usage", {
+          method: "POST", keepalive: true, redirect: "error", mode: "same-origin",
+          headers: { "Content-Type": "application/json", "X-Nubo-Voice-Access": previewAccess },
+          body,
+        }).catch(() => undefined);
+        console.info("[nubo.sandbox.voice.usage.v1]", { ...summary, ...estimate(summary) });
+      }) : null;
+      usageRef.current = meter;
+      if (meter) channel.addEventListener("close", () => meter.finish("closed"), { once: true });
 
       // The cloud /api/realtime-token proxy intentionally constructs a minimal
       // session and does not carry browser-provided tools. Register them over
@@ -566,7 +586,9 @@ export function OpenAIRealtimeVoiceConsole({
       channel.onmessage = (message) => {
         if (connectionEpochRef.current !== epoch) return;
         try {
-          handleRealtimeEvent(JSON.parse(message.data));
+          const parsed = JSON.parse(message.data);
+          meter?.observe(parsed);
+          handleRealtimeEvent(parsed);
         } catch {
           // Ignore unknown non-JSON data channel messages.
         }
@@ -645,6 +667,7 @@ export function OpenAIRealtimeVoiceConsole({
     } catch (cause) {
       if (connectionEpochRef.current !== epoch) return;
       connectGuardRef.current = false;
+      usageRef.current?.finish("error");
       await disconnect();
       setState("error");
       setError(cause instanceof Error ? cause.message : "即時語音啟動失敗");
