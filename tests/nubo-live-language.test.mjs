@@ -1,36 +1,25 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { attachLiveLanguage, trackLiveLanguage } from "../lib/nubo-live-language-server.ts";
-import { liveReplyLanguage } from "../lib/nubo-live-language.ts";
+import { attachLiveLanguage, setLiveLanguage } from "../lib/nubo-live-language-server.ts";
+import { LIVE_LANGUAGE_RULE, LIVE_TURN_RULE, liveReplyLanguage } from "../lib/nubo-live-language.ts";
 
 const guest = (delta, event_id, start_ms=0) =>
   ({ type: "session.input_transcript.delta", delta, event_id, start_ms, end_ms: start_ms + 200 });
 const answer = { type: "session.output_transcript.delta", delta: "歡迎光臨。" };
 
-test("first clear fragment selects the spoken answer before output, without replaying guest text", () => {
-  const sent = [];
-  const read = trackLiveLanguage(s => sent.push(JSON.parse(s)));
-  read(answer);
-  read(guest("私", "a"));
-  assert.equal(sent.length,0);
-  read(guest("はリー", "b"));
-  assert.match(sent[0].content, /Japanese/);
-  read(guest("ですね", "c"));
-  read(guest("ですね", "c"));
-  read(answer);
-  read(guest("Hello", "d"));
-  assert.match(sent[1].content, /English/);
-  read(guest(", I'm Lee.", "e"));
-  read(answer);
-  read(guest("請問幾點退房", "f"));
-  assert.match(sent[2].content, /Taiwan Mandarin/);
-  assert.equal(sent.length,3);
-  for (const msg of sent) {
-    assert.equal(msg.type, "session.instructions.append");
-    assert.equal(msg.delegation_id, null);
-    assert.doesNotMatch(msg.content,/リー|Lee|退房/);
-  }
+test("automatic language follows audio from the first word with no second instruction", () => {
+  assert.match(LIVE_LANGUAGE_RULE, /first word/);
+  assert.match(LIVE_LANGUAGE_RULE, /Taiwanese Hokkien/);
+  assert.match(LIVE_TURN_RULE, /一秒內/);
+  assert.match(LIVE_TURN_RULE, /おはようございます/);
+  assert.match(LIVE_TURN_RULE, /私はですね/);
+  assert.match(LIVE_TURN_RULE, /先讓對方說完/);
+  assert.equal(liveReplyLanguage("私"),null);
+  assert.equal(liveReplyLanguage("私はリー"),"ja");
+  assert.equal(liveReplyLanguage("おはよう"),"ja");
+  assert.equal(liveReplyLanguage("Hel"),null);
+  assert.equal(liveReplyLanguage("Hello"),"en");
 });
 
 test("follow clear first turns and explicit language requests; avoid weak cues", () => {
@@ -43,21 +32,6 @@ test("follow clear first turns and explicit language requests; avoid weak cues",
   ]) for (const text of examples) assert.equal(liveReplyLanguage(text),lang,text);
 });
 
-test("a pause separates guest turns, repeated fragments and filler don't start a reply", () => {
-  const sent = [];
-  const read = trackLiveLanguage(x => sent.push(JSON.parse(x).content));
-  read(guest("Hel", "a"));
-  read(guest("lo", "b",200));
-  read(guest("こんにちは", "c",2200));
-  read(guest("lo", "b",200));
-  read(answer);
-  read(guest("201", "d",4000));
-  read(guest("こんにちは", "e",6000));
-  assert.equal(sent.length,2);
-  assert.match(sent[0],/English/);
-  assert.match(sent[1],/Japanese/);
-});
-
 test("trusted sideband uses only its own session and ignores audio, malformed data and tool output", () => {
   const ws = new EventEmitter();
   ws.readyState = 1;
@@ -66,9 +40,9 @@ test("trusted sideband uses only its own session and ignores audio, malformed da
   ws.close = () => {ws.readyState=3;ws.emit("close")};
   ws.terminate = ws.close;
   let url, auth;
-  attachLiveLanguage("example/id","test-only",(u,opts) => {
+  const handle = attachLiveLanguage("example/id","test-only",(u,opts) => {
     url=u;auth=opts.headers.Authorization;return ws;
-  });
+  }, "paired-A");
   assert.equal(url,"wss://api.openai.com/v1/live/sessions/example%2Fid/attach");
   assert.equal(auth,"Bearer test-only");
   const emit = obj => ws.emit("message",Buffer.from(JSON.stringify(obj)),false);
@@ -79,10 +53,30 @@ test("trusted sideband uses only its own session and ignores audio, malformed da
   assert.equal(sent.length,0);
   emit(guest("私はリーですね","one"));
   emit(guest("私はリーですね","one"));
-  assert.equal(sent.length,1);
+  emit({type:"session.output_transcript.delta",delta:"おは"});
+  // Late input while the response is already on the wire must not interrupt.
+  emit(guest("おはようございます","late",2200));
+  emit(guest("Hello, I'm Lee","two",4200));
+  emit(guest("今仔日敢有空房？","three",6200));
+  emit(guest("請用中文回答","four",8200));
+  assert.deepEqual(sent,[]);
+  assert.equal(setLiveLanguage(handle,"other-device","ja"),false);
+  assert.equal(setLiveLanguage(handle,"paired-A","ja"),true);
+  assert.equal(setLiveLanguage(handle,"paired-A","nan"),true);
+  emit(guest("請問幾點退房？","normalized",11000));
+  assert.equal(setLiveLanguage(handle,"paired-A","auto"),true);
+  assert.equal(sent.length,3);
   assert.match(sent[0].content,/Japanese/);
+  assert.match(sent[1].content,/Taiwanese Hokkien/);
+  assert.match(sent[2].content,/Resume following/);
+  for (const msg of sent) {
+    assert.equal(msg.type, "session.instructions.append");
+    assert.equal(msg.delegation_id, null);
+    assert.doesNotMatch(msg.content,/リー|Lee|退房|空房/);
+  }
   emit({type:"session.closed"});
   assert.equal(ws.readyState,3);
+  assert.equal(setLiveLanguage(handle,"paired-A","auto"),false);
   assert.doesNotThrow(()=>attachLiveLanguage(null,"unused",()=>assert.fail()));
 });
 
@@ -98,30 +92,19 @@ test("Taiwanese hotel speech, romanization and direct requests switch without tr
   assert.equal(liveReplyLanguage("201"),null);
 });
 
-test("automatic Taigi follows the first clear fragment and changes back without another call", () => {
-  const sent=[];
-  const read=trackLiveLanguage(s=>sent.push(JSON.parse(s).content));
-  read(guest("今仔","start")); read(guest("日敢有空房？","next"));
-  assert.equal(sent.length,1);
-  assert.match(sent[0],/Taiwanese Hokkien/);
-  read(answer);read(guest("201","num"));read(answer);read(guest("一暝","stay"));
-  assert.equal(sent.length,1);
-  read(answer);read(guest("請問幾點退房？","change"));
-  assert.match(sent[1],/Taiwan Mandarin/);
-});
-
-test("manual Taigi resists normalized captions but releases for explicit switches or auto", () => {
-  const sent=[];
-  const read=trackLiveLanguage(s=>sent.push(JSON.parse(s).content),"nan");
-  read(guest("請問幾點退房？","forgiving"));
-  assert.equal(sent.length,0);
-  read(answer);read(guest("請用中文回答","release"));
-  assert.match(sent.at(-1),/Taiwan Mandarin/);
-  assert.ok(read.choose("nan"));
-  assert.match(sent.at(-1),/Taiwanese Hokkien/);
-  read(guest("こんにちは","foreign"));
-  assert.match(sent.at(-1),/Japanese/);
-  assert.ok(read.choose("auto"));
-  read(guest("請問有房間嗎","auto"));
-  assert.match(sent.at(-1),/Taiwan Mandarin/);
+test("per-call manual limit survives incoming transcripts and resets on a new call", () => {
+  for (let run = 0; run < 2; run++) {
+    const ws = new EventEmitter();
+    ws.readyState = 1;
+    const sent = [];
+    ws.send = text => sent.push(JSON.parse(text));
+    const handle = attachLiveLanguage("mock","test",()=>ws,"paired");
+    for (let i = 0; i < 64; i++) {
+      assert.ok(setLiveLanguage(handle,"paired",i % 2 ? "en" : "zh"));
+      ws.emit("message",Buffer.from(JSON.stringify(guest("今仔日敢有空房？",String(i)))),false);
+    }
+    assert.equal(setLiveLanguage(handle,"paired","auto"),false);
+    assert.equal(sent.length,64);
+    ws.emit("close");
+  }
 });

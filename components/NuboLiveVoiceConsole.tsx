@@ -11,7 +11,7 @@ import { liveDisplayLanguage, liveReplyLanguage } from "@/lib/nubo-live-language
 import { createLiveFarewellGate } from "@/lib/nubo-live-farewell";
 import { startLiveCall } from "@/lib/nubo-live-connection";
 import { webVoiceTools } from "@/lib/nubo-live-tools";
-import { notifyNuboVoicePhase } from "@/lib/nubo-voice-phase";
+import { notifyNuboVoicePhase, syncNuboLivePlaybackPhase } from "@/lib/nubo-voice-phase";
 import { loadGuestBookingLink, useGuestBookingPage } from "@/lib/use-guest-booking-page";
 import { stayRequest, stayAnswer } from "@/lib/nubo-live-stay";
 import { showNearby } from "@/lib/nubo-live-nearby";
@@ -30,6 +30,8 @@ export function NuboLiveVoiceConsole({ room, onBackup }: Props) {
   const { handoff, link, resetLink } = useGuestBookingPage();
   const [state, setState] = useState<"idle" | "ringing" | "connecting" | "connected" | "error">("idle");
   const [transcript, setTranscript] = useState("");
+  const [guestCaption, setGuestCaption] = useState(false);
+  const [timing, setTiming] = useState("");
   const [error, setError] = useState("");
   const [blocked, setBlocked] = useState(false);
   const [backup, setBackup] = useState(false);
@@ -60,6 +62,11 @@ export function NuboLiveVoiceConsole({ room, onBackup }: Props) {
     setBlocked(false);
     setError("");
     setTranscript("");
+    setGuestCaption(false);
+    const timingEnabled = new URLSearchParams(window.location.search).get("voiceTiming") === "1";
+    setTiming(timingEnabled ? "回應計時中" : "");
+    let samples = 0;
+    let playing = false;
     setState("ringing");
     notifyNuboVoicePhase("connecting");
     let lastSpeaker = "";
@@ -82,8 +89,7 @@ export function NuboLiveVoiceConsole({ room, onBackup }: Props) {
         recordNuboQuestion(words.trim());
       } else if (lastSpeaker === "assistant") {
         handoff.endReply();
-        handoff.playback(false);
-        notifyNuboVoicePhase("listening");
+        if (!playing) handoff.playback(false);
       }
       lastSpeaker = "";
       words = "";
@@ -94,8 +100,24 @@ export function NuboLiveVoiceConsole({ room, onBackup }: Props) {
       connecting() { setState("connecting"); },
       connected() {
         setState("connected");
-        notifyNuboVoicePhase("listening");
+        syncNuboLivePlaybackPhase(false);
       },
+      playback(active) {
+        if (stopping) return;
+        playing = active;
+        syncNuboLivePlaybackPhase(active);
+        // The existing booking handoff still needs the end of the transcript
+        // AND the end of audible playback. A pause alone must not open a page.
+        if (active) {
+          handoff.playback(true);
+          handoff.spoken();
+        } else if (lastSpeaker !== "assistant") handoff.playback(false);
+      },
+      timing: timingEnabled ? ms => {
+        if (stopping) return;
+        const value = ms === "overlap" ? "可能重疊" : "約 " + (ms / 1000).toFixed(1) + " 秒";
+        setTiming("第 " + (++samples) + " 次回應 · " + value);
+      } : undefined,
       blocked() { setBlocked(true); },
       caption(speaker, delta) {
         if (stopping) return;
@@ -108,6 +130,7 @@ export function NuboLiveVoiceConsole({ room, onBackup }: Props) {
         lastDelta = Date.now();
         lastSpeaker = speaker;
         words = (words + delta).slice(-1600);
+        setGuestCaption(speaker === "guest");
         setTranscript(words);
         if (speaker === "guest") {
           farewell.input(delta);
@@ -115,11 +138,9 @@ export function NuboLiveVoiceConsole({ room, onBackup }: Props) {
           const reply = liveReplyLanguage(words);
           if (reply) reportNuboKioskSpeech(words, undefined, liveDisplayLanguage(reply));
           handoff.guestTranscript(words);
-          notifyNuboVoicePhase("listening");
         } else {
           handoff.replyTranscript(delta);
           if (!player.paused) handoff.spoken();
-          notifyNuboVoicePhase("speaking");
         }
         clearTimeout(flushTimer);
         flushTimer = window.setTimeout(flush, speaker === "guest" ? 1200 : 1450);
@@ -184,6 +205,8 @@ export function NuboLiveVoiceConsole({ room, onBackup }: Props) {
         setBlocked(false);
         setPhoto(null);
         setTranscript("");
+        setGuestCaption(false);
+        if (timingEnabled && !samples) setTiming("未測得可配對的語音");
         setError(message || "");
         setBackup(Boolean(useBackup));
         setState(message ? "error" : "idle");
@@ -202,7 +225,7 @@ export function NuboLiveVoiceConsole({ room, onBackup }: Props) {
   }
 
   return <div data-nubo-web-call="live" style={{ display: "contents" }}>
-    <NuboConciergeKiosk state={state} transcript={transcript} callError={error} canCancelDial
+    <NuboConciergeKiosk state={state} transcript={transcript} guestCaption={guestCaption} callError={error} canCancelDial
       onLanguageChange={choice => liveCall.current?.chooseLanguage(choice) ?? Promise.resolve(false)}
       onToggleCall={toggle} roomPhotoRequest={photo} onPhotoBrowsingChange={browse}
       blockedBookingUrl={link.blocked ? link.url : undefined} onBookingClick={url => handoff.manual(url)}
@@ -210,6 +233,9 @@ export function NuboLiveVoiceConsole({ room, onBackup }: Props) {
       <NuboQuestionHistory />
     </NuboConciergeKiosk>
     <audio autoPlay hidden ref={audio} />
+    {timing && <output data-nubo-timing style={{ ...actionStyle, pointerEvents: "none", padding: "6px 12px", fontSize: 14 }}>
+      {timing}
+    </output>}
     {blocked && <button type="button" style={actionStyle} onClick={() => {
       void audio.current?.play().then(() => setBlocked(false)).catch(() => setBlocked(true));
     }}>開啟通話聲音</button>}

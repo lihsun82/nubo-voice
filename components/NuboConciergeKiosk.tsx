@@ -31,7 +31,7 @@ type CallState = "idle" | "ringing" | "connecting" | "connected" | "error";
 
 const COPY = {
   zh: {
-    location: "台中錦新館", language: "介面語言", response: "AI 管家回覆", services: "快捷禮賓服務",
+    guest: "您說", location: "台中錦新館", language: "介面語言", response: "AI 管家回覆", services: "快捷禮賓服務",
     brandRole: "AI 智慧禮賓", title: "AINUBO 新寶智慧酒店",
     auto: "自動跟隨語音", error: "NUBO 暫時無法處理，請再試一次或聯絡飯店。",
     greeting: "您好，我是您的智慧管家 NUBO。請問今天需要什麼服務？",
@@ -50,7 +50,7 @@ const COPY = {
     contact: "飯店官方 LINE", qr: "掃描 QR Code 聯絡新寶智慧酒店官方 LINE",
   },
   en: {
-    location: "Taichung Jinxin", language: "Interface language", response: "AI Assistant Response", services: "Quick Concierge Actions",
+    guest: "You said", location: "Taichung Jinxin", language: "Interface language", response: "AI Assistant Response", services: "Quick Concierge Actions",
     brandRole: "AI CONCIERGE", title: "AINUBO Hotel AI Concierge",
     auto: "Follow spoken language", error: "NUBO couldn’t complete the request. Please try again or contact the hotel.",
     greeting: "Hello, I’m NUBO, your smart hotel concierge. How may I help?",
@@ -69,7 +69,7 @@ const COPY = {
     contact: "Official Hotel LINE", qr: "Scan to contact the hotel on LINE",
   },
   ja: {
-    location: "台中錦新館", language: "表示言語", response: "AI コンシェルジュの回答", services: "クイックサービス",
+    guest: "お客様の発話", location: "台中錦新館", language: "表示言語", response: "AI コンシェルジュの回答", services: "クイックサービス",
     brandRole: "AI コンシェルジュ", title: "AINUBO ホテルの AI コンシェルジュ",
     auto: "会話の言語に合わせる", error: "ただいま対応できません。もう一度お試しいただくか、ホテルへお問い合わせください。",
     greeting: "こんにちは。スマートコンシェルジュの NUBO です。ご用件をお聞かせください。",
@@ -88,7 +88,7 @@ const COPY = {
     contact: "ホテル公式 LINE", qr: "QR コードを読み取ってホテルの LINE に連絡",
   },
   ko: {
-    location: "타이중 진신관", language: "화면 언어", response: "AI 컨시어지 답변", services: "빠른 서비스",
+    guest: "고객님 말씀", location: "타이중 진신관", language: "화면 언어", response: "AI 컨시어지 답변", services: "빠른 서비스",
     brandRole: "AI 컨시어지", title: "AINUBO 호텔 AI 컨시어지",
     auto: "대화 언어에 맞추기", error: "요청을 처리하지 못했습니다. 다시 시도하거나 호텔에 문의해 주세요.",
     greeting: "안녕하세요. 스마트 호텔 컨시어지 NUBO입니다. 무엇을 도와드릴까요?",
@@ -107,7 +107,7 @@ const COPY = {
     contact: "호텔 공식 LINE", qr: "QR 코드를 스캔하여 LINE으로 호텔에 연락",
   },
   vi: {
-    location: "Taichung Jinxin", language: "Ngôn ngữ giao diện", response: "NUBO trả lời", services: "Dịch vụ nhanh",
+    guest: "Bạn nói", location: "Taichung Jinxin", language: "Ngôn ngữ giao diện", response: "NUBO trả lời", services: "Dịch vụ nhanh",
     brandRole: "LỄ TÂN AI", title: "Lễ tân AI của khách sạn AINUBO",
     auto: "Theo ngôn ngữ đang nói", error: "NUBO chưa xử lý được yêu cầu. Vui lòng thử lại hoặc liên hệ khách sạn.",
     greeting: "Xin chào, tôi là NUBO, trợ lý lễ tân của quý khách. Tôi có thể giúp gì cho quý khách?",
@@ -126,7 +126,7 @@ const COPY = {
     contact: "LINE của khách sạn", qr: "Quét mã QR để liên hệ khách sạn qua LINE",
   },
 } satisfies Record<NuboTextLanguage, {
-  location: string; language: string; response: string; services: string; greeting: string;
+  guest: string; location: string; language: string; response: string; services: string; greeting: string;
   brandRole: string; title: string;
   auto: string; error: string;
   phases: string[]; ring: string; sleeping: string; cards: Array<[string, string]>; hints: [string, string];
@@ -160,6 +160,7 @@ function Icon({ name }: { name: keyof typeof ICONS }) {
 type Props = {
   state: CallState;
   transcript?: string;
+  guestCaption?: boolean;
   error?: string;
   callError?: string;
   sleeping?: boolean;
@@ -176,7 +177,7 @@ type Props = {
 };
 
 export function NuboConciergeKiosk({
-  state, transcript, error, callError, sleeping, canCancelDial, onToggleCall, onLanguageChange, blockedBookingUrl,
+  state, transcript, guestCaption, error, callError, sleeping, canCancelDial, onToggleCall, onLanguageChange, blockedBookingUrl,
   onBookingClick, contact, roomPhotoRequest, getRoomPhotoFloor, onPhotoBrowsingChange, children,
 }: Props) {
   const { language, voiceLanguage, preference } = useNuboKioskLanguage();
@@ -374,7 +375,7 @@ export function NuboConciergeKiosk({
 
         <div className="nubo-kiosk-details">
           <section className="nubo-kiosk-response" aria-labelledby="nubo-kiosk-response-title">
-            <h2 id="nubo-kiosk-response-title"><Icon name="sparkle" />{copy.response}</h2>
+            <h2 id="nubo-kiosk-response-title"><Icon name="sparkle" />{guestCaption && transcript && !failure ? copy.guest : copy.response}</h2>
             <p className="voice-transcript" role={failure ? "alert" : undefined}>
               {failure || transcript || (state === "idle" ? copy.greeting : status)}
             </p>

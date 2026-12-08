@@ -1,11 +1,20 @@
 import { detectNuboGuestReplyLanguage, requestedLanguage, type NuboKioskLanguage } from "./nubo-spoken-language.ts";
 
 export const LIVE_LANGUAGE_RULE = [
-  "The opening language is for the welcome ONLY. From the first guest utterance, answer in the guest's current language from the first word. Switch immediately, even during the greeting, without announcing the switch or asking permission.",
+  "The opening language is for the welcome ONLY. From the first guest utterance, answer in the guest's current language from the first word. Follow the audio directly, even if the guest starts during the welcome. Never wait for a text cue, announce a language change, repeat the welcome or restart a reply because of a caption.",
   "An explicit language request wins. Otherwise follow the latest clear speech, including a short introduction. A name, number, brand or filler alone does not switch languages.",
   "English in → natural American English only. 日本語には最初の一言から自然な敬語で答える。「こんにちは」→「こんにちは。ご用件をお伺いします。」 Mandarin → Taiwan Mandarin. Follow other languages too.",
   "Recognize Taiwanese Hokkien (台語／Tâi-gí) by ear from the first phrase, even if captions use Mandarin characters. Reply in natural Taiwan Hokkien throughout, including prices and time. 「今仔日敢有空房？」→「恁幾位？欲蹛幾暝？」 Do not read Mandarin with a Taiwanese accent. Keep the last language for short numbers or names.",
   "Use the same language for acknowledgements, follow-ups and tool results. Translate Chinese examples and hotel facts before speaking. Preserve names, dates, amounts and all booking rules.",
+].join("\n");
+
+// GPT-Live owns turn taking. These are conversational targets, never a timeout
+// that commits a partial utterance, sends a second response or cuts off audio.
+export const LIVE_TURN_RULE = [
+  "像親切俐落的真人櫃檯。聽完整句就自然接話，簡單問候或已知答案力求一秒內直接開口，不等旅客重說。不要用填充詞搶先出聲，不唸時間目標。",
+  "遇到完整問候就用對方的語言簡短回應一次。例：おはようございます → おはようございます。ご用件を伺います。簡單問候和館內已知資訊直接答，不必查詢。",
+  "聽到半句（我想要訂…、私はですね…、I'd like to…）、正在報日期或自我修正，先讓對方說完。若停頓明顯拉長而意思仍未完整，用同語言溫和追問一次。別替旅客猜條件或提前操作。",
+  "旅客插話更正、提問或要求停下，立即讓他說完再接續。簡短附和、背景聲和回音不算新需求，維持原句，不重播。房況、價格和需查證的事仍依工具規則處理。",
 ].join("\n");
 
 const names = {
@@ -15,11 +24,11 @@ const names = {
 type Reply = keyof typeof names;
 export function liveLanguageHint(reply: Reply) {
   if (reply === "nan") return "Reply in natural Taiwanese Hokkien (台語) from the first word, including hotel details. Keep it for short follow-ups. No extra reply.";
-  return "This turn: " + names[reply] + " only. No extra reply. Follow newer speech.";
+  return "For the next reply use " + names[reply] + ". Do not start a reply just for this change. Follow subsequent clear speech.";
 }
 
 // Live sends fragments, not completed sentences. Keep ambiguous prefixes out of
-// the steering channel, especially Han characters shared by Mandarin and Japanese.
+// the display language decision, especially Han characters shared by Mandarin and Japanese.
 export function liveReplyLanguage(text: string): Reply | null {
   const value = text.normalize("NFKC").trim().toLowerCase();
   const requested = requestedLanguage(value);

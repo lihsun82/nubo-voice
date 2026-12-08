@@ -31,10 +31,7 @@ side.on("connection", (socket,req) => {
   socket.on("message", data => {
     sent.push(JSON.parse(data));
     fs.writeFileSync(dir+"/last_hint",JSON.stringify(sent.at(-1)));
-    if (sent.length === 3) {
-      fs.writeFileSync(dir+"/language", JSON.stringify(sent));
-      // Keep this call open for in-call menu selections.
-    }
+    fs.writeFileSync(dir+"/language", JSON.stringify(sent));
   });
   const push = (delta, id, speaker="input") =>
     socket.send(JSON.stringify({type:"session."+speaker+"_transcript.delta",event_id:id,delta}));
@@ -42,6 +39,7 @@ side.on("connection", (socket,req) => {
   push("私","1"); push("はリー","2"); push("ですね","3"); push("ですね","3");
   push("こんにちは","4","output"); push("Hello, I'm Lee","5");
   push("Hello","6","output"); push("請問幾點退房？","7");
+  fs.writeFileSync(dir+"/side_ready","yes");
 });
 require("node:https").request = opts => {
   if (opts.host !== "api.openai.com" || opts.path !== "/v1/live/sessions/local/attach")
@@ -71,6 +69,8 @@ global.fetch = async (input, init) => {
 ANSWER = """async sdp => {
   const pc = window.other = new RTCPeerConnection();
   const mic = await navigator.mediaDevices.getUserMedia({audio:true});
+  // Keep the remote test source quiet until the explicit playback check.
+  mic.getAudioTracks()[0].enabled = false;
   pc.addTrack(mic.getAudioTracks()[0], mic);
   await pc.setRemoteDescription({type:'offer',sdp});
   await pc.setLocalDescription(await pc.createAnswer());
@@ -260,6 +260,10 @@ def run(browser, directory):
         window.emit = event => window.channel.onmessage({data:JSON.stringify(event)});
         const NativePC = window.RTCPeerConnection;
         window.RTCPeerConnection = class extends NativePC {
+          // Deterministic level samples also work in CI without a UDP route.
+          async getStats() {
+            return new Map([["remote",{id:"remote",type:"inbound-rtp",kind:"audio",audioLevel:window.testLevel ?? 0}]]);
+          }
           createDataChannel(name) {
             super.createDataChannel(name);
             window.channel = {
@@ -321,7 +325,7 @@ def run(browser, directory):
     assert not page.evaluate("!!window.localMic")
     assert not (directory/"settings").exists()
     for client in (page, guest):
-        assert "1.71V" in client.locator(".nubo-release-entry").inner_text()
+        assert "1.72V" in client.locator(".nubo-release-entry").inner_text()
     def pick(client,code):
         client.locator(".nubo-kiosk-language > button").click()
         menu=client.locator("#nubo-kiosk-language-options")
@@ -362,13 +366,13 @@ def run(browser, directory):
     assert "welcome ONLY" in session["instructions"] and "僅開場使用" in session["input"][0]["content"][0]["text"]
     assert "session.instructions.append" not in session["client"]["data_channel"]["allowed_client_events"]
     for _ in range(60):
-        if (directory/"language").exists(): break
+        if (directory/"side_ready").exists(): break
         time.sleep(.05)
-    hints=json.loads((directory/"language").read_text())
-    assert len(hints)==3
-    for hint,lang in zip(hints,["Japanese","English","Taiwan Mandarin"]):
-        assert hint["type"]=="session.instructions.append" and lang in hint["content"]
-    print("PASS built server steers the same Live session through a private mock websocket",flush=True)
+    assert (directory/"side_ready").exists()
+    assert "一秒內" in session["instructions"] and "先讓對方說完" in session["instructions"]
+    page.wait_for_timeout(350)
+    assert not (directory/"language").exists()
+    print("PASS automatic switches do not inject a second instruction into speech",flush=True)
     tools = [t["name"] for t in session["delegation"]["responses"]["tools"]]
     assert "end_voice_call" in tools
     assert "pms_check_availability" in tools and "show_room_photos" in tools and "get_weather" in tools
@@ -377,6 +381,23 @@ def run(browser, directory):
         client.evaluate("""parts=>parts.forEach(delta=>emit({type:'session.input_transcript.delta',delta}))""",parts)
         client.wait_for_function("locale=>document.documentElement.lang===locale",arg=locale,timeout=850)
         client.evaluate("""()=>emit({type:'session.output_transcript.delta',delta:'…'})""")
+    page.evaluate("""() => {
+        emit({type:'session.input_transcript.delta',delta:'おはよう'});
+        emit({type:'session.input_transcript.delta',delta:'ございます',event_id:'one'});
+        emit({type:'session.input_transcript.delta',delta:'ございます',event_id:'one'});
+    }""")
+    page.get_by_text("おはようございます",exact=True).wait_for()
+    page.get_by_text("お客様の発話",exact=True).wait_for()
+    page.evaluate("""()=>emit({type:'session.output_transcript.delta',delta:'おは'})""")
+    page.wait_for_timeout(300)
+    assert page.locator(".nubo-kiosk-stage").get_attribute("data-phase")=="listening"
+    page.evaluate("window.testLevel=.08")
+    page.locator('.nubo-kiosk-stage[data-phase="speaking"]').wait_for(timeout=1100)
+    page.wait_for_timeout(1550)
+    assert page.locator(".nubo-kiosk-stage").get_attribute("data-phase")=="speaking"
+    page.evaluate("window.testLevel=0")
+    page.locator('.nubo-kiosk-stage[data-phase="listening"]').wait_for(timeout=1000)
+    assert not (directory/"language").exists()
     switch_language(page,["私","はリー","ですね"],"ja")
     switch_language(page,["201"],"ja")
     switch_language(page,["Hello, I'm Lee"],"en")

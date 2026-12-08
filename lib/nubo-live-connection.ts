@@ -1,3 +1,4 @@
+import { monitorLivePlayback, type VoiceGap } from "./nubo-live-playback";
 import { playLiveDial } from "./nubo-call-tones";
 import type { NuboKioskLanguage, LanguagePreference } from "./nubo-kiosk-language";
 import { getNuboGuestConfigSnapshot } from "./nubo-guest-features";
@@ -29,6 +30,8 @@ type LiveCall = {
   connecting: () => void;
   connected: () => void;
   finished: (error?: string, offerBackup?: boolean) => void;
+  playback: (active: boolean) => void;
+  timing?: (ms: VoiceGap) => void;
   caption: (speaker: "guest" | "assistant", delta: string) => void;
   execute: (name: string, args: Record<string, unknown>, id: string) => Promise<unknown>;
   browsing: () => boolean;
@@ -47,6 +50,7 @@ export function startLiveCall(call: LiveCall) {
   let peer: RTCPeerConnection | undefined;
   let channel: RTCDataChannel | undefined;
   let microphone: MediaStream | undefined;
+  let meter: ReturnType<typeof monitorLivePlayback> | undefined;
   let ready = false;
   let ended = false;
   let closing = false;
@@ -56,9 +60,12 @@ export function startLiveCall(call: LiveCall) {
   let lastActivity = Date.now();
   let inFlight = 0;
   const completed = new Set<string>();
+  const captionIds = new Set<string>();
   const connectionError = "語音連線中斷，請重新撥打。";
 
   function silence() {
+    meter?.stop();
+    meter = undefined;
     microphone?.getTracks().forEach(track => track.stop());
     player.pause();
     player.srcObject = null;
@@ -181,11 +188,18 @@ export function startLiveCall(call: LiveCall) {
         clearTimeout(timer);
         idle = window.setInterval(checkIdle, 2000);
         call.connected();
+        meter = monitorLivePlayback(pc, player, call.playback, call.timing);
       } else if (event?.type === "error" || event?.type === "session.error") {
         finish("語音服務暫時無法使用。", true);
       } else if (ready && (event?.type === "session.input_transcript.delta" ||
                    event?.type === "session.output_transcript.delta") && typeof event.delta === "string" && event.delta) {
+        if (typeof event.event_id === "string" && event.event_id) {
+          if (captionIds.has(event.event_id)) return;
+          captionIds.add(event.event_id);
+          if (captionIds.size > 256) captionIds.delete(captionIds.values().next().value!);
+        }
         lastActivity = Date.now();
+        if (event.type === "session.output_transcript.delta") meter?.caption();
         call.caption(event.type === "session.input_transcript.delta" ? "guest" : "assistant", event.delta);
       } else if (ready && event?.type === "response.event") {
         lastActivity = Date.now();
@@ -225,7 +239,8 @@ export function startLiveCall(call: LiveCall) {
     else finish(connectionError, true);
   });
   async function chooseLanguage(choice: LanguagePreference) {
-    if (!ready || ended || closing || !languageHandle) return false;
+    if (!ready || ended || closing || !languageHandle || !meter) return false;
+    if (!await meter.waitForQuiet() || ended || closing) return false;
     const response = await fetch("/api/web-voice", {
       method: "PATCH", cache: "no-store", redirect: "error",
       signal: AbortSignal.any([abort.signal, AbortSignal.timeout(4000)]),

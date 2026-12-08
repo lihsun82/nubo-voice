@@ -100,3 +100,15 @@ export function syncNuboPcmPlaybackPhase(active: boolean, echoTailMs: number) {
     }, echoTailMs);
   }
 }
+
+// Live already observes the incoming audio tail. The legacy 2.4s caption hold
+// remains in force for other engines, including the PCM echo guard above.
+export function syncNuboLivePlaybackPhase(active: boolean) {
+  if (typeof window === "undefined" || pcmCaptureBlocked) return;
+  if (delayedListeningTimer !== null) {
+    window.clearTimeout(delayedListeningTimer);
+    delayedListeningTimer = null;
+  }
+  lastSpeakingAt = 0;
+  dispatchPhase(active ? "speaking" : "listening");
+}

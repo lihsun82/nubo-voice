@@ -3,7 +3,7 @@ import { getAdminSession, getGuestDeviceSession, isSameOriginRequest, renewActiv
 import { readRoomProfile } from "@/lib/nubo-room-profiles";
 import { readWebVoice } from "@/lib/nubo-web-voice-server";
 import { deliveryInstructions, LIVE_MODEL } from "@/lib/nubo-web-voice";
-import { LIVE_LANGUAGE_RULE } from "@/lib/nubo-live-language";
+import { LIVE_LANGUAGE_RULE, LIVE_TURN_RULE } from "@/lib/nubo-live-language";
 import { attachLiveLanguage, setLiveLanguage } from "@/lib/nubo-live-language-server";
 import { webVoiceTools } from "@/lib/nubo-live-tools";
 import { LIVE_CONCIERGE_INSTRUCTION } from "@/lib/nubo-kiosk-session";
@@ -52,7 +52,7 @@ async function handle(request: NextRequest, change: boolean) {
   const { voice, speed, perceivedPitch, brightness, cadence } = settings;
   const scope = room ? "這是已配對的客房。房務需求由系統帶入本房，勿猜測或改為別房。" : "不要假設來電者所在房號。";
   const instructions = [
-    LIVE_LANGUAGE_RULE, LIVE_CONCIERGE_INSTRUCTION, scope,
+    LIVE_LANGUAGE_RULE, LIVE_TURN_RULE, LIVE_CONCIERGE_INSTRUCTION, scope,
     "旅客用任何語言明確道別或表示沒事了，將完整原句交後端 end_voice_call，不必回話。單純致謝、引用、問句、否定或仍有需求時勿掛斷。",
     ...(body.language === "nan" ? ["Guest selected Taiwanese Hokkien. Use natural Tâi-gí from the welcome onward, even if captions look like Mandarin, until the guest explicitly changes language, selects auto, or speaks another non-Chinese language."] : []),
     voice === "gleam" ? "用放鬆、俐落的北美女聲，語氣親切、略帶笑意。"
@@ -98,7 +98,7 @@ async function handle(request: NextRequest, change: boolean) {
     const answer = new NextResponse(transport.sdp, { headers: { ...headers, "Content-Type": "application/sdp" } });
     if (device) await renewActiveVoiceDevice(answer, device);
     if (!request.signal.aborted) {
-      const handle = attachLiveLanguage(session?.id, key, undefined, owner, body.language === "nan" ? "nan" : "auto");
+      const handle = attachLiveLanguage(session?.id, key, undefined, owner);
       if (handle) answer.headers.set("X-Nubo-Call-Language", handle);
     }
     return answer;
