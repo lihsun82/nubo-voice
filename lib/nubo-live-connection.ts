@@ -1,3 +1,4 @@
+import { callMeter, estimate } from "./nubo-call-meter";
 import type { NuboKioskLanguage } from "./nubo-kiosk-language";
 import { getNuboGuestConfigSnapshot } from "./nubo-guest-features";
 
@@ -35,6 +36,10 @@ type LiveCall = {
 
 export function startLiveCall(call: LiveCall) {
   const { player, room, language } = call;
+  // Test branch only: local aggregate, no audio, text, identity, or additional requests.
+  const meter = callMeter("live", summary => {
+    console.info("[nubo.sandbox.voice.usage.v1]", { ...summary, ...estimate(summary) });
+  });
   const abort = new AbortController();
   let peer: RTCPeerConnection | undefined;
   let channel: RTCDataChannel | undefined;
@@ -59,6 +64,7 @@ export function startLiveCall(call: LiveCall) {
   function finish(error?: string, offerBackup = false) {
     if (ended) return;
     ended = true;
+    meter.finish(error ? "error" : closing ? "stop" : "closed");
     clearTimeout(timer);
     clearTimeout(disconnect);
     clearInterval(idle);
@@ -165,6 +171,7 @@ export function startLiveCall(call: LiveCall) {
       if (ended) return;
       let event;
       try { event = JSON.parse(data); } catch { return; }
+      meter.observe(event);
       if (event?.type === "session.closed") return finish();
       if (closing) return;
       if (event?.type === "session.started" && !ready) {
