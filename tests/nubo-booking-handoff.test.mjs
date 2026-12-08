@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { GuestBookingHandoff, GUEST_KIOSK_URL, availableBookingOffers } from "../lib/nubo-booking-handoff.ts";
+import { GuestBookingHandoff, GUEST_KIOSK_URL, GUEST_BOOKING_URL, availableBookingOffers } from "../lib/nubo-booking-handoff.ts";
 
 const dates = {checkIn: "2026-12-04", checkOut: "2026-12-07", adults: 2};
 const rest = {startAt: "now", durationMinutes: 180};
@@ -35,10 +35,10 @@ test("new booking waits for live stock, voiced quote, turn completion and playba
   assert.equal(select(call).ok,false);
   call.inventory(call.invalidate(),"stay",dates,query());
   assert.equal(select(call,"PS").ok,false);
-  assert.equal(select(call).destination,"self_service_kiosk");
+  assert.equal(select(call).destination,"hotel_booking_page");
   call.endReply(); assert.deepEqual(opens,[]);
   call.playback(true); call.replyTranscript("智享雙人房三晚參考價七千零四十元"); call.spoken(); call.endReply(); assert.deepEqual(opens,[]);
-  call.playback(false); assert.deepEqual(opens,[GUEST_KIOSK_URL]);
+  call.playback(false); assert.deepEqual(opens,["https://ainubohotels.com/"]);
   select(call); call.spoken(); call.endReply(); assert.equal(opens.length,1);
 });
 test("OTA uses original guest kiosk, and stale or interrupted shopping cannot launch later", () => {
@@ -76,7 +76,7 @@ test("ordinary PMS lookup opens after a spoken quote even if the voice model ski
   call.replyTranscript("馬上為您確認"); call.spoken(); call.endReply(); assert.equal(opens.length,0);
   call.playback(true); call.replyTranscript("智享雙人房三晚合計參考價七千零四十元。");
   call.spoken(); call.endReply(); call.playback(false);
-  assert.deepEqual(opens,[GUEST_KIOSK_URL]);
+  assert.deepEqual(opens,[GUEST_BOOKING_URL]);
 });
 
 test("explicit price-only, blocked navigation and in-page requests stay on the current page", () => {
@@ -109,7 +109,7 @@ test("an existing OTA guest hears the original-order step and opens the kiosk ev
 });
 
 test("explicit self-service commands open the kiosk without a PMS lookup and the model sees the same result", () => {
-  for (const words of ["幫我打開自助頁", "可以直接開啟 nubosci.ainubohub.com 分頁", "請直接開啟訂房網頁。", "Open the booking page!", "予約ページを開いてください", "예약 페이지를 열어 주세요", "Mở trang đặt phòng"]) {
+  for (const words of ["幫我打開自助頁", "可以直接開啟 nubosci.ainubohub.com 分頁", "開啟入住頁", "Open the check-in page!"]) {
     const { call, opens } = start();
     call.guestTurn(); call.guestTranscript(words);
     assert.equal(opens.length, 0);
@@ -130,4 +130,31 @@ test("information or a cancelled speech request stays put, and a popup block is 
   call.guestTurn(); assert.equal(call.request({purpose:"open_page"},null).pageStatus,"blocked");
   assert.deepEqual(visible.at(-1),[GUEST_KIOSK_URL,true]);
   assert.equal(call.request({purpose:"open_page"},null).pageStatus,"blocked"); assert.equal(opens.length,1);
+});
+
+test("direct booking speech, duplicate tool calls and blocked popups use the hotel website", () => {
+  for (const words of ["請直接開啟訂房網頁。", "Open the booking page!", "予約ページを開いてください", "예약 페이지를 열어 주세요", "Mở trang đặt phòng"]) {
+    const {call,opens,visible} = start(false);
+    call.guestTurn(); call.guestTranscript(words);
+    call.finishGuestSpeech();
+    assert.deepEqual(opens,["https://ainubohotels.com/"],words);
+    assert.deepEqual(visible.at(-1),[GUEST_BOOKING_URL,true]);
+    const result = call.request({purpose:"open_page"},null);
+    assert.equal(result.destination,"hotel_booking_page");
+    assert.equal(result.pageStatus,"blocked");
+    assert.equal(opens.length,1);
+  }
+});
+test("booking tool works before captions and leaves the next check-in command independent", () => {
+  const {call,opens} = start();
+  call.guestTurn();
+  const result = call.request({purpose:"open_booking"},null);
+  assert.equal(result.destination,"hotel_booking_page");
+  assert.equal(result.pageStatus,"opened");
+  call.guestTranscript("幫我開訂房網頁"); call.finishGuestSpeech();
+  call.guestTurn(); call.guestTranscript("幫我打開自助頁"); call.finishGuestSpeech();
+  assert.deepEqual(opens,[GUEST_BOOKING_URL,GUEST_KIOSK_URL]);
+  call.guestTurn(); call.guestTranscript("請不要開訂房網頁");
+  assert.equal(call.request({purpose:"open_booking"},null).ok,false);
+  assert.equal(opens.length,2);
 });

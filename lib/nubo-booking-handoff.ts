@@ -3,6 +3,7 @@ import { JINXIN_ROOM_RATES } from "./nubo-jinxin-reference.ts";
 import { floorsForRequiredAmenities, hasPmsFloorScope } from "./pms-facility-floors.ts";
 
 export const GUEST_KIOSK_URL = "https://nubosci.ainubohub.com/#/standby";
+export const GUEST_BOOKING_URL = "https://ainubohotels.com/";
 type Purpose = "stay" | "rest" | "existing";
 type Fields = Record<string, unknown>;
 type Offer = { roomCode: string; roomName: string; referenceTwd: number | null; photoFloor?: RoomPhotoFloor };
@@ -47,11 +48,11 @@ export function availableBookingOffers(purpose: "stay" | "rest", args: Fields, r
 
 export const BOOKING_HANDOFF_TOOL = {
   name: "guide_guest_booking",
-  description: "旅客明確要求開啟本館自助網頁選 open_page，直接開頁並回傳狀態。已在 OTA 或本館訂妥選 existing；新訂或休息須選本輪 PMS 回傳的可售房型。工具不建立訂單或扣款。",
+  description: "旅客明確要求開訂房網頁選 open_booking，開自助入住頁選 open_page，直接開頁並回傳狀態。已在 OTA 或本館訂妥選 existing；新訂或休息須選本輪 PMS 回傳的可售房型。工具不建立訂單或扣款。",
   parameters: {
     type: "OBJECT",
     properties: {
-      purpose: { type: "STRING", enum: ["stay", "rest", "existing", "open_page"] },
+      purpose: { type: "STRING", enum: ["stay", "rest", "existing", "open_page", "open_booking"] },
       roomCode: { type: "STRING", description: "新訂或休息時本次已核對可售、符合需求的房型碼。已預訂免填。" },
     },
     required: ["purpose"],
@@ -60,7 +61,7 @@ export const BOOKING_HANDOFF_TOOL = {
 
 function bookingFlow(live: boolean) {
   return `錦新館接待分流：
-明確要求開自助頁、訂房網頁或 nubosci.ainubohub.com 就呼叫 guide_guest_booking(purpose=open_page)，不查房、不追問、不假設已有訂單。pageStatus=opened 只說當前一步（待機頁請輕觸螢幕開始），blocked 請點 NUBO 畫面的訂房／入住連結。問怎麼開、已在操作或拒絕開頁時只回答問題。
+明確要求開訂房網頁或官網就呼叫 guide_guest_booking(purpose=open_booking)，自助入住頁或 nubosci.ainubohub.com 則用 open_page。不查房、不追問、不假設已有訂單。pageStatus=opened 只說當前一步（官網請選訂房，自助機待機頁請輕觸螢幕開始），blocked 請點 NUBO 畫面的訂房／入住連結。問怎麼開、已在操作或拒絕開頁時只回答問題。
 已向飯店或 OTA 訂妥，呼叫 guide_guest_booking(purpose=existing)，引導用本館入住 QR 或確認信編號。第三方編號查不到請飯店核對，勿重訂。預付勿重付，只付原訂單已核對的尾款。
 新訂住宿或休息，條件齊就查 PMS。只選本次 bookingOffers 中符合日期、人數、設備的一種房。referenceTwd 是每房全程或休息時段參考總價，空值說房價待確認。handoff=after_spoken_quote ${live ? "依本次查詢報住宿日期、晚數、人數或休息時段，再報" : "只報"}房型、參考總價、下一步，說完自動開頁，免追問或另開。已在頁面、只問資訊或拒絕開頁傳 navigation=information_only。以上情況、無合適房或團體待報價均不自動開頁。勿用 open_website 代替。
 cross_midnight_rest_needs_confirmation 只報已知方案價和「跨日房況請洽櫃檯。」不可說客滿、停賣或改用隔天房況。
@@ -105,6 +106,16 @@ const directPageCommands = [
   /^(?:vui lòng |hãy |giúp tôi )?mở (?:giúp tôi )?trang (?:đặt phòng|tự phục vụ|nhận phòng)(?: giúp tôi)?$/iu,
 ];
 
+// An explicit booking request and an already-booked guest have different destinations.
+function wantsBookingPage(words: string) {
+  return /訂房|订房|官網|官网|ainubohotels\.com|\bbooking\b|予約|예약|đặt phòng/iu.test(words) &&
+    !/nubosci\.ainubohub\.com|自助入住|入住頁|check[- ]?in|チェックイン|체크인|nhận phòng/iu.test(words);
+}
+
+function offerUrl(purpose: Purpose, configured: string | null) {
+  return purpose === "stay" ? configured || GUEST_BOOKING_URL : GUEST_KIOSK_URL;
+}
+
 function describesExistingReservation(words: string) {
   const text = words.normalize("NFKC").toLowerCase();
   if (/如果|假如|假設|還沒|尚未|沒有(?:在.{0,16})?(?:訂|預)|取消|まだ予約|予約していません|예약하지|chưa đặt|cancelled|canceled|haven.t booked|if i (?:have|had|book)/iu.test(text)) return false;
@@ -124,7 +135,7 @@ export class GuestBookingHandoff {
   private guestWords = "";
   private replyWords = "";
   private suppressPage = false;
-  private directPageStatus: "opened" | "blocked" | null = null;
+  private directPage: { url: string; status: "opened" | "blocked" } | null = null;
   private playing = false;
   private attempted = new Set<string>();
 
@@ -141,7 +152,7 @@ export class GuestBookingHandoff {
     this.attempted.clear();
     this.guestWords = "";
     this.suppressPage = false;
-    this.directPageStatus = null;
+    this.directPage = null;
     this.playing = false;
   }
 
@@ -163,7 +174,7 @@ export class GuestBookingHandoff {
     ++this.revision;
     this.guestWords = "";
     this.suppressPage = false;
-    this.directPageStatus = null;
+    this.directPage = null;
   }
 
   guestTranscript(words: string) {
@@ -172,23 +183,27 @@ export class GuestBookingHandoff {
   }
 
   finishGuestSpeech() {
-    if (this.directPageStatus || this.suppressPage) return;
+    if (this.directPage || this.suppressPage) return;
     const words = this.guestWords.normalize("NFKC").trim().replace(/[，。,.!?！？]+$/u, "").trim();
     const compact = words.replace(/(?<=[\p{Script=Han}])\s+(?=[\p{Script=Han}])/gu, "");
-    if (directPageCommands.some(command => command.test(compact))) this.openSelfService();
+    if (directPageCommands.some(command => command.test(compact))) this.openPage(wantsBookingPage(compact));
   }
 
-  private openSelfService() {
+  private openPage(booking: boolean) {
     if (this.suppressPage) return { ok: false, reason: "guest_requested_information_only" };
-    if (!this.directPageStatus) {
+    if (!this.directPage) {
       this.interrupt();
       ++this.revision;
-      this.directPageStatus = this.launch(GUEST_KIOSK_URL) ? "opened" : "blocked";
+      const url = booking ? GUEST_BOOKING_URL : GUEST_KIOSK_URL;
+      this.directPage = { url, status: this.launch(url) ? "opened" : "blocked" };
     }
-    const nextStep = this.directPageStatus === "blocked"
+    const { url, status } = this.directPage;
+    const nextStep = status === "blocked"
       ? "Ask the guest to tap the booking/check-in link on the NUBO call screen."
+      : url === GUEST_BOOKING_URL
+      ? "Ask the guest to select booking on the hotel website in their language. Do not give kiosk instructions."
       : "Give one concrete action now in the guest's language: on the welcome screen, tap 輕觸螢幕開始 (Touch the screen to start). If the guest already described a later screen, give only the next button on that screen.";
-    return { ok: true, destination: "self_service_kiosk", pageStatus: this.directPageStatus, pageLinkAvailable: true, nextStep };
+    return { ok: true, destination: this.destination(url), pageStatus: status, pageLinkAvailable: true, nextStep };
   }
 
   replyTranscript(words: string) {
@@ -234,7 +249,7 @@ export class GuestBookingHandoff {
     this.latest = { purpose, offers, asOf: Date.parse(String(result.asOf)) };
     if (args.navigation === "information_only") this.suppressPage = true;
     if (!offers.length || this.suppressPage) return { ...result, bookingOffers: offers, handoff: "none" };
-    const url = purpose === "stay" && stayBookingUrl ? stayBookingUrl : GUEST_KIOSK_URL;
+    const url = offerUrl(purpose, stayBookingUrl);
     this.arm(url, offers);
     return { ...result, bookingOffers: offers, handoff: this.pending ? "after_spoken_quote" : "link_already_offered",
       destination: this.destination(url),
@@ -243,7 +258,9 @@ export class GuestBookingHandoff {
 
   request(args: Fields, stayBookingUrl: string | null) {
     const purpose = args.purpose;
-    if (purpose === "open_page") return this.openSelfService();
+    if (purpose === "open_page" || purpose === "open_booking") {
+      return this.openPage(purpose === "open_booking" || wantsBookingPage(this.guestWords));
+    }
     if (purpose !== "existing" && purpose !== "stay" && purpose !== "rest") return { ok: false };
     if (purpose !== "existing") {
       const latest = this.latest;
@@ -257,7 +274,7 @@ export class GuestBookingHandoff {
       this.invalidate();
       this.reservationPhoto = reservationPhoto;
     }
-    const url = purpose === "stay" && stayBookingUrl ? stayBookingUrl : GUEST_KIOSK_URL;
+    const url = offerUrl(purpose, stayBookingUrl);
     if (this.suppressPage) return { ok: false, reason: "guest_requested_information_only" };
     if (!this.attempted.has(url)) {
       if (purpose === "existing") this.launch(url);

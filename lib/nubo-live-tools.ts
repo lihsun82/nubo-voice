@@ -32,7 +32,7 @@ export function webVoiceTools(room: { lightEnabled: boolean; weatherEnabled: boo
       ...dates, children: number, coachCount: number, childAges: { type: "array", items: number }, nights: number,
     }),
     tool(BOOKING_HANDOFF_TOOL.name, BOOKING_HANDOFF_TOOL.description, {
-      purpose: { type: "string", enum: ["stay", "rest", "existing", "open_page"] }, roomCode: text,
+      purpose: { type: "string", enum: BOOKING_HANDOFF_TOOL.parameters.properties.purpose.enum }, roomCode: text,
     }, ["purpose"]),
     tool(ROOM_PHOTO_TOOL.name, ROOM_PHOTO_TOOL.description, { roomCode: text }),
     tool(GUEST_GUIDE_TOOL.name, GUEST_GUIDE_TOOL.description, {
