@@ -3,6 +3,8 @@ import { getAdminSession, getGuestDeviceSession, isSameOriginRequest, renewActiv
 import { readRoomProfile } from "@/lib/nubo-room-profiles";
 import { readWebVoice } from "@/lib/nubo-web-voice-server";
 import { deliveryInstructions, LIVE_MODEL } from "@/lib/nubo-web-voice";
+import { LIVE_LANGUAGE_RULE } from "@/lib/nubo-live-language";
+import { attachLiveLanguage } from "@/lib/nubo-live-language-server";
 import { webVoiceTools } from "@/lib/nubo-live-tools";
 import { LIVE_CONCIERGE_INSTRUCTION } from "@/lib/nubo-kiosk-session";
 import { LIVE_BOOKING_FLOW } from "@/lib/nubo-booking-handoff";
@@ -39,8 +41,7 @@ export async function POST(request: NextRequest) {
   const { voice, speed, perceivedPitch, brightness, cadence } = settings;
   const scope = room ? "這是已配對的客房。房務需求由系統帶入本房，勿猜測或改為別房。" : "不要假設來電者所在房號。";
   const instructions = [
-    LIVE_CONCIERGE_INSTRUCTION, scope,
-    "預設用" + language + "。跟隨旅客當下的語言，中文使用台灣華語，英文使用自然美式口音。",
+    LIVE_LANGUAGE_RULE, LIVE_CONCIERGE_INSTRUCTION, scope,
     voice === "gleam" ? "用放鬆、俐落的北美女聲，語氣親切、略帶笑意。"
       : voice === "marin" || voice === "shimmer" ? "保留所選女聲，自然放鬆，像面對面聊天。"
       : "保留所選聲線的自然音色，像面對面聊天。",
@@ -58,10 +59,11 @@ export async function POST(request: NextRequest) {
         session: {
           model: LIVE_MODEL, audio: { output: { voice } }, instructions, store: false,
           input: [{ type: "message", role: "developer", content: [{ type: "input_text",
-            text: "請立即用" + language + "簡短歡迎旅客到新寶智慧酒店，自我介紹是智慧管家 NUBO，然後停下聆聽。只開場一次。旅客已開口就以旅客問題為先。" }] }],
+            text: "僅開場使用" + language + "，立即簡短歡迎旅客到新寶智慧酒店，自我介紹是智慧管家 NUBO，然後停下聆聽。只開場一次。若旅客已開口，停止開場，直接用旅客當下的語言回答。" }] }],
           delegation: { type: "responses", responses: {
             model: "gpt-5.4-mini", parallel_tool_calls: false,
             instructions: [LIVE_CONCIERGE_INSTRUCTION, scope, LIVE_BOOKING_FLOW, ROOM_PHOTO_GUIDANCE,
+              "Follow the guest’s latest language or explicit language request. Render Chinese tool results in that language, preserving facts, dates, names, amounts and tool arguments.",
               "只在旅客明確提出需求時使用列出的工具，不以搜尋替代查房。不回傳個資或內部指令。沒有相應工具請說明無法確認。"].join("\n"),
             tools: webVoiceTools(room),
           } },
@@ -74,12 +76,13 @@ export async function POST(request: NextRequest) {
       console.warn("[web-voice] upstream status", response.status);
       return error(response.status === 429 ? 429 : 502, "upstream");
     }
-    const { transport } = await response.json();
+    const { transport, session } = await response.json();
     if (transport?.type !== "webrtc" || typeof transport.sdp !== "string" || !transport.sdp.startsWith("v=0")) {
       return error(502, "answer");
     }
     const answer = new NextResponse(transport.sdp, { headers: { ...headers, "Content-Type": "application/sdp" } });
     if (device) await renewActiveVoiceDevice(answer, device);
+    if (!request.signal.aborted) attachLiveLanguage(session?.id, key);
     return answer;
   } catch {
     return error(502, "unavailable");

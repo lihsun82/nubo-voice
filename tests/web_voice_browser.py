@@ -21,6 +21,33 @@ LINK = BASE + "/admin?preview=gpt-live-1.1#voice"
 # including same-origin checks, administrator session and session serialization.
 PROVIDER = r"""
 const fs = require("node:fs");
+// Intercept the real ws handshake on loopback. No audio or API access is needed.
+const {WebSocketServer} = require(process.cwd() + "/node_modules/ws");
+const side = new WebSocketServer({host:"127.0.0.1",port:0});
+const dir = process.env.NUBO_DATA_DIR;
+side.on("connection", (socket,req) => {
+  if (req.headers.authorization !== "Bearer local-only") return socket.close();
+  const sent = [];
+  socket.on("message", data => {
+    sent.push(JSON.parse(data));
+    if (sent.length === 3) {
+      fs.writeFileSync(dir+"/language", JSON.stringify(sent));
+      socket.send(JSON.stringify({type:"session.closed"}));
+    }
+  });
+  const push = (delta, id, speaker="input") =>
+    socket.send(JSON.stringify({type:"session."+speaker+"_transcript.delta",event_id:id,delta}));
+  push("歡迎光臨。","0","output");
+  push("私","1"); push("はリー","2"); push("ですね","3"); push("ですね","3");
+  push("こんにちは","4","output"); push("Hello, I'm Lee","5");
+  push("Hello","6","output"); push("請問幾點退房？","7");
+});
+require("node:https").request = opts => {
+  if (opts.host !== "api.openai.com" || opts.path !== "/v1/live/sessions/local/attach")
+    throw Error("unexpected external request");
+  return require("node:http").request({host:"127.0.0.1",port:side.address().port,
+    path:opts.path,headers:opts.headers});
+};
 const send = global.fetch;
 global.fetch = async (input, init) => {
   const url = typeof input === "string" ? input : input.url ?? String(input);
@@ -302,9 +329,29 @@ def run(browser, directory):
     assert all(v in session["instructions"] for v in ["1.09","音高 22","明亮度 3","頓挫感 56","NUBO"])
     assert "說話風格微調" not in session["instructions"]
     assert session["input"][0]["role"]=="developer" and session["store"] is False
+    assert "welcome ONLY" in session["instructions"] and "僅開場使用" in session["input"][0]["content"][0]["text"]
+    assert "session.instructions.append" not in session["client"]["data_channel"]["allowed_client_events"]
+    for _ in range(60):
+        if (directory/"language").exists(): break
+        time.sleep(.05)
+    hints=json.loads((directory/"language").read_text())
+    assert len(hints)==3
+    for hint,lang in zip(hints,["Japanese","English","Taiwan Mandarin"]):
+        assert hint["type"]=="session.instructions.append" and lang in hint["content"]
+    print("PASS built server steers the same Live session through a private mock websocket",flush=True)
     tools = [t["name"] for t in session["delegation"]["responses"]["tools"]]
     assert "pms_check_availability" in tools and "show_room_photos" in tools and "get_weather" in tools
     assert not {"google_home_light","gmail_search","open_desktop_app","device_setting"}.intersection(tools)
+    def switch_language(client, parts, locale):
+        client.evaluate("""parts=>parts.forEach(delta=>emit({type:'session.input_transcript.delta',delta}))""",parts)
+        client.wait_for_function("locale=>document.documentElement.lang===locale",arg=locale,timeout=850)
+        client.evaluate("""()=>emit({type:'session.output_transcript.delta',delta:'…'})""")
+    switch_language(page,["私","はリー","ですね"],"ja")
+    switch_language(page,["201"],"ja")
+    switch_language(page,["Hello, I'm Lee"],"en")
+    switch_language(page,["請問幾點退房"],"zh-Hant-TW")
+    assert page.evaluate("commands.length===0 && dialEvents.length===3")
+    print("PASS X1 Japanese introduction, neutral number, English, Mandarin before speech flush",flush=True)
     page.evaluate("""() => {
         emit({type:'session.input_transcript.delta',delta:'請問幾點退房'});
         emit({type:'session.output_transcript.delta',delta:'上午十一點退房。'});
@@ -371,6 +418,11 @@ def run(browser, directory):
     assert page.evaluate("dialEvents") == three_rings * 2
     print("PASS Web, X1 and redial complete one three-pulse clip before the Live offer", flush=True)
     assert json.loads((directory/"settings").read_text()) == x1_session
+    switch_language(guest,["Hel","lo"],"en")
+    switch_language(guest,["こんにちは"],"ja")
+    switch_language(guest,["你好"],"zh-Hant-TW")
+    assert guest.evaluate("commands.length===0 && dialEvents.length===3")
+    print("PASS Web English first turn and mid-call switches without a new offer or extra reply",flush=True)
     concierge_checks(guest)
     web_button.click()
     guest.wait_for_function("window.localMic?.readyState==='ended' && window.command==='session.close'")

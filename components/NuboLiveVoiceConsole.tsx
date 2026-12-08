@@ -7,6 +7,7 @@ import { executeNuboBrowserTool } from "@/lib/browser-nubo-tools-line";
 import { getNuboGuestConfigSnapshot } from "@/lib/nubo-guest-features";
 import { readGuestGuide } from "@/lib/nubo-kiosk-session";
 import { reportNuboKioskSpeech, type NuboKioskLanguage } from "@/lib/nubo-kiosk-language";
+import { liveDisplayLanguage, liveReplyLanguage } from "@/lib/nubo-live-language";
 import { startLiveCall } from "@/lib/nubo-live-connection";
 import { webVoiceTools } from "@/lib/nubo-live-tools";
 import { notifyNuboVoicePhase } from "@/lib/nubo-voice-phase";
@@ -72,7 +73,6 @@ export function NuboLiveVoiceConsole({ room, onBackup }: Props) {
       if (stopping) return;
       if (lastSpeaker === "guest" && words.trim()) {
         handoff.finishGuestSpeech();
-        reportNuboKioskSpeech(words.trim());
         recordNuboQuestion(words.trim());
       } else if (lastSpeaker === "assistant") {
         handoff.endReply();
@@ -104,6 +104,9 @@ export function NuboLiveVoiceConsole({ room, onBackup }: Props) {
         words = (words + delta).slice(-1600);
         setTranscript(words);
         if (speaker === "guest") {
+          // Update on clear fragments. Keep the question/history flush timer independent.
+          const reply = liveReplyLanguage(words);
+          if (reply) reportNuboKioskSpeech(words, undefined, liveDisplayLanguage(reply));
           handoff.guestTranscript(words);
           notifyNuboVoicePhase("listening");
         } else {
