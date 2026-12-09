@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import {
   getNuboGuestConfigSnapshot,
   setNuboGuestConfigSnapshot,
@@ -77,6 +77,10 @@ function canReloadVoiceRuntime(phase: string) {
 }
 
 export function NuboGuestConfigRuntime() {
+  const [deskFace, setDeskFace] = useState(false);
+  useEffect(() => {
+    if (deskFace) return () => { window.dispatchEvent(new Event("nubo:desk-face-stop")); };
+  }, [deskFace]);
   useEffect(() => {
     let disposed = false;
     let busy = false;
@@ -121,6 +125,7 @@ export function NuboGuestConfigRuntime() {
           cache: "no-store",
           credentials: "same-origin",
         });
+        if (!disposed) setDeskFace(response.ok && response.headers.get("X-Nubo-Desk-Face") === "1");
         if (observeRuntime(response.headers.get("X-Nubo-Runtime-Version"))) {
           pendingReload = true;
           tryApplyPendingReload();
@@ -145,6 +150,7 @@ export function NuboGuestConfigRuntime() {
           tryApplyPendingReload();
         }
       } catch {
+        if (!disposed) setDeskFace(false);
         // Keep the last working settings if the network is briefly unavailable.
         retryAfter = Date.now() + 10_000;
       } finally {
@@ -179,5 +185,6 @@ export function NuboGuestConfigRuntime() {
     };
   }, []);
 
-  return null;
+  return deskFace ? <iframe title="Google 臉部偵測測試" src="/desk-face/panel.html" allow="camera 'self'; microphone 'none'"
+    style={{ display: "block", width: "100%", maxWidth: 580, height: 56, border: 0, alignSelf: "center", order: 20 }} /> : null;
 }

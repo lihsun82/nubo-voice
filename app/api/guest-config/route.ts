@@ -7,6 +7,7 @@ import { readWebVoice } from "@/lib/nubo-web-voice-server";
 import { readRoomProfile } from "@/lib/nubo-room-profiles";
 import { getNuboRuntimeVersion } from "@/lib/nubo-runtime-version";
 import { recordRoomDeviceHeartbeat } from "@/lib/nubo-room-devices";
+import { readDeskFaceEnabled } from "@/lib/nubo-desk-face-settings";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -26,8 +27,9 @@ export async function GET(request: NextRequest) {
   }
   // The front desk has a signed device without a room, even if its owner
   // is logged in. It must never follow the shared room engine revision.
-  const [config, shared] = await Promise.all([
+  const [config, shared, deskFace] = await Promise.all([
     readGuestConfig(), !device || device.room ? readWebVoice() : null,
+    device?.room ? false : readDeskFaceEnabled().catch(() => false),
   ]);
   const sharedRevision = shared?.revision ?? 0;
   const liveVoice = shared?.settings.enabled ? { model: LIVE_MODEL, ...shared.settings } : null;
@@ -35,7 +37,7 @@ export async function GET(request: NextRequest) {
     ...config, runtimeVersion, liveVoice, room: null, revision: Math.max(config.revision, sharedRevision),
     voiceProfile: config.voiceProfile && resolveNuboVoiceProfile(false, config.voiceProfile),
   }, {
-    headers,
+    headers: deskFace ? { ...headers, "X-Nubo-Desk-Face": "1" } : headers,
   });
   const room = await readRoomProfile(device.room);
   if (!room || !room.enabled) {

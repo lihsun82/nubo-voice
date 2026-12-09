@@ -1,0 +1,25 @@
+NUBO voice laboratory — third-party software and model notices
+
+Google LiteRT.js
+The JavaScript and CPU WebAssembly runtime come from @litertjs/core 2.6.0 and @litertjs/wasm-utils 2.6.0, published under Apache License 2.0. See LICENSE-LiteRT.txt.
+Upstream code: https://github.com/google-ai-edge/LiteRT/tree/main/litert/js
+Package distributions: https://www.npmjs.com/package/@litertjs/core/v/2.6.0 and https://www.npmjs.com/package/@litertjs/wasm-utils/v/2.6.0
+The unmodified packages matched their npm registry SHA-512 digests.
+@litertjs/core   sha512-TH6/5zLq57YzyZH6q+vO8be1SvTH76uDFe+CiL0wWtRNTUDhc2GAWm2YCohhnyt4fPvefSNztg5PKFZGAYL0cw==
+@litertjs/wasm-utils   sha512-rxARtl8owf+aPV2TsMiAClYDBaEDemML3PjrzBxIpGCvv6POswR7068Kt0sIkrK5XvKkY2Z+JLcm3a9CHmvuUg==
+
+The copy named runtime.mjs adapts upstream dist/index.js in two places. The wasm-utils import refers to the same-origin wasm-utils.mjs. The default environment is created with webGpuDevice explicitly set to null so that this CPU-only test does not request a GPU adapter. The wasm-utils module is the original dist/index.js, copied under an .mjs name. litert_wasm_compat_internal.js and litert_wasm_compat_internal.wasm are unmodified single-thread compatibility assets. LiteRT uses its XNNPACK CPU backend. The XNNPACK upstream license is in LICENSE-XNNPACK.txt.
+
+Google MediaPipe Face Landmarker
+The model card linked from Google's official Face Landmarker documentation declares the float16/v1 bundle Apache-2.0. See LICENSE-MediaPipe.txt.
+Official guide: https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker
+Model card, license and original SHA-256: https://huggingface.co/litert-community/MediaPipe-FaceLandmarker
+Original distribution: https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
+Original bundle SHA-256: 64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff
+The build retrieved a matching copy from Nonarkara/vision, Git blob c50c845d113e02ac6e3627b8121db7fb9a35bb4b, and checked it against the upstream-listed digest before extracting the following members.
+
+face_detector.tflite is an unchanged copy with SHA-256 b4578f35940bf5a1a655214a1cce5cab13eba73c1297cd78e1a04c2380b0152f.
+face_landmarks_detector.tflite originates from the member SHA-256 c7d54204ce0448474c7f3fa9af494787c0965cbdd6f20fc72867e43046bd43d5. The browser copy fixes batch size to 1 in the shape signatures of 221 tensors whose actual declared shape already has batch size 1. LiteRT's JavaScript runtime requires shape signatures to match the concrete input/outputs supplied for one-frame inference. Learned weights, operators and the reference landmark indices are preserved. Modified member SHA-256: 1daa04f631a8592b92cca082240645b8c1cb0b0c1ff7ee9b031fa4fb8842dbc2.
+
+The application adapter cpu-faces.mjs performs letterboxing, BlazeFace box decoding, weighted nonmaximum suppression, aligned square crops, projected landmark bounds and lip opening measurement. Per-frame output contains only anonymous box coordinates and mouth opening relative to mouth width.
+

@@ -112,16 +112,22 @@ export function monitorLivePlayback(peer: RTCPeerConnection, player: HTMLAudioEl
     pending = true;
     let remote: number | undefined;
     let mic: number | undefined;
+    const observeFace = (window as Window & { nuboDeskFaceLevel?: (level: number) => void }).nuboDeskFaceLevel;
     try {
       const stats = await peer.getStats();
       stats.forEach(report => {
         if (report.kind !== "audio") return;
         if (report.type === "inbound-rtp") remote = inbound(report);
-        if (gap && report.type === "media-source") mic = outbound(report);
+        if ((gap || observeFace) && report.type === "media-source") mic = outbound(report);
       });
     } catch { /* No stats on older WebViews. The media path remains untouched. */ }
     pending = false;
-    if (!stopped) levels.sample(performance.now(), remote, mic, canPlay());
+    if (!stopped) {
+      levels.sample(performance.now(), remote, mic, canPlay());
+      if (observeFace && mic !== undefined) {
+        try { observeFace(mic); } catch { /* The optional display cannot interrupt playback. */ }
+      }
+    }
   }
   const timer = window.setInterval(poll, SAMPLE_MS);
   void poll();

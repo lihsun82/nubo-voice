@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="same-origin"><title>櫃檯前鏡頭觀察</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#eaf4fa;background:transparent;font:15px/1.4 system-ui,sans-serif}main{border-radius:14px;background:#15263a;padding:5px 9px}
+header{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:42px}button{border:1px solid #8fb4bc;background:#234a50;color:white;min-height:38px;padding:5px 14px;border-radius:8px;font:inherit;cursor:pointer}button:disabled{opacity:.6}button:focus-visible{outline:2px solid #ffd579}small{color:#cae1e3}figure{position:relative;background:#09131e;width:min(100%,320px);margin:8px auto;aspect-ratio:4/3;overflow:hidden;border-radius:8px}video,#boxes{position:absolute;inset:0;width:100%;height:100%}video{transform:scaleX(-1);object-fit:fill}
+.box{position:absolute;border:2px dotted #abd0db;border-radius:12%;color:#11272c}.box span{position:absolute;bottom:0;left:0;font:600 12px system-ui;background:#dbedf2;padding:1px 3px}.box[data-kind=candidate]{border:2px dashed #ffd472}.box[data-kind=candidate] span{background:#ffd472}.box[data-kind=selected]{border:3px solid #90efa7}.box[data-kind=selected] span{background:#90efa7}
+p{margin:6px 0}#status{font-weight:600}[hidden]{display:none!important}
+</style><main><header><button id="start" type="button" disabled>測試前鏡頭</button><button id="stop" type="button" hidden>停止鏡頭測試</button><small id="hint">正在確認後台開關…</small></header><div id="preview" hidden><figure><video id="camera" muted autoplay playsinline></video><div id="boxes" aria-hidden="true"></div></figure><p id="status" role="status">等待鏡頭</p><small>黃框是候選人，綠框是已追蹤的主講者。畫面只在本機處理。</small></div></main>
+<script type="module" src="./panel.js"></script></html>

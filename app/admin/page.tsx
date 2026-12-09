@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import AdminTools from "./AdminTools";
 import WebVoice from "./WebVoice";
+import DeskFaceSwitch from "./DeskFaceSwitch";
 import { NuboRoomPhotoSettings } from "@/components/NuboRoomPhotoSettings";
 import {
   NUBO_DEFAULT_VOICE_PROFILE,
@@ -113,8 +114,9 @@ export default function AdminPage() {
   }, [session?.authenticated]);
 
   useEffect(() => {
-    if (!config || !["#web-voice", "#voice"].includes(window.location.hash)) return;
-    const frame = requestAnimationFrame(() => document.getElementById("web-voice")?.scrollIntoView());
+    if (!config || !["#web-voice", "#voice", "#desk-face"].includes(window.location.hash)) return;
+    const id = window.location.hash === "#desk-face" ? "desk-face" : "web-voice";
+    const frame = requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView());
     return () => cancelAnimationFrame(frame);
   }, [Boolean(config)]);
 
@@ -204,9 +206,11 @@ export default function AdminPage() {
             </section>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
               <a style={{ ...button, color: "#a7f3e8", background: "#153849", textDecoration: "none" }} href="#web-voice">X1 與網頁語音設定</a>
+              <a style={{ ...button, textDecoration: "none" }} href="#desk-face">Google 臉部偵測測試</a>
               <a style={{ ...button, textDecoration: "none" }} href="/">開啟 NUBO 首頁</a>
             </div>
             <AdminTools />
+            <section id="desk-face" style={{ ...card, scrollMarginTop: 12 }}><DeskFaceSwitch /></section>
             <section id="room-photos" style={card}>
               <NuboRoomPhotoSettings fieldStyle={input} buttonStyle={button} />
             </section>
