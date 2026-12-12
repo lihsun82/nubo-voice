@@ -68,6 +68,8 @@ test("admin-only route and paired desk scope are enforced", async () => {
   const voice = await readFile(new URL("../components/NuboVoiceConsole.tsx", import.meta.url), "utf8");
   const runtime = await readFile(new URL("../components/NuboDeskFaceWake.tsx", import.meta.url), "utf8");
   const connection = await readFile(new URL("../lib/nubo-live-connection.ts", import.meta.url), "utf8");
+  const worker = await readFile(new URL("../public/desk-face/engine/wake-worker.js", import.meta.url), "utf8");
+  const detector = await readFile(new URL("../public/desk-face/vendor/cpu-faces.mjs", import.meta.url), "utf8");
   assert.match(route, /device\.room !== null/);
   assert.match(route, /getAdminSession/);
   assert.match(page, /device\?\.room === null/);
@@ -76,4 +78,6 @@ test("admin-only route and paired desk scope are enforced", async () => {
   assert.match(runtime, /new MediaStream\(permissionStream\.getVideoTracks\(\)\)/);
   assert.match(runtime, /new Worker\("\/desk-face\/engine\/wake-worker\.js"\)/);
   assert.match(connection, /call\.autoWake\s*\?/);
+  assert.match(worker, /createCpuFacePresenceDetector/);
+  assert.match(detector, /export async function createCpuFacePresenceDetector/);
 });
