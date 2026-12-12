@@ -1,7 +1,7 @@
 "use client";
 
 const RESEARCH_TIMEOUT_MS = 10_000;
-const CURRENT_INFO_TIMEOUT_MS = 5_200;
+const CURRENT_INFO_TIMEOUT_MS = 8_000;
 const LOCAL_INFO_TIMEOUT_MS = 9_500;
 
 function normalize(value: unknown) {
@@ -25,12 +25,12 @@ function hasLocalAreaInfoIntent(value: string) {
     !/(房價|競品行情|市場行情|天氣|氣溫|颱風)/i.test(value);
 }
 
-function hasCurrentAffairsIntent(value: string) {
-  return /(最近|目前|現在|今天|昨日|昨天|本週|這週|近期|即時|剛剛|剛才|颱風|颱風警報|熱帶性低氣壓|豪雨|地震|國際時事|國際新聞|國際情勢|經濟|總體經濟|景氣|政治|選舉|政府|文藝|藝文|展覽|演出|文化活動|科技時事|科技新聞|AI新聞|人工智慧新聞|新機|新品|發表會|流行|趨勢|熱門|熱搜|股市|匯率|油價|金價|戰爭|衝突|外交|制裁|關稅|疫情|停班停課)/i.test(
-    value,
-  ) || /\b(today|tonight|latest|recent|current|now|news|politics|election|economy|economic|inflation|exchange rate|stock market|typhoon|earthquake|weather alert|art exhibition|concert|festival|opening hours|travel advisory)\b/i.test(value);
+export function hasCurrentAffairsIntent(value: string) {
+  const volatileTopic = /(最新|最新消息|最近|目前|現在|今天|昨日|昨天|本週|這週|近期|即時|剛剛|剛才|現任|新任|剛上任|上任|當選|就任|接任|候任|任命|人事異動|颱風|颱風警報|熱帶性低氣壓|豪雨|地震|國際時事|國際新聞|國際情勢|經濟|總體經濟|景氣|政治|選舉|政府|文藝|藝文|展覽|演出|文化活動|科技時事|科技新聞|AI新聞|人工智慧新聞|新機|新品|發表會|流行|趨勢|新潮流|熱門|熱搜|股市|匯率|油價|金價|戰爭|衝突|外交|制裁|關稅|疫情|停班停課)/i.test(value);
+  const officeHolderQuestion = /(市長|縣長|總統|副總統|首相|總理|部長|局長|首長|董事長|執行長|總裁|CEO).{0,12}(是誰|誰是|哪位|姓名|誰當選|誰接任|誰上任|誰就任)|(誰是|哪位).{0,12}(市長|縣長|總統|副總統|首相|總理|部長|局長|首長|董事長|執行長|總裁|CEO)/i.test(value);
+  const englishVolatile = /\b(today|tonight|latest|newly elected|newly appointed|current|incumbent|recent|now|news|politics|election|mayor|president|prime minister|governor|ceo|chairman|economy|economic|inflation|exchange rate|stock market|typhoon|earthquake|weather alert|art exhibition|concert|festival|opening hours|travel advisory|trend|trending)\b/i.test(value);
+  return volatileTopic || officeHolderQuestion || englishVolatile;
 }
-
 export function shouldBlockVoiceResearch(questionValue: unknown) {
   const question = normalize(questionValue);
   const chineseCount = chineseCharacterCount(question);
@@ -122,7 +122,7 @@ async function runFastCurrentInfo(question: string, mode: "current" | "local" = 
         reason:
           mode === "local"
             ? "一中商圈資料查詢逾時，請明確告知目前無法確認，不要猜測店家或路線。"
-            : "快速即時資料查詢超過5.2秒，已停止等待。請明確告知目前無法確認，不要用舊資料猜測。",
+            : "快速即時資料查詢超過8秒，已停止等待。請明確告知目前無法確認，不要用舊資料猜測。",
       };
     }
 

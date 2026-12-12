@@ -42,7 +42,7 @@ export function webVoiceTools(room: { lightEnabled: boolean; weatherEnabled: boo
       language: { type: "string", enum: ["zh-TW", "en", "ja", "ko", "vi", "id", "th", "zh-CN"] },
     }, ["language"]),
     tool("search_nearby", "每次詢問周邊美食都查地圖並列出店家。附近指台中市北區一中商圈。query 傳餐飲種類或美食餐廳，保留飲食偏好。", { query: text, location: text }, ["query"]),
-    tool("research_now", "查詢旅客需要的即時公開資訊。", { question: text }, ["question"]),
+    tool("research_now", "必須用於最新／目前／現任／新任／當選／接任等時效問題，包括政府首長、企業主管、國內外政治經濟、產業、科技AI新品、趨勢、政策、災害、國際情勢、旅遊與活動。查到來源後再回答；不可用模型記憶猜測。", { question: text }, ["question"]),
     tool("travel_plan", "依旅客資料規劃行程。", { origin: text, destination: text, departureDate: text,
       returnDate: text, travelers: number, budget: text, preferences: text },
       ["origin", "destination", "departureDate", "returnDate", "travelers", "budget"]),
