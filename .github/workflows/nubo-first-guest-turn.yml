@@ -11,6 +11,7 @@ on:
       - 'scripts/apply-web-*.mjs'
       - 'tests/*guest*'
       - 'tests/nubo-call-opening.test.mjs'
+      - 'tests/nubo-kiosk-session.test.mjs'
       - '.github/workflows/nubo-first-guest-turn.yml'
   pull_request:
     paths: *voice_paths
@@ -31,7 +32,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - run: node --test tests/nubo-call-opening.test.mjs tests/nubo-first-guest-reply.test.mjs tests/nubo-live-audio-input.test.mjs
+      - run: node --test tests/nubo-call-opening.test.mjs tests/nubo-first-guest-reply.test.mjs tests/nubo-live-audio-input.test.mjs tests/nubo-kiosk-session.test.mjs
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
