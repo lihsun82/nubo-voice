@@ -40,8 +40,8 @@ test("only a stable, centered, sufficiently large face triggers once", () => {
   const gate = new FaceWakeGate();
   assert.equal(gate.update([far], 0).wake, false);
   assert.equal(gate.update([peripheral], 300).wake, false);
-  for (const time of [600, 800, 1000, 1200, 1400, 1600]) assert.equal(gate.update([near], time).wake, false);
-  assert.equal(gate.update([near], 1800).wake, true);
+  for (const time of [600, 800, 1000, 1200, 1400]) assert.equal(gate.update([near], time).wake, false);
+  assert.equal(gate.update([near], 1600).wake, true);
   assert.equal(gate.update([near], 2200).wake, false);
   assert.equal(gate.update([near], 3000).status, "locked");
 });
@@ -52,14 +52,14 @@ test("the closest eligible face wins when several people enter the frame", () =>
   assert.equal(result.candidate?.cx, .58);
 });
 
-test("a voice call locks the current arrival until the frame is clear for eight seconds", () => {
+test("a voice call locks the current arrival until the frame is clear for three seconds", () => {
   const gate = new FaceWakeGate();
   assert.equal(gate.update([near], 0, true).status, "busy");
   assert.equal(gate.update([], 5000, true).status, "busy");
   assert.equal(gate.update([near], 5500).status, "locked");
   assert.equal(gate.update([], 6000).status, "clearing");
-  assert.equal(gate.update([], 14_000).status, "waiting");
-  assert.equal(gate.update([near], 14_001).status, "approaching");
+  assert.equal(gate.update([], 9000).status, "waiting");
+  assert.equal(gate.update([near], 9001).status, "approaching");
 });
 
 test("admin-only route and paired desk scope are enforced", async () => {
@@ -80,4 +80,23 @@ test("admin-only route and paired desk scope are enforced", async () => {
   assert.match(connection, /call\.autoWake\s*\?/);
   assert.match(worker, /createCpuFacePresenceDetector/);
   assert.match(detector, /export async function createCpuFacePresenceDetector/);
+});
+
+test("successive guests without a blank frame, no auto-call during speech", () => {
+  const g = new FaceWakeGate();
+  const left = {...near,cx:.25}, right={...near,cx:.72};
+  const wakes=[];
+  for (let i=0;i<100;i++){
+    const faces=i<20?[left]:i<30?[left,right]:[right];
+    if(g.update(faces,i*140,i>=15&&i<25).wake) wakes.push(i);
+  }
+  assert.deepEqual(wakes,[8,38]);
+});
+test("brief occlusion and continuous motion don't re-arm",()=>{
+  const g=new FaceWakeGate();
+  let n=0;
+  for(let i=0;i<90;i++){
+    if(g.update(i>=40&&i<50?[]:[{...near,cx:.5+.10*Math.sin(i/6)}],i*140).wake)n++;
+  }
+  assert.equal(n,1);
 });

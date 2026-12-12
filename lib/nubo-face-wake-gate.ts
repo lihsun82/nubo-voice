@@ -18,112 +18,60 @@ export type FaceWakeUpdate = {
   candidate: FacePresence | null;
 };
 
-const DEFAULTS = {
-  stableMs: 1200,
-  clearMs: 8000,
-  minSamples: 5,
-  maxSampleGapMs: 600,
-  minWidth: 0.16,
-  minHeight: 0.18,
-  centerMinX: 0.18,
-  centerMaxX: 0.82,
-  centerMinY: 0.12,
-  centerMaxY: 0.9,
-  maxCenterDrift: 0.12,
-  maxRelativeSizeChange: 0.4,
-};
-
-function eligible(face: FacePresence, limits: typeof DEFAULTS) {
-  return Number.isFinite(face.cx) && Number.isFinite(face.cy) &&
-    Number.isFinite(face.width) && Number.isFinite(face.height) &&
-    face.width >= limits.minWidth && face.height >= limits.minHeight &&
-    face.cx >= limits.centerMinX && face.cx <= limits.centerMaxX &&
-    face.cy >= limits.centerMinY && face.cy <= limits.centerMaxY;
+type Track = { face: FacePresence; t: number };
+function eligible(f: FacePresence) {
+  return [f.cx,f.cy,f.width,f.height].every(Number.isFinite) &&
+    f.width >= .16 && f.height >= .18 && f.cx >= .18 && f.cx <= .82 && f.cy >= .12 && f.cy <= .9;
 }
-
-function nearestFace(faces: FacePresence[], limits: typeof DEFAULTS) {
-  return faces.filter(face => eligible(face, limits))
-    .sort((a, b) => b.width * b.height - a.width * a.height)[0] ?? null;
+function distance(a: FacePresence,b: FacePresence) {
+  return Math.hypot(a.cx-b.cx,a.cy-b.cy);
 }
-
+// Ephemeral geometry only. A call freezes the previous position until idle.
 export class FaceWakeGate {
-  private readonly limits: typeof DEFAULTS;
-  private candidate: FacePresence | null = null;
-  private candidateSince = 0;
-  private candidateLastSeen = 0;
-  private candidateFrames = 0;
-  private lockedUntilClear = false;
-  private clearSince = 0;
-
-  constructor(overrides: Partial<typeof DEFAULTS> = {}) {
-    this.limits = { ...DEFAULTS, ...overrides };
-  }
+  private lastWake = -Infinity;
+  private previous: Track | null = null;
+  private pending: (Track & { start: number; n: number }) | null = null;
+  private manualBusyAt: number | null = null;
 
   update(faces: FacePresence[], now: number, busy = false): FaceWakeUpdate {
-    const candidate = nearestFace(faces, this.limits);
-
+    const valid = faces.filter(eligible);
+    const candidate = [...valid].sort((a,b) => b.width*b.height-a.width*a.height)[0] ?? null;
+    const result = (status: FaceWakeStatus,wake=false) => ({status,wake,candidate});
     if (busy) {
-      this.resetCandidate();
-      this.lockedUntilClear = true;
-      this.clearSince = 0;
-      return { wake: false, status: "busy", candidate };
+      this.pending=null;
+      if (this.previous) this.previous.t=now;
+      else this.manualBusyAt=now;
+      return result("busy");
     }
-
-    if (!candidate) {
-      this.resetCandidate();
-      if (this.lockedUntilClear) {
-        if (!this.clearSince) this.clearSince = now;
-        if (now - this.clearSince >= this.limits.clearMs) {
-          this.lockedUntilClear = false;
-          this.clearSince = 0;
-          return { wake: false, status: "waiting", candidate: null };
+    if (this.manualBusyAt !== null) {
+      if (now-this.manualBusyAt < 3000) {
+        if (candidate) {
+          this.previous={face:candidate,t:now};
+          this.manualBusyAt=null;
         }
-        return { wake: false, status: "clearing", candidate: null };
+        return result(candidate ? "locked" : "clearing");
       }
-      return { wake: false, status: "waiting", candidate: null };
+      this.manualBusyAt=null;
     }
-
-    this.clearSince = 0;
-    if (this.lockedUntilClear) {
-      return { wake: false, status: "locked", candidate };
+    if (this.previous && now-this.previous.t>=3000) this.previous=null;
+    if (this.pending && now-this.pending.t>550) this.pending=null;
+    if (!candidate) return result(this.previous ? "clearing" : "waiting");
+    const p=this.pending;
+    const next=p && valid.find(f=>distance(f,p.face)<=.19 && Math.abs(f.width/p.face.width-1)<.5);
+    const old=this.previous;
+    const close=old && valid.find(f=>distance(f,old.face)<.24);
+    if (close && (!next || valid.length>1)) {
+      this.previous={face:close,t:now};
+      this.pending=null;
+      return result("locked");
     }
-
-    const samePerson = this.candidate &&
-      Math.hypot(candidate.cx - this.candidate.cx, candidate.cy - this.candidate.cy) <= this.limits.maxCenterDrift &&
-      Math.abs(candidate.width - this.candidate.width) / Math.max(0.01, this.candidate.width) <= this.limits.maxRelativeSizeChange &&
-      now - this.candidateLastSeen <= this.limits.maxSampleGapMs;
-
-    if (!samePerson) {
-      this.candidate = candidate;
-      this.candidateSince = now;
-      this.candidateLastSeen = now;
-      this.candidateFrames = 1;
-      return { wake: false, status: "approaching", candidate };
-    }
-
-    this.candidate = candidate;
-    this.candidateLastSeen = now;
-    this.candidateFrames++;
-    if (now - this.candidateSince < this.limits.stableMs || this.candidateFrames < this.limits.minSamples) {
-      return { wake: false, status: "approaching", candidate };
-    }
-
-    this.lockedUntilClear = true;
-    this.clearSince = 0;
-    this.resetCandidate();
-    return { wake: true, status: "locked", candidate };
-  }
-
-  private resetCandidate() {
-    this.candidate = null;
-    this.candidateSince = 0;
-    this.candidateLastSeen = 0;
-    this.candidateFrames = 0;
-  }
-
-  reset() {
-    this.resetCandidate();
-    this.lockedUntilClear = false;
-    this.clearSince = 0;
+    const c=this.pending=p && next
+      ? {face:next,t:now,start:p.start,n:p.n+1}
+      : {face:candidate,t:now,start:now,n:1};
+    if (now-c.start<1000 || c.n<5 || now-this.lastWake<4000) return result("approaching");
+    this.previous={face:c.face,t:now};
+    this.lastWake=now;
+    this.pending=null;
+    return result("locked",true);
   }
 }

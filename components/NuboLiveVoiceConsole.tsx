@@ -56,6 +56,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
   }, []);
 
   function toggle(language: NuboKioskLanguage, autoWake = false) {
+    if (autoWake && (active.current || document.hidden || room !== null || !deskFaceAutoWakeEnabled)) return;
     if (active.current) return active.current();
     const player = audio.current;
     if (!player) return;

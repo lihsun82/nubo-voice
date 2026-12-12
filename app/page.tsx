@@ -25,13 +25,13 @@ export default async function HomePage() {
   ]);
   // A paired desk has a valid device cookie but no room. Keep its own
   // console even when the owner signs in to manage the device.
-  const sharedTarget = device ? (room?.enabled ? { room: room.roomNumber } : null) : admin ? { room: null } : null;
-  const liveTarget = sharedTarget && (await readWebVoice()).settings.enabled ? sharedTarget : null;
-  // Face Wake is strictly limited to a paired front-desk device (room=null).
-  // The separate persistent flag defaults off and never changes voice settings.
   const deskFaceAutoWakeEnabled = device?.room === null
     ? await readDeskFaceAutoWakeEnabled().catch(() => false)
     : false;
+  const sharedTarget = device
+    ? room?.enabled ? { room: room.roomNumber } : deskFaceAutoWakeEnabled ? { room: null } : null
+    : admin ? { room: null } : null;
+  const liveTarget = sharedTarget && (await readWebVoice()).settings.enabled ? sharedTarget : null;
   const profile = resolveNuboVoiceProfile(Boolean(room?.enabled), config?.voiceProfile ?? null);
   const voiceRoom = room?.enabled && profile.engine === "openai" ? room.roomNumber : undefined;
   return (

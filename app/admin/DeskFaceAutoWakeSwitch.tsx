@@ -20,7 +20,7 @@ export default function DeskFaceAutoWakeSwitch() {
       if (!response.ok || typeof data.enabled !== "boolean") throw new Error();
       setEnabled(data.enabled);
       setMessage(data.enabled
-        ? "已允許已配對的台中錦新館櫃檯平板進行自動迎賓測試；仍需在首頁按一次「啟用自動迎賓」。"
+        ? "已允許已配對的台中錦新館櫃檯平板進行自動迎賓；仍需在首頁按一次「啟用自動迎賓」。"
         : "預設關閉。原有點我說話及手動臉部偵測測試不受影響。");
     } catch {
       if (token === serial.current) { setEnabled(null); setMessage("無法確認自動迎賓設定，請重新讀取。"); }
@@ -50,7 +50,7 @@ export default function DeskFaceAutoWakeSwitch() {
       if (!response.ok || typeof data.enabled !== "boolean") throw new Error();
       setEnabled(data.enabled);
       setMessage(data.enabled
-        ? "已開啟測試權限。請在已配對的櫃檯首頁按「啟用自動迎賓」並允許鏡頭／麥克風權限。"
+        ? "已開啟迎賓權限。請在已配對的櫃檯首頁按「啟用自動迎賓」並允許鏡頭／麥克風權限。"
         : "已關閉；目前運作中的自動迎賓鏡頭會收到通知並停止。");
       if (typeof BroadcastChannel === "function") {
         const channel = new BroadcastChannel("nubo-desk-face-auto-wake");
@@ -67,16 +67,16 @@ export default function DeskFaceAutoWakeSwitch() {
   }
 
   return <>
-    <h3 style={{ margin: 0 }}>NUBO Face Wake 智慧迎賓測試</h3>
-    <p style={{ margin: 0 }}>獨立於原有 Google 臉部偵測測試。只允許已配對且 room=null 的櫃檯平板；鏡頭畫面在裝置本機分析，不錄影、不上傳、不辨識旅客身分。待命期間麥克風音軌立即停止，偵測到旅客後才啟動原有 NUBO Live 語音。</p>
-    <button type="button" role="switch" aria-label="NUBO Face Wake 智慧迎賓測試"
+    <h3 style={{ margin: 0 }}>NUBO Face Wake 智慧迎賓</h3>
+    <p style={{ margin: 0 }}>獨立於原有 Google 臉部偵測測試。僅限已配對的櫃檯平板，請先開啟共用 Live 語音。鏡頭畫面在裝置本機分析，不錄影、不上傳、不辨識旅客身分。待命期間麥克風音軌立即停止，偵測到旅客後才啟動原有 NUBO Live 語音。</p>
+    <button type="button" role="switch" aria-label="NUBO Face Wake 智慧迎賓"
       aria-checked={enabled === true} disabled={saving || enabled === null} onClick={change}
       style={{ width: "fit-content", minHeight: 44, padding: "8px 18px", borderRadius: 24,
         border: "1px solid #8daac3", color: "#fff", background: enabled ? "#286653" : "#32496e", cursor: "pointer" }}>
-      {saving ? "儲存中…" : enabled === null ? "狀態待確認" : enabled ? "測試權限已開啟 · 點選關閉" : "測試權限已關閉 · 點選開啟"}
+      {saving ? "儲存中…" : enabled === null ? "狀態待確認" : enabled ? "迎賓權限已開啟 · 點選關閉" : "迎賓權限已關閉 · 點選開啟"}
     </button>
     <span role="status">{message}</span>
     {enabled === null && <button type="button" onClick={refresh}>重新讀取</button>}
-    <a href="/" style={{ width: "fit-content", color: "#a7f3e8" }}>開啟櫃檯首頁測試</a>
+    <a href="/" style={{ width: "fit-content", color: "#a7f3e8" }}>開啟櫃檯首頁</a>
   </>;
 }

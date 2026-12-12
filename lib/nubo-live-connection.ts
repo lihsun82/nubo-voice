@@ -62,6 +62,7 @@ export function startLiveCall(call: LiveCall) {
   let timer: number | undefined;
   let disconnect: number | undefined;
   let idle: number | undefined;
+  let heardGuest = false;
   let lastActivity = Date.now();
   let inFlight = 0;
   const completed = new Set<string>();
@@ -132,7 +133,8 @@ export function startLiveCall(call: LiveCall) {
   // Deltas track conversation activity. Check the actual media as well before
   // ending a quiet session, so delayed captions do not cut off either speaker.
   function checkIdle() {
-    const limit = getNuboGuestConfigSnapshot().idleSeconds * 1000;
+    const configured = getNuboGuestConfigSnapshot().idleSeconds * 1000;
+    const limit = call.autoWake && !heardGuest ? Math.min(15_000, configured) : configured;
     if (ended || closing || !ready || !peer) return;
     if (call.browsing() || inFlight > 0) { lastActivity = Date.now(); return; }
     if (Date.now() - lastActivity < limit) return;
@@ -204,6 +206,7 @@ export function startLiveCall(call: LiveCall) {
           if (captionIds.size > 256) captionIds.delete(captionIds.values().next().value!);
         }
         lastActivity = Date.now();
+        if (event.type === "session.input_transcript.delta" && event.delta.trim()) heardGuest = true;
         if (event.type === "session.output_transcript.delta") meter?.caption();
         call.caption(event.type === "session.input_transcript.delta" ? "guest" : "assistant", event.delta);
       } else if (ready && event?.type === "response.event") {

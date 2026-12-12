@@ -52,17 +52,21 @@ const action: React.CSSProperties = {
 
 export function NuboDeskFaceWake({ enabled, busy, onWake }: Props) {
   const video = useRef<HTMLVideoElement>(null);
+  const attempt = useRef(0);
+  const arming = useRef(false);
   const runtime = useRef<Runtime | null>(null);
   const busyRef = useRef(busy);
   const wakeRef = useRef(onWake);
   const [armed, setArmed] = useState(false);
-  const [status, setStatus] = useState("自動迎賓測試已啟用");
+  const [status, setStatus] = useState("自動迎賓尚未啟用");
   const [error, setError] = useState("");
 
   useEffect(() => { busyRef.current = busy; }, [busy]);
   useEffect(() => { wakeRef.current = onWake; }, [onWake]);
 
   const stop = useCallback((message = "自動迎賓已暫停。") => {
+    attempt.current++;
+    arming.current = false;
     const current = runtime.current;
     runtime.current = null;
     if (current) {
@@ -82,11 +86,15 @@ export function NuboDeskFaceWake({ enabled, busy, onWake }: Props) {
   }, []);
 
   const arm = useCallback(async () => {
-    if (!enabled || runtime.current || !navigator.mediaDevices?.getUserMedia ||
+    if (arming.current || document.hidden || busyRef.current || runtime.current) return;
+    if (!enabled || !navigator.mediaDevices?.getUserMedia ||
         !window.Worker || !window.createImageBitmap || !window.OffscreenCanvas) {
-      if (enabled) setError("目前平板瀏覽器不支援自動迎賓測試，請使用最新版 Chrome。");
+      if (enabled) setError("目前平板瀏覽器不支援自動迎賓，請使用最新版 Chrome。");
       return;
     }
+    const id = ++attempt.current;
+    arming.current = true;
+    setArmed(true);
     setError("");
     setStatus("正在取得前鏡頭與麥克風權限…");
     let pendingStream: MediaStream | null = null;
@@ -99,10 +107,15 @@ export function NuboDeskFaceWake({ enabled, busy, onWake }: Props) {
           facingMode: { ideal: "user" },
           width: { ideal: 320 },
           height: { ideal: 240 },
-          frameRate: { ideal: 6, max: 8 },
+          frameRate: { ideal: 8, max: 8 },
         },
       });
       permissionStream.getAudioTracks().forEach(track => track.stop());
+      if (attempt.current !== id || document.hidden) {
+        permissionStream.getTracks().forEach(track => track.stop());
+        if (attempt.current === id) stop();
+        return;
+      }
       const cameraStream = new MediaStream(permissionStream.getVideoTracks());
       pendingStream = cameraStream;
       if (!cameraStream.getVideoTracks().length || !video.current) {
@@ -111,6 +124,11 @@ export function NuboDeskFaceWake({ enabled, busy, onWake }: Props) {
       video.current.srcObject = cameraStream;
       await video.current.play();
 
+      if (attempt.current !== id || document.hidden) {
+        cameraStream.getTracks().forEach(track => track.stop());
+        if (attempt.current === id) stop();
+        return;
+      }
       const worker = new Worker("/desk-face/engine/wake-worker.js");
       const current: Runtime = {
         stream: cameraStream,
@@ -124,6 +142,9 @@ export function NuboDeskFaceWake({ enabled, busy, onWake }: Props) {
         lastVideoTime: -1,
       };
       runtime.current = current;
+      cameraStream.getVideoTracks()[0].onended = () => {
+        if (runtime.current === current) stop("鏡頭已中斷，請重新啟用。");
+      };
       pendingStream = null;
       setArmed(true);
       setStatus("正在載入本機臉部偵測模型…");
@@ -161,9 +182,9 @@ export function NuboDeskFaceWake({ enabled, busy, onWake }: Props) {
               current.worker.postMessage({ kind: "frame", t, bitmap }, [bitmap]);
             } catch {
               current.inFlight = false;
-              stop("無法讀取前鏡頭畫面，已停止鏡頭。");
+              if (runtime.current === current) stop("無法讀取前鏡頭畫面，已停止鏡頭。");
             }
-          }, 180);
+          }, 140);
           current.poll = window.setInterval(async () => {
             if (document.hidden || runtime.current !== current) return;
             try {
@@ -173,9 +194,9 @@ export function NuboDeskFaceWake({ enabled, busy, onWake }: Props) {
                 signal: AbortSignal.timeout(2200),
               });
               const value = response.ok ? await response.json() : null;
-              if (value?.enabled !== true) stop("後台已關閉自動迎賓，鏡頭已停止。");
+              if (runtime.current === current && value?.enabled !== true) stop("後台已關閉自動迎賓，鏡頭已停止。");
             } catch {
-              stop("無法確認後台權限，鏡頭已停止。");
+              if (runtime.current === current) stop("無法確認後台權限，鏡頭已停止。");
             }
           }, 5000);
         }
@@ -189,7 +210,7 @@ export function NuboDeskFaceWake({ enabled, busy, onWake }: Props) {
             wakeRef.current();
           } else if (result.status === "busy") setStatus("NUBO 服務中，暫停自動迎賓。");
           else if (result.status === "clearing") setStatus("等待旅客離開後重新待命。");
-          else if (result.status === "locked") setStatus("本次旅客已迎賓，避免重複打招呼。");
+          else if (result.status === "locked") setStatus("已迎賓，等待下一位。");
           else if (result.status === "approaching") setStatus("偵測到旅客靠近，確認中…");
           else setStatus("臉部偵測待命中 · 本機處理");
         }
@@ -200,6 +221,8 @@ export function NuboDeskFaceWake({ enabled, busy, onWake }: Props) {
       worker.postMessage({ kind: "init" });
     } catch (reason) {
       pendingStream?.getTracks().forEach(track => track.stop());
+      if (attempt.current !== id) return;
+      arming.current = false;
       if (video.current) {
         video.current.pause();
         video.current.srcObject = null;
@@ -224,8 +247,8 @@ export function NuboDeskFaceWake({ enabled, busy, onWake }: Props) {
     if (channel) channel.onmessage = event => {
       if (event.data?.enabled === false) stop("後台已關閉自動迎賓，鏡頭已停止。");
     };
-    const hide = () => {
-      if (document.hidden) stop("頁面離開前景，鏡頭已停止；返回後請重新啟用。");
+    const hide = (event: Event) => {
+      if (document.hidden || event?.type === "pagehide") stop("頁面離開前景，鏡頭已停止；返回後請重新啟用。");
     };
     window.addEventListener("pagehide", hide);
     document.addEventListener("visibilitychange", hide);

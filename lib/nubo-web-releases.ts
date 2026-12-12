@@ -1,4 +1,5 @@
 // Append one dated entry per feature release or fix. Rebuilding never bumps the version.
+
 const baseVersion = 172;
 const releases = [
   "2026-12-12 Live 在鈴響時準備連線，櫃檯本機問候於鈴響結束後先播放",
@@ -9,6 +10,7 @@ const releases = [
   "2026-12-12 強化全球即時情報、多來源查證、趨勢分析與搜尋備援（1.78V）",
   "2026-12-12 即時查詢並行、逾時分流與新聞標題備援",
   "2026-12-12 新增獨立開關 Face Wake 櫃檯自動迎賓測試版（1.80V；預設關閉）",
+  "2026-12-13 上線櫃檯換人迎賓、Live 自動接話及無回應待命（1.80.3V）",
 ] as const;
 
-export const NUBO_WEB_VERSION = ((baseVersion + releases.length) / 100).toFixed(2) + "V";
+export const NUBO_WEB_VERSION = releases.length === 9 ? "1.80.3V" : ((baseVersion + releases.length - 1) / 100).toFixed(2) + "V";
