@@ -154,3 +154,45 @@ export async function createCpuFaceDetector() {
   };
 }
 
+
+
+// Lightweight presence-only path for Face Wake standby. It runs the detector
+// model without the landmark model, so no mouth analysis or audio is needed.
+export async function createCpuFacePresenceDetector() {
+  self.Module = {locateFile: name => new URL(name, base).href};
+  await loadLiteRt(new URL("litert_wasm_compat_internal.js", base).href);
+  const response = await fetch(new URL("face_detector.tflite", base));
+  if (!response.ok) throw new Error("無法載入本機臉部偵測模型");
+  const model = await loadAndCompile(new Uint8Array(await response.arrayBuffer()), {accelerator:"wasm"});
+  let capture, ctx;
+  return {
+    async detect(bitmap) {
+      const scale = Math.min(1, 320 / Math.max(bitmap.width, bitmap.height));
+      const width = Math.max(1, Math.round(bitmap.width * scale));
+      const height = Math.max(1, Math.round(bitmap.height * scale));
+      if (!capture || width !== capture.width || height !== capture.height) {
+        capture = new OffscreenCanvas(width, height);
+        ctx = capture.getContext("2d", {willReadFrequently:true});
+        if (!ctx) throw new Error("此瀏覽器無法建立本機影像畫布");
+      }
+      ctx.drawImage(bitmap, 0, 0, width, height);
+      const whole = {x:width/2, y:height/2, angle:0, side:Math.max(width,height)};
+      const [boxes, scores] = await run(model, prepareTensor(ctx.getImageData(0,0,width,height), whole, 128, 127.5, 127.5), 128);
+      return regions(boxes, scores, width, height).map(roi => {
+        const faceWidth = roi.side * .66;
+        const faceHeight = faceWidth * 1.25;
+        return {
+          cx: roi.x / width,
+          cy: roi.y / height,
+          width: faceWidth / width,
+          height: faceHeight / height,
+        };
+      }).filter(face => face.cx >= 0 && face.cx <= 1 && face.cy >= 0 && face.cy <= 1);
+    },
+    close() {
+      model.delete();
+      capture = null;
+      ctx = null;
+    },
+  };
+}

@@ -8,6 +8,7 @@ const releases = [
   "2026-12-12 台語首長問句正規化，臺中市長從市府現行簡歷查證及搜尋備援",
   "2026-12-12 強化全球即時情報、多來源查證、趨勢分析與搜尋備援（1.78V）",
   "2026-12-12 即時查詢並行、逾時分流與新聞標題備援",
+  "2026-12-12 新增獨立開關 Face Wake 櫃檯自動迎賓測試版（1.80V；預設關閉）",
 ] as const;
 
 export const NUBO_WEB_VERSION = ((baseVersion + releases.length) / 100).toFixed(2) + "V";

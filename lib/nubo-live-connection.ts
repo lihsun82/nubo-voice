@@ -27,6 +27,7 @@ type LiveCall = {
   player: HTMLAudioElement;
   room: string | null;
   language: NuboKioskLanguage;
+  autoWake?: boolean;
   connecting: () => void;
   connected: () => void;
   finished: (error?: string, offerBackup?: boolean) => void;
@@ -46,9 +47,11 @@ export function startLiveCall(call: LiveCall) {
   // both rings finish so the guest hears the entire greeting exactly once.
   let firstRingDone!: () => void;
   const firstRing = new Promise<void>(resolve => { firstRingDone = resolve; });
-  const dial = playLiveDial(abort.signal, firstRingDone)
-    .catch(() => { /* A blocked or missing sound must not block a call. */ })
-    .then(() => { if (!abort.signal.aborted) call.connecting(); });
+  const dial = call.autoWake
+    ? Promise.resolve().then(() => { firstRingDone(); if (!abort.signal.aborted) call.connecting(); })
+    : playLiveDial(abort.signal, firstRingDone)
+      .catch(() => { /* A blocked or missing sound must not block a call. */ })
+      .then(() => { if (!abort.signal.aborted) call.connecting(); });
   let peer: RTCPeerConnection | undefined;
   let channel: RTCDataChannel | undefined;
   let microphone: MediaStream | undefined;

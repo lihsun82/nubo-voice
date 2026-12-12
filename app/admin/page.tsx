@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import AdminTools from "./AdminTools";
 import WebVoice from "./WebVoice";
 import DeskFaceSwitch from "./DeskFaceSwitch";
+import DeskFaceAutoWakeSwitch from "./DeskFaceAutoWakeSwitch";
 import { NuboRoomPhotoSettings } from "@/components/NuboRoomPhotoSettings";
 import {
   NUBO_DEFAULT_VOICE_PROFILE,
@@ -210,7 +211,11 @@ export default function AdminPage() {
               <a style={{ ...button, textDecoration: "none" }} href="/">開啟 NUBO 首頁</a>
             </div>
             <AdminTools />
-            <section id="desk-face" style={{ ...card, scrollMarginTop: 12 }}><DeskFaceSwitch /></section>
+            <section id="desk-face" style={{ ...card, scrollMarginTop: 12 }}>
+              <DeskFaceSwitch />
+              <div style={{ height: 1, background: "#32496e", margin: "8px 0" }} />
+              <DeskFaceAutoWakeSwitch />
+            </section>
             <section id="room-photos" style={card}>
               <NuboRoomPhotoSettings fieldStyle={input} buttonStyle={button} />
             </section>

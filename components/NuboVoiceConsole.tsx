@@ -61,10 +61,12 @@ export function NuboVoiceConsole({
   profile = NUBO_DEFAULT_VOICE_PROFILE,
   voiceRoom,
   liveTarget,
+  deskFaceAutoWakeEnabled = false,
 }: {
   profile?: NuboVoiceProfile;
   voiceRoom?: string;
   liveTarget?: { room: string | null } | null;
+  deskFaceAutoWakeEnabled?: boolean;
 }) {
   const [backup, setBackup] = useState(false);
   useEffect(() => {
@@ -123,7 +125,8 @@ export function NuboVoiceConsole({
   // The signed room or admin session selects the engine on both X1 and Web.
   // A native bridge only provides device capabilities, never authorization.
   if (liveTarget && !backup) {
-    return <NuboLiveVoiceConsole room={liveTarget.room} onBackup={() => setBackup(true)} />;
+    return <NuboLiveVoiceConsole room={liveTarget.room} onBackup={() => setBackup(true)}
+      deskFaceAutoWakeEnabled={deskFaceAutoWakeEnabled && liveTarget.room === null} />;
   }
   const profileKey = `${profile.engine}:${profile.voice}:${profile.personality}`;
 

@@ -6,7 +6,8 @@ import { NuboQuestionHistory, recordNuboQuestion } from "@/components/NuboQuesti
 import { executeNuboBrowserTool } from "@/lib/browser-nubo-tools-line";
 import { getNuboGuestConfigSnapshot } from "@/lib/nubo-guest-features";
 import { readGuestGuide } from "@/lib/nubo-kiosk-session";
-import { reportNuboKioskSpeech, type NuboKioskLanguage } from "@/lib/nubo-kiosk-language";
+import { getNuboKioskLanguage, reportNuboKioskSpeech, type NuboKioskLanguage } from "@/lib/nubo-kiosk-language";
+import { NuboDeskFaceWake } from "@/components/NuboDeskFaceWake";
 import { liveDisplayLanguage, liveReplyLanguage } from "@/lib/nubo-live-language";
 import { createLiveFarewellGate } from "@/lib/nubo-live-farewell";
 import { startLiveCall } from "@/lib/nubo-live-connection";
@@ -19,14 +20,14 @@ import { inventoryPurpose } from "@/lib/nubo-booking-handoff";
 import type { RoomPhotoRequest } from "@/lib/nubo-room-photos";
 import { reportRoomVoiceFailure } from "@/lib/nubo-room-voice-status";
 
-type Props = { room: string | null; onBackup: () => void };
+type Props = { room: string | null; onBackup: () => void; deskFaceAutoWakeEnabled?: boolean };
 const actionStyle: React.CSSProperties = {
   position: "fixed", zIndex: 105, bottom: "max(28px,env(safe-area-inset-bottom))",
   left: "50%", transform: "translateX(-50%)", background: "#132b48", color: "#fff",
   padding: "14px 20px", border: "1px solid #a7f3e8", borderRadius: 16, width: "max-content",
 };
 
-export function NuboLiveVoiceConsole({ room, onBackup }: Props) {
+export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled = false }: Props) {
   const { handoff, link, resetLink } = useGuestBookingPage();
   const [state, setState] = useState<"idle" | "ringing" | "connecting" | "connected" | "error">("idle");
   const [transcript, setTranscript] = useState("");
@@ -54,7 +55,7 @@ export function NuboLiveVoiceConsole({ room, onBackup }: Props) {
     };
   }, []);
 
-  function toggle(language: NuboKioskLanguage) {
+  function toggle(language: NuboKioskLanguage, autoWake = false) {
     if (active.current) return active.current();
     const player = audio.current;
     if (!player) return;
@@ -67,7 +68,7 @@ export function NuboLiveVoiceConsole({ room, onBackup }: Props) {
     setTiming(timingEnabled ? "回應計時中" : "");
     let samples = 0;
     let playing = false;
-    setState("ringing");
+    setState(autoWake ? "connecting" : "ringing");
     notifyNuboVoicePhase("connecting");
     let lastSpeaker = "";
     let words = "";
@@ -96,7 +97,7 @@ export function NuboLiveVoiceConsole({ room, onBackup }: Props) {
     }
 
     const stop = startLiveCall({
-      player, room, language, browsing: () => browsing.current,
+      player, room, language, autoWake, browsing: () => browsing.current,
       connecting() { setState("connecting"); },
       connected() {
         setState("connected");
@@ -225,6 +226,7 @@ export function NuboLiveVoiceConsole({ room, onBackup }: Props) {
   }
 
   return <div data-nubo-web-call="live" style={{ display: "contents" }}>
+    {deskFaceAutoWakeEnabled && room === null && <NuboDeskFaceWake enabled busy={state !== "idle"} onWake={() => toggle(getNuboKioskLanguage().voiceLanguage, true)} />}
     <NuboConciergeKiosk state={state} transcript={transcript} guestCaption={guestCaption} callError={error} canCancelDial
       onLanguageChange={choice => liveCall.current?.chooseLanguage(choice) ?? Promise.resolve(false)}
       onToggleCall={toggle} roomPhotoRequest={photo} onPhotoBrowsingChange={browse}
