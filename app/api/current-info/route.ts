@@ -287,7 +287,7 @@ async function fallbackGeminiGoogleSearch(
     const answer = extractGeminiText(payload);
     if (!answer) throw new Error("empty");
     const sources = extractGeminiCitations(payload);
-    if (!sources.length || !hasRequiredOfficialSource(sources, Boolean(options.city), Boolean(options.typhoon))) {
+    if (!sources.length || !hasRequiredOfficialSource(sources, Boolean(options.city), Boolean(options.typhoon), Boolean(options.disaster))) {
       throw new Error("uncited");
     }
     return {
