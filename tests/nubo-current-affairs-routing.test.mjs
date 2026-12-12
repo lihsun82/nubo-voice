@@ -27,3 +27,24 @@ test("guest live voice exposes research_now and mandates current-affairs verific
   assert.match(LIVE_CONCIERGE_INSTRUCTION, /必須先呼叫 research_now/);
   assert.match(LIVE_CONCIERGE_INSTRUCTION, /已當選但尚未就職/);
 });
+
+import { isTaichungIncumbent, readCityMayor } from "../lib/nubo-current-office.ts";
+
+test("Hokkien and Mandarin questions about the current Taichung mayor", () => {
+  for (const q of ["最新台中市長是誰", "這馬台中市長是啥人？", "這陣臺中市長是佗一位", "啥人是台中市長", "現任臺中市市長是誰", "Who is the current mayor of Taichung?"]) {
+    assert.equal(shouldBlockVoiceResearch(q).blocked, false, q);
+    assert.equal(isTaichungIncumbent(q), true, q);
+  }
+  for (const q of ["最新當選的台中市長是誰", "前台中市長是誰", "台中市長候選人是誰", "最新上任台中市長是誰", "台中市長今天去哪裡", "台中市長和台北市長是誰", "台中市長選舉", "台北市長是誰", "2018年台中市長是誰"]) {
+    assert.equal(isTaichungIncumbent(q), false, q);
+  }
+});
+
+test("follow current city navigation and require a matching heading", async () => {
+  const nav = '<a href="/123/456/post" title="市長簡歷">市長簡歷</a>';
+  const page = "<title>臺中市政府全球資訊網-市長簡歷-林小明</title><h2>林小明</h2>";
+  const read = async url => url.endsWith("Nodelist") ? nav : page;
+  assert.deepEqual(await readCityMayor(read), { name: "林小明", url: "https://www.taichung.gov.tw/123/456/post" });
+  await assert.rejects(readCityMayor(async () => nav.replace("/123", "https://invalid.example")), /directory/);
+  await assert.rejects(readCityMayor(async url => (await read(url)).replace("<h2>林", "<h2>陳")), /profile/);
+});

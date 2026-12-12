@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isTaichungIncumbent, readCityMayor } from "../../../lib/nubo-current-office.ts";
 import { z } from "zod";
 
 export const runtime = "nodejs";
@@ -74,6 +75,13 @@ function parseGoogleNewsRss(xml: string): NewsItem[] {
   }).filter((item) => item.title);
 }
 
+function reportFailure(source: string, error: unknown) {
+  // Never log voice content, credentials or provider response bodies.
+  const code = error instanceof Error && /^(HTTP \d{3}|directory|profile|empty|uncited|configuration)$/.test(error.message)
+    ? error.message : error instanceof Error && error.name === "AbortError" ? "timeout" : "network";
+  console.warn("[current-info]", source, code);
+}
+
 async function searchGoogleNews(question: string, typhoon: boolean) {
   const query = typhoon
     ? "(颱風 OR 熱帶性低氣壓 OR 颱風警報) (中央氣象署 OR CWA)"
@@ -85,7 +93,8 @@ async function searchGoogleNews(question: string, typhoon: boolean) {
   url.searchParams.set("ceid", "TW:zh-Hant");
   try {
     return parseGoogleNewsRss(await fetchText(url.toString(), 2600));
-  } catch {
+  } catch (error) {
+    reportFailure("news", error);
     return [];
   }
 }
@@ -171,17 +180,17 @@ function extractOutputText(payload: any) {
   return chunks.join("\n").trim();
 }
 
-async function fallbackWebSearch(question: string, typhoon: boolean, now: string, local = false) {
+async function fallbackWebSearch(question: string, typhoon: boolean, now: string, local = false, city = false) {
   const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) return "";
+  if (!apiKey) { reportFailure("web", new Error("configuration")); return ""; }
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), local ? 7_500 : 3_600);
+  const timer = setTimeout(() => controller.abort(), local ? 7_500 : 4_400);
   try {
-    const tool = typhoon
+    const tool = typhoon || city
       ? {
           type: "web_search",
           search_context_size: "low",
-          filters: { allowed_domains: ["cwa.gov.tw", "opendata.cwa.gov.tw"] },
+          filters: { allowed_domains: city ? ["taichung.gov.tw"] : ["cwa.gov.tw", "opendata.cwa.gov.tw"] },
           user_location: {
             type: "approximate",
             country: "TW",
@@ -216,9 +225,20 @@ async function fallbackWebSearch(question: string, typhoon: boolean, now: string
       signal: controller.signal,
     });
     const payload = await response.json().catch(() => ({}));
-    if (!response.ok) return "";
-    return extractOutputText(payload);
-  } catch {
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    const answer = extractOutputText(payload);
+    if (!answer) throw new Error("empty");
+    if (city) {
+      const citations = payload.output?.flatMap((item: any) =>
+        item.content?.flatMap((part: any) => part.annotations ?? []) ?? []) ?? [];
+      const source = citations.find((a: any) => a.type === "url_citation" &&
+        /^https:\/\/(?:[a-z0-9-]+\.)*taichung\.gov\.tw\//i.test(a.url));
+      if (!source) throw new Error("uncited");
+      return answer + "\n來源：" + source.url;
+    }
+    return answer;
+  } catch (error) {
+    reportFailure("web", error);
     return "";
   } finally {
     clearTimeout(timer);
@@ -246,6 +266,28 @@ export async function POST(request: Request) {
   }).format(new Date());
 
   const startedAt = Date.now();
+  if (isTaichungIncumbent(question)) {
+    try {
+      const { name, url } = await readCityMayor(fetchText);
+      return NextResponse.json({
+        ok: true, fastCurrentInfo: true, category: "current-affairs",
+        sourceMode: "city-profile", sources: [url],
+        result: `臺中市政府市長簡歷（查詢時間 ${now}）：現任臺中市長是${name}。請用旅客本輪語言回答。`,
+        elapsedMs: Date.now() - startedAt,
+      });
+    } catch (error) {
+      reportFailure("city", error);
+    }
+    const result = await fallbackWebSearch("現任臺中市長是誰？請查市府現行市長簡歷並引用網址。區分現任與候任，無法驗證就明說。", false, now, false, true);
+    if (result) return NextResponse.json({
+      ok: true, fastCurrentInfo: true, category: "current-affairs",
+      sourceMode: "city-search", result, elapsedMs: Date.now() - startedAt,
+    });
+    return NextResponse.json({
+      ok: false, fastCurrentInfo: true, category: "current-affairs",
+      error: "暫時無法核實現任臺中市長，請用旅客本輪語言說明，不要猜測。",
+    }, { status: 503 });
+  }
   if (local) {
     const result = await fallbackWebSearch(question, false, now, true);
     if (result) {
