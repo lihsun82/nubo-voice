@@ -5,6 +5,7 @@ on:
     branches: [codex/nubosci-voice-prod-20261117]
     paths: &voice_paths
       - 'components/**'
+      - 'app/api/current-info/**'
       - 'lib/**'
       - 'public/audio/**'
       - 'public/*worklet*'
