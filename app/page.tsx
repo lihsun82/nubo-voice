@@ -1,3 +1,4 @@
+import { NUBO_WEB_VERSION } from "@/lib/nubo-web-releases";
 import { cookies } from "next/headers";
 import { getAdminSession, getGuestDeviceSession } from "@/lib/nubo-admin-auth";
 import { readGuestConfig } from "@/lib/nubo-guest-config-server";
@@ -38,7 +39,7 @@ export default async function HomePage() {
       <NuboX1Entry>
         <img className="nubo-release-wordmark" src="/images/dunray-wordmark.png" alt="DUNRAY" width="143" height="27" />
         <img className="nubo-release-round-mark" src="/images/ainubo-hotels-mark.webp" alt="AINUBO HOTELS" width="32" height="32" />
-        <span>DUNRAY . AINUBO 1.72V版</span>
+        <span>{`DUNRAY . AINUBO ${NUBO_WEB_VERSION}版`}</span>
       </NuboX1Entry>
     </main>
   );

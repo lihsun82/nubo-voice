@@ -68,6 +68,7 @@ Response.prototype.arrayBuffer = async function(...args) {
 const decode = OfflineAudioContext.prototype.decodeAudioData;
 OfflineAudioContext.prototype.decodeAudioData = async function(bytes, ...args) {
   const buffer = await decode.call(this, bytes, ...args);
+  if (assetNames.get(bytes)?.includes('/nubo-guest-call-ring.mp3')) probe.ring = buffer;
   if (assetNames.get(bytes)?.includes('/nubo-jinxin-welcome-')) probe.welcome = buffer;
   return buffer;
 };
@@ -88,6 +89,9 @@ navigator.mediaDevices.getUserMedia = async () => {
 };
 const start = AudioBufferSourceNode.prototype.start;
 AudioBufferSourceNode.prototype.start = function(...args) {
+  if (this.buffer === probe.ring) {
+    this.addEventListener('ended', () => { probe.ringEnd = performance.now(); }, {once: true, capture: true});
+  }
   if (this.buffer === probe.welcome) {
     probe.greetingStart = performance.now();
     probe.welcomeSpeaker = this.context;
@@ -206,13 +210,15 @@ async def verify(browser, origin, drop_first, question_wav, answer_pcm):
         await page.get_by_text(ANSWER, exact=True).first.wait_for(timeout=3000)
         stats = await page.evaluate("""() => ({
           questions: probe.questions, mics: probe.mics, sameSpeaker: probe.sameSpeaker, orbFrames: probe.orbFrames,
-          readyBeforeGreeting: probe.ready <= probe.greetingStart,
+          greetingGapMs: Math.round(probe.greetingStart - probe.ringEnd),
+          greetingBeforeReady: probe.greetingStart < probe.ready,
           latency: Math.round(probe.heard - probe.finished)
         })""")
         assert sockets == (2 if drop_first else 1) and reminders == 1, (sockets, reminders)
         assert stats["questions"] == stats["mics"] == 1 and stats["sameSpeaker"], stats
         assert stats["orbFrames"] > 1, "tablet orb did not animate off the microphone thread"
-        assert stats["readyBeforeGreeting"] and 0 < stats["latency"] < 10000, stats
+        assert 0 <= stats["greetingGapMs"] < 500, stats
+        assert stats["greetingBeforeReady"] and 0 < stats["latency"] < 10000, stats
         assert "請問您有訂房嗎？" in session_prompt, "check-in guidance must not depend on local audio"
         assert "房況還需櫃檯確認。" in session_prompt
         assert "再用旅客當下的語言提醒" not in session_prompt

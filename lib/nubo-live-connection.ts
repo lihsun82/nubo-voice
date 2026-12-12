@@ -42,9 +42,11 @@ export function startLiveCall(call: LiveCall) {
   const { player, room, language } = call;
   const abort = new AbortController();
   let languageHandle: string | null = null;
-  // Play synchronously on the tap. Prepare local WebRTC in parallel, but never
-  // start a paid session (or its automatic greeting) over the guest dial tone.
-  const dial = playLiveDial(abort.signal)
+  // Prepare the offer after the first ring. Keep media disconnected until
+  // both rings finish so the guest hears the entire greeting exactly once.
+  let firstRingDone!: () => void;
+  const firstRing = new Promise<void>(resolve => { firstRingDone = resolve; });
+  const dial = playLiveDial(abort.signal, firstRingDone)
     .catch(() => { /* A blocked or missing sound must not block a call. */ })
     .then(() => { if (!abort.signal.aborted) call.connecting(); });
   let peer: RTCPeerConnection | undefined;
@@ -212,7 +214,8 @@ export function startLiveCall(call: LiveCall) {
       }
     };
     await pc.setLocalDescription(await pc.createOffer());
-    await Promise.all([gatherIce(pc, abort.signal), dial]);
+    // An unavailable ringtone must never block the call.
+    await Promise.all([gatherIce(pc, abort.signal), Promise.race([firstRing, dial])]);
     if (ended) return;
     const response = await fetch("/api/web-voice", {
       method: "POST", cache: "no-store", redirect: "error", signal: abort.signal,
@@ -226,7 +229,7 @@ export function startLiveCall(call: LiveCall) {
       return finish("語音服務暫時無法連線。", true);
     }
     languageHandle = response.headers.get("X-Nubo-Call-Language");
-    const sdp = await response.text();
+    const [sdp] = await Promise.all([response.text(), dial]);
     if (!ended) await pc.setRemoteDescription({ type: "answer", sdp });
   }
 

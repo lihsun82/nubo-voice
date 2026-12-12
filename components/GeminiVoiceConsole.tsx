@@ -1828,7 +1828,10 @@ void runLocalVoiceCommand(trimmedUserText)              .then((command) => {
     const ready = microphone.start((data, speech) => {
       if (microphoneRef.current === microphone) microphoneSinkRef.current?.(data, speech);
     });
-    callToneRef.current = Promise.all([opening.ring, ready, opening.sessionReady]).then(async () => {
+    // The local welcome can play while setup finishes. The existing opening
+    // buffer keeps the first guest turn until setupComplete hands off the mic.
+    const welcomeReady = language === "nan" ? opening.sessionReady : undefined;
+    callToneRef.current = Promise.all([opening.ring, ready, welcomeReady]).then(async () => {
       if (callOpeningRef.current !== opening || closingRef.current) return;
       setIsRinging(false);
       if (language !== "nan" && !silentUntilWakeRef.current && !opening.input.hasSpeechBeforeGreeting()) {
@@ -1837,6 +1840,7 @@ void runLocalVoiceCommand(trimmedUserText)              .then((command) => {
         setState("connected");
         await opening.playGreeting();
       }
+      await opening.sessionReady;
     }).catch(() => undefined).finally(() => opening.close());
     await connect(false, ready);
   };

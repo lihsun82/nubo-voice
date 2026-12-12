@@ -56,12 +56,20 @@ function playMedia(audio: HTMLAudioElement, url: string, timeout: number, signal
 
 // GPT-Live only. Two 1.5 s rings separated by 0.7 s, on the original tap.
 const LIVE_RING_URL = "/audio/nubo-live-ring-1500-700.mp3";
-export async function playLiveDial(signal: AbortSignal) {
+export async function playLiveDial(signal: AbortSignal, firstRingDone: () => void) {
   if (signal.aborted) return;
   const audio = new Audio();
+  // Use actual playout time so a slow download does not open a session early.
+  const progress = () => {
+    if (audio.currentTime < 1.5) return;
+    audio.removeEventListener("timeupdate", progress);
+    firstRingDone();
+  };
+  audio.addEventListener("timeupdate", progress);
   try {
     await playMedia(audio, LIVE_RING_URL, 6500, signal);
   } finally {
+    audio.removeEventListener("timeupdate", progress);
     audio.removeAttribute("src");
     audio.load();
   }

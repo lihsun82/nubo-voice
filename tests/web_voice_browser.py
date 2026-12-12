@@ -253,7 +253,10 @@ def run(browser, directory):
         };
         const request = window.fetch;
         window.fetch = function(url,...rest) {
-          if (url==='/api/web-voice' && rest[0]?.method==='POST') dialEvents.push('offer');
+          if (url==='/api/web-voice' && rest[0]?.method==='POST') {
+            window.offerAt = dialAudio.currentTime;
+            dialEvents.push('offer');
+          }
           return request.call(this,url,...rest);
         };
         window.commands = [];
@@ -280,6 +283,7 @@ def run(browser, directory):
             return window.channel;
           }
           async setRemoteDescription(answer) {
+            window.mediaAfterDial = dialEvents.at(-1) === 'end';
             await super.setRemoteDescription(answer);
             window.channel.readyState = "open";
             window.channel.onmessage({data:JSON.stringify({type:'session.started'})});
@@ -325,7 +329,7 @@ def run(browser, directory):
     assert not page.evaluate("!!window.localMic")
     assert not (directory/"settings").exists()
     for client in (page, guest):
-        assert "1.72V" in client.locator(".nubo-release-entry").inner_text()
+        assert "1.73V" in client.locator(".nubo-release-entry").inner_text()
     def pick(client,code):
         client.locator(".nubo-kiosk-language > button").click()
         menu=client.locator("#nubo-kiosk-language-options")
@@ -356,7 +360,8 @@ def run(browser, directory):
     page.wait_for_function("window.channel?.readyState==='open' && document.querySelector('[data-nubo-web-call] audio').srcObject")
     tap_orb(page)
     assert page.evaluate("localMic.readyState==='live' && channel.readyState==='open' && commands.length===0")
-    two_rings = ["play","end","offer"]
+    two_rings = ["play","offer","end"]
+    assert page.evaluate("offerAt >= 1.5 && offerAt < 3.7 && mediaAfterDial")
     assert page.evaluate("dialEvents") == two_rings, page.evaluate("dialEvents")
     session = json.loads((directory / "settings").read_text())
     assert session["model"] == "gpt-live-1.1" and session["audio"] == {"output":{"voice":"marin"}}
@@ -364,6 +369,7 @@ def run(browser, directory):
     assert "說話風格微調" not in session["instructions"]
     assert session["input"][0]["role"]=="developer" and session["store"] is False
     assert "welcome ONLY" in session["instructions"] and "僅開場使用" in session["input"][0]["content"][0]["text"]
+    assert "接通立即主動問候" in session["input"][0]["content"][0]["text"]
     assert "session.instructions.append" not in session["client"]["data_channel"]["allowed_client_events"]
     for _ in range(60):
         if (directory/"side_ready").exists(): break
@@ -490,7 +496,8 @@ def run(browser, directory):
     guest.wait_for_function("window.channel?.readyState==='open'")
     assert guest.evaluate("dialEvents") == two_rings, guest.evaluate("dialEvents")
     assert page.evaluate("dialEvents") == two_rings * 2
-    print("PASS Web, X1 and redial complete one two-pulse clip before the Live offer", flush=True)
+    assert guest.evaluate("mediaAfterDial") and page.evaluate("mediaAfterDial")
+    print("PASS Web, X1 and redial prepare Live during ringing and connect media after both pulses", flush=True)
     assert json.loads((directory/"settings").read_text()) == x1_session
     switch_language(guest,["Hel","lo"],"en")
     switch_language(guest,["こんにちは"],"ja")

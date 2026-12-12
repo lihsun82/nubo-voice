@@ -73,8 +73,8 @@ async function handle(request: NextRequest, change: boolean) {
           model: LIVE_MODEL, audio: { output: { voice } }, instructions, store: false,
           input: [{ type: "message", role: "developer", content: [{ type: "input_text",
             text: body.language === "nan"
-              ? "直接用臺灣台語開場一次：「歡迎來新寶智慧酒店，我是恁的智慧管家 NUBO。請問有啥物會當共恁服務？」講完就停。若旅客已經開口，免閣開場，直接回答。"
-              : "僅開場使用" + language + "，立即簡短歡迎旅客到新寶智慧酒店，自我介紹是智慧管家 NUBO，然後停下聆聽。只開場一次。若旅客已開口，停止開場，直接用旅客當下的語言回答。" }] }],
+              ? "接通就主動用臺灣台語開場一次，免等旅客先講：「歡迎來新寶智慧酒店，我是恁的智慧管家 NUBO。請問有啥物會當共恁服務？」講完就停。若旅客已經開口，免閣開場，直接回答。"
+              : "僅開場使用" + language + "，接通立即主動問候，無須等旅客先說話。先打招呼，再簡短歡迎旅客到新寶智慧酒店，自我介紹是智慧管家 NUBO，然後停下聆聽。只開場一次。若旅客已開口，停止開場，直接用旅客當下的語言回答。" }] }],
           delegation: { type: "responses", responses: {
             model: "gpt-5.4-mini", parallel_tool_calls: false,
             instructions: [LIVE_CONCIERGE_INSTRUCTION, scope, LIVE_BOOKING_FLOW, ROOM_PHOTO_GUIDANCE,
