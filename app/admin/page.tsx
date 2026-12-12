@@ -207,14 +207,14 @@ export default function AdminPage() {
             </section>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
               <a style={{ ...button, color: "#a7f3e8", background: "#153849", textDecoration: "none" }} href="#web-voice">X1 與網頁語音設定</a>
-              <a style={{ ...button, textDecoration: "none" }} href="#desk-face">Google 臉部偵測測試</a>
+              <a style={{ ...button, textDecoration: "none" }} href="#desk-face">智慧迎賓設定</a>
               <a style={{ ...button, textDecoration: "none" }} href="/">開啟 NUBO 首頁</a>
             </div>
             <AdminTools />
             <section id="desk-face" style={{ ...card, scrollMarginTop: 12 }}>
-              <DeskFaceSwitch />
-              <div style={{ height: 1, background: "#32496e", margin: "8px 0" }} />
               <DeskFaceAutoWakeSwitch />
+              <div style={{ height: 1, background: "#32496e", margin: "8px 0" }} />
+              <DeskFaceSwitch />
             </section>
             <section id="room-photos" style={card}>
               <NuboRoomPhotoSettings fieldStyle={input} buttonStyle={button} />

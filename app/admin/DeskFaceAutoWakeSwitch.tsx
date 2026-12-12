@@ -7,6 +7,7 @@ export default function DeskFaceAutoWakeSwitch() {
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("正在讀取自動迎賓開關…");
+  const [pairedDesk, setPairedDesk] = useState(false);
   const serial = useRef(0);
   const writing = useRef(false);
 
@@ -18,9 +19,10 @@ export default function DeskFaceAutoWakeSwitch() {
       const data = await response.json();
       if (token !== serial.current) return;
       if (!response.ok || typeof data.enabled !== "boolean") throw new Error();
+      setPairedDesk(data.pairedDesk === true);
       setEnabled(data.enabled);
       setMessage(data.enabled
-        ? "已允許已配對的台中錦新館櫃檯平板進行自動迎賓；仍需在首頁按一次「啟用自動迎賓」。"
+        ? "已開啟。已授權的櫃檯裝置會在首頁待命，旅客無法從首頁調整開關。"
         : "預設關閉。原有點我說話及手動臉部偵測測試不受影響。");
     } catch {
       if (token === serial.current) { setEnabled(null); setMessage("無法確認自動迎賓設定，請重新讀取。"); }
@@ -50,7 +52,7 @@ export default function DeskFaceAutoWakeSwitch() {
       if (!response.ok || typeof data.enabled !== "boolean") throw new Error();
       setEnabled(data.enabled);
       setMessage(data.enabled
-        ? "已開啟迎賓權限。請在已配對的櫃檯首頁按「啟用自動迎賓」並允許鏡頭／麥克風權限。"
+        ? "已開啟，已授權的櫃檯首頁會在閒置時自動套用。"
         : "已關閉；目前運作中的自動迎賓鏡頭會收到通知並停止。");
       if (typeof BroadcastChannel === "function") {
         const channel = new BroadcastChannel("nubo-desk-face-auto-wake");
@@ -66,6 +68,31 @@ export default function DeskFaceAutoWakeSwitch() {
     }
   }
 
+  async function enterDesk() {
+    if (writing.current || !pairedDesk) return;
+    writing.current = true;
+    serial.current++;
+    setSaving(true);
+    try {
+      if (enabled) {
+        setMessage("請允許這台裝置使用相機和麥克風，並選擇持續允許。");
+        const stream = await navigator.mediaDevices.getUserMedia({audio:true,video:{facingMode:"user"}});
+        stream.getTracks().forEach(track => track.stop());
+        const grants = await Promise.all(["camera","microphone"].map(name =>
+          navigator.permissions.query({name:name as PermissionName})));
+        if (grants.some(g => g.state !== "granted")) throw new Error();
+      }
+      setMessage("正在登出管理後台…");
+      const res = await fetch("/api/admin/session",{method:"DELETE",headers:{"x-nubo-admin-action":"1"}});
+      if (!res.ok || (await res.json()).authenticated !== false) {
+        setMessage("登出失敗，請先手動登出再交給旅客。"); return;
+      }
+      window.location.replace("/");
+    } catch {
+      setMessage("尚未完成。請用最新版 Chrome 確認相機、麥克風權限與網路，再試一次。離開前請確認已登出。");
+    } finally { writing.current=false; setSaving(false); }
+  }
+
   return <>
     <h3 style={{ margin: 0 }}>NUBO Face Wake 智慧迎賓</h3>
     <p style={{ margin: 0 }}>獨立於原有 Google 臉部偵測測試。僅限已配對的櫃檯平板，請先開啟共用 Live 語音。鏡頭畫面在裝置本機分析，不錄影、不上傳、不辨識旅客身分。待命期間麥克風音軌立即停止，偵測到旅客後才啟動原有 NUBO Live 語音。</p>
@@ -77,6 +104,11 @@ export default function DeskFaceAutoWakeSwitch() {
     </button>
     <span role="status">{message}</span>
     {enabled === null && <button type="button" onClick={refresh}>重新讀取</button>}
-    <a href="/" style={{ width: "fit-content", color: "#a7f3e8" }}>開啟櫃檯首頁</a>
+    {enabled !== null && (pairedDesk
+      ? <button type="button" disabled={saving} onClick={enterDesk}
+          style={{padding:12,borderRadius:12,cursor:"pointer"}}>
+          {enabled ? "確認相機與麥克風權限，登出並開啟櫃檯" : "登出並開啟櫃檯"}
+        </button>
+      : <p>這台裝置未配對成櫃檯，可遠端管理開關。首次授權請在已配對的櫃檯裝置登入此頁。</p>)}
   </>;
 }
