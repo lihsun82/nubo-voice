@@ -27,6 +27,7 @@ type LiveCall = {
   player: HTMLAudioElement;
   room: string | null;
   language: NuboKioskLanguage;
+  autoWake?: boolean;
   connecting: () => void;
   connected: () => void;
   finished: (error?: string, offerBackup?: boolean) => void;
@@ -46,9 +47,11 @@ export function startLiveCall(call: LiveCall) {
   // both rings finish so the guest hears the entire greeting exactly once.
   let firstRingDone!: () => void;
   const firstRing = new Promise<void>(resolve => { firstRingDone = resolve; });
-  const dial = playLiveDial(abort.signal, firstRingDone)
-    .catch(() => { /* A blocked or missing sound must not block a call. */ })
-    .then(() => { if (!abort.signal.aborted) call.connecting(); });
+  const dial = call.autoWake
+    ? Promise.resolve().then(() => { firstRingDone(); if (!abort.signal.aborted) call.connecting(); })
+    : playLiveDial(abort.signal, firstRingDone)
+      .catch(() => { /* A blocked or missing sound must not block a call. */ })
+      .then(() => { if (!abort.signal.aborted) call.connecting(); });
   let peer: RTCPeerConnection | undefined;
   let channel: RTCDataChannel | undefined;
   let microphone: MediaStream | undefined;
@@ -59,6 +62,7 @@ export function startLiveCall(call: LiveCall) {
   let timer: number | undefined;
   let disconnect: number | undefined;
   let idle: number | undefined;
+  let heardGuest = false;
   let lastActivity = Date.now();
   let inFlight = 0;
   const completed = new Set<string>();
@@ -129,7 +133,8 @@ export function startLiveCall(call: LiveCall) {
   // Deltas track conversation activity. Check the actual media as well before
   // ending a quiet session, so delayed captions do not cut off either speaker.
   function checkIdle() {
-    const limit = getNuboGuestConfigSnapshot().idleSeconds * 1000;
+    const configured = getNuboGuestConfigSnapshot().idleSeconds * 1000;
+    const limit = call.autoWake && !heardGuest ? Math.min(15_000, configured) : configured;
     if (ended || closing || !ready || !peer) return;
     if (call.browsing() || inFlight > 0) { lastActivity = Date.now(); return; }
     if (Date.now() - lastActivity < limit) return;
@@ -201,6 +206,7 @@ export function startLiveCall(call: LiveCall) {
           if (captionIds.size > 256) captionIds.delete(captionIds.values().next().value!);
         }
         lastActivity = Date.now();
+        if (event.type === "session.input_transcript.delta" && event.delta.trim()) heardGuest = true;
         if (event.type === "session.output_transcript.delta") meter?.caption();
         call.caption(event.type === "session.input_transcript.delta" ? "guest" : "assistant", event.delta);
       } else if (ready && event?.type === "response.event") {

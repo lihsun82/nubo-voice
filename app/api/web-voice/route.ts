@@ -1,3 +1,4 @@
+import { readDeskFaceAutoWakeEnabled } from "@/lib/nubo-desk-face-settings";
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminSession, getGuestDeviceSession, isSameOriginRequest, renewActiveVoiceDevice } from "@/lib/nubo-admin-auth";
 import { readRoomProfile } from "@/lib/nubo-room-profiles";
@@ -24,7 +25,11 @@ async function handle(request: NextRequest, change: boolean) {
   // with an admin still logged in. Never treat a room label as authorization.
   const device = await getGuestDeviceSession(request);
   const room = device?.room ? await readRoomProfile(device.room) : null;
-  if (device) {
+  if (device?.room === null) {
+    if (request.headers.has("x-nubo-voice-room") || !await readDeskFaceAutoWakeEnabled().catch(() => false)) {
+      return error(403, "desk");
+    }
+  } else if (device) {
     if (!room?.enabled || request.headers.get("x-nubo-voice-room") !== device.room) return error(403, "room");
   } else if (request.headers.has("x-nubo-voice-room") || !await getAdminSession(request)) {
     return error(401, "login");

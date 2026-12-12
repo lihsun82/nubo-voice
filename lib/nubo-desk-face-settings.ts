@@ -28,3 +28,35 @@ export async function setDeskFaceEnabled(enabled: boolean) {
   }
   return readDeskFaceEnabled();
 }
+
+
+// Separate opt-in for automatic guest greeting. It never changes the existing
+// manual face-detection trial switch or any voice configuration.
+const autoWakeMarker = () => path.join(
+  process.env.NUBO_DATA_DIR || path.join(process.cwd(), "data"),
+  "nubo-desk-face-auto-wake.enabled",
+);
+
+export async function readDeskFaceAutoWakeEnabled() {
+  try { return (await fs.stat(autoWakeMarker())).isFile(); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+}
+
+export async function setDeskFaceAutoWakeEnabled(enabled: boolean) {
+  const file = autoWakeMarker();
+  try {
+    if (enabled) {
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await fs.writeFile(file, "", { flag: "wx", mode: 0o600 });
+    } else {
+      await fs.unlink(file);
+    }
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== (enabled ? "EEXIST" : "ENOENT")) throw error;
+  }
+  return readDeskFaceAutoWakeEnabled();
+}
