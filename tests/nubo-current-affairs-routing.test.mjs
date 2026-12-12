@@ -48,3 +48,23 @@ test("follow current city navigation and require a matching heading", async () =
   await assert.rejects(readCityMayor(async () => nav.replace("/123", "https://invalid.example")), /directory/);
   await assert.rejects(readCityMayor(async url => (await read(url)).replace("<h2>林", "<h2>陳")), /profile/);
 });
+
+
+test("broad Taiwan and global affairs, industry outlooks and colloquial Hokkien route to live research", () => {
+  for (const question of [
+    "國內外最近有哪些重要時勢？",
+    "現在世界局勢有什麼變化？",
+    "台灣半導體產業未來走向",
+    "全球 AI 和機器人產業趨勢",
+    "這陣世界有啥代誌？",
+    "這馬國際有啥重要新聞？",
+    "What are the major global developments this week?",
+    "What is the outlook for the semiconductor industry?",
+  ]) {
+    assert.equal(hasCurrentAffairsIntent(question), true, question);
+    assert.equal(shouldBlockVoiceResearch(question).blocked, false, question);
+  }
+  for (const question of ["一加一等於多少", "台中在哪裡", "飯店入住時間是幾點"]) {
+    assert.equal(hasCurrentAffairsIntent(question), false, question);
+  }
+});

@@ -26,8 +26,7 @@ export function webVoiceTools(room: { lightEnabled: boolean; weatherEnabled: boo
       { ...dates, ...preference, nights: { type: "integer", minimum: 1 }, roomCode: text }, ["checkIn", "adults"]),
     tool("pms_check_rest_availability", "即時查休息。startAt 用 now 或含台灣時區的完整時間。",
       { startAt: text, durationMinutes: number, ...preference }, ["durationMinutes"]),
-    tool("pms_lookup_reservation", "用本人提供的訂單編號和姓氏核對訂單。",
-      { bookingReference: text, surname: text }, ["bookingReference", "surname"]),
+    tool("pms_lookup_reservation", "用本人提供的訂單編號和姓氏核對訂單。", { bookingReference: text, surname: text }, ["bookingReference", "surname"]),
     tool("pms_group_inquiry", "團體或多房接待引導，不保證庫存。", {
       ...dates, children: number, coachCount: number, childAges: { type: "array", items: number }, nights: number,
     }),
@@ -42,7 +41,7 @@ export function webVoiceTools(room: { lightEnabled: boolean; weatherEnabled: boo
       language: { type: "string", enum: ["zh-TW", "en", "ja", "ko", "vi", "id", "th", "zh-CN"] },
     }, ["language"]),
     tool("search_nearby", "每次詢問周邊美食都查地圖並列出店家。附近指台中市北區一中商圈。query 傳餐飲種類或美食餐廳，保留飲食偏好。", { query: text, location: text }, ["query"]),
-    tool("research_now", "必須用於最新／目前／現任／新任／當選／接任等時效問題，包括政府首長、企業主管、國內外政治經濟、產業、科技AI新品、趨勢、政策、災害、國際情勢、旅遊與活動。查到來源後再回答；不可用模型記憶猜測。", { question: text }, ["question"]),
+    tool("research_now", "國內外即時情報與趨勢查證工具。凡詢問目前／最近發生的國際與台灣事件、世界局勢、政治經濟、政府政策、公司人事、產業鏈、AI與科技、半導體、能源、金融、醫療、旅遊文化，或任何產業的趨勢、走向、前景與近期變化，都必須使用；即使沒有說「最新」或「幫我搜尋」也要查。台語與口語先正規化成標準搜尋詞，保留地名、人物、公司與時間。查證官方／原始資料及可靠媒體，趨勢盡量交叉核對兩個獨立來源；區分事實與推論，不可用模型記憶猜測。", { question: text }, ["question"]),
     tool("travel_plan", "依旅客資料規劃行程。", { origin: text, destination: text, departureDate: text,
       returnDate: text, travelers: number, budget: text, preferences: text },
       ["origin", "destination", "departureDate", "returnDate", "travelers", "budget"]),
