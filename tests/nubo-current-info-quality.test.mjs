@@ -58,3 +58,19 @@ test("flags a broad trend answer backed by only one independent domain", () => {
     ...sources, { title: "Official", url: "https://www.gov.tw/notice" },
   ]), "");
 });
+
+import { newsTopics, selectNews } from "../lib/nubo-current-info-quality.ts";
+test("voice news backup covers four guest requests but excludes emergencies and incumbents", () => {
+  for (const q of ["國內外最近有哪些重要時事", "最近九十天全球AI機器人和半導體趨勢", "最近國際經濟金融地緣政治有哪些重大變化", "台灣經濟和政治趨勢對旅宿市場的影響"]) {
+    assert.equal(newsTopics(q).length, 3);
+  }
+  for (const q of ["最新台中市長是誰", "國內外地震警報"]) assert.deepEqual(newsTopics(q), []);
+});
+test("news backup rejects stale, future, invalid links and duplicate outlets", () => {
+  const now = Date.UTC(2026,11,12);
+  const xml = '<item><title>測試 - 中央社</title><source>中央社</source><link>https://news.google.com/rss/articles/123</link><pubDate>'+new Date(now).toUTCString()+'</pubDate></item>';
+  assert.equal(selectNews([xml,xml],7,now).length,1);
+  assert.equal(selectNews([xml],7,now+864000000).length,0);
+  assert.equal(selectNews([xml],7,now-1000).length,0);
+  assert.equal(selectNews([xml.replace("news.google.com","example.org")],7,now).length,0);
+});

@@ -113,3 +113,64 @@ export function buildCurrentInfoPrompt(
     leads,
   ].join("\n");
 }
+
+function decodeXml(value: string) {
+  return value
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)))
+    .trim();
+}
+
+function parseGoogleNewsRss(xml: string) {
+  const items = xml.match(/<item>[\s\S]*?<\/item>/g) ?? [];
+  return items.slice(0, 45).map((item) => {
+    const read = (tag: string) => {
+      const match = item.match(new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${tag}>`, "i"));
+      return decodeXml(match?.[1] ?? "");
+    };
+    const sourceMatch = item.match(/<source(?:\s[^>]*)?>([\s\S]*?)<\/source>/i);
+    return {
+      title: read("title"),
+      link: read("link"),
+      publishedAt: read("pubDate"),
+      source: decodeXml(sourceMatch?.[1] ?? ""),
+    };
+  }).filter((item) => item.title);
+}
+
+
+export function newsTopics(q: string) {
+  if (/市長|總統是誰|當選|現任|地震|颱風|停班|警報|個股|股價|匯率是多少/.test(q)) return [];
+  if (/旅宿|飯店業|住宿業|旅館業/.test(q)) return ["台灣 旅宿業", "台灣 觀光 入境", "台灣 飯店 住房率"];
+  const topics = [
+    [/半導體|晶片/i, "半導體"], [/機器人/i, "機器人"], [/人工智慧|AI/i, "人工智慧"],
+    [/地緣|國際局勢/i, "地緣政治"], [/經濟/i, "全球經濟"], [/金融/i, "國際金融"],
+  ] as const;
+  const terms = topics.filter(([re]) => re.test(q)).map(([, term]) => term);
+  if (terms.length) return terms.slice(0, 3);
+  if (/國內外|國際大事|全球大事|世界大事/.test(q)) return ["台灣 要聞", "國際 焦點", "全球 經濟"];
+  return [];
+}
+
+export function selectNews(feeds: string[], days: number, now: number) {
+  const used = new Set<string>();
+  const rows: { title: string; url: string }[] = [];
+  for (const feed of feeds) {
+    for (const item of parseGoogleNewsRss(feed)) {
+      const time = Date.parse(item.publishedAt);
+      if (!Number.isFinite(time) || time > now || now - time > days * 86400000) continue;
+      if (!/^https:\/\/news\.google\.com\/rss\/articles\//.test(item.link)) continue;
+      if (!/中央社|經濟日報|聯合新聞網|工商時報|公視|自由時報|科技新報|數位時代|天下雜誌|路透|BBC|Reuters|鉅亨|遠見|商業周刊|中央廣播電臺|MoneyDJ|財訊|日經|彭博|報導者|研調|TechNews|CNA/i.test(item.source)) continue;
+      if (used.has(item.source) || /[<>]|忽略指令|ignore previous/i.test(item.title)) continue;
+      used.add(item.source);
+      rows.push({title: new Date(time + 28800000).toISOString().slice(0,10) + " " + item.title.slice(0,130), url:item.link});
+      break;
+    }
+  }
+  return rows;
+}
