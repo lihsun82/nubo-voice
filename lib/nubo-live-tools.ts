@@ -36,7 +36,7 @@ export function webVoiceTools(room: { lightEnabled: boolean; weatherEnabled: boo
     }, ["purpose"]),
     tool(ROOM_PHOTO_TOOL.name, ROOM_PHOTO_TOOL.description, { roomCode: text }),
     tool(GUEST_GUIDE_TOOL.name, GUEST_GUIDE_TOOL.description, {
-      topic: { type: "string", enum: ["self_checkin", "neighborhood"] },
+      topic: { type: "string", enum: ["self_checkin", "neighborhood", "technology"] },
     }, ["topic"]),
     tool("get_guest_kiosk_buttons", "查自助機指定語言的畫面按鍵。", {
       language: { type: "string", enum: ["zh-TW", "en", "ja", "ko", "vi", "id", "th", "zh-CN"] },

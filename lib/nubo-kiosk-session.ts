@@ -40,7 +40,7 @@ export const GUEST_GUIDE_TOOL = {
 };
 
 export function readGuestGuide(topic: unknown) {
-  if (topic === "self_checkin" || topic === "neighborhood") return { ok: true, guide: guides[topic] };
+  if (topic === "self_checkin" || topic === "neighborhood" || topic === "technology") return { ok: true, guide: guides[topic] };
   return { ok: false, error: "unknown_guide" };
 }
 

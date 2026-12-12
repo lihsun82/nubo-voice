@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { KIOSK_CONCIERGE_INSTRUCTION, KIOSK_MAP_TOOL, isKioskTool, readGuestGuide } from "../lib/nubo-kiosk-session.ts";
+import { KIOSK_CONCIERGE_INSTRUCTION, LIVE_CONCIERGE_INSTRUCTION, KIOSK_MAP_TOOL, isKioskTool, readGuestGuide } from "../lib/nubo-kiosk-session.ts";
 import { NUBOSCI_GUEST_GUIDE } from "../lib/nubosci-guest-guide.ts";
 import { NUBO_JINXIN_LOCAL_GUIDE } from "../lib/nubo-jinxin-local-guide.ts";
 
