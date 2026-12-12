@@ -56,7 +56,7 @@ export function shouldBlockVoiceResearch(questionValue: unknown) {
     return {
       blocked: true,
       reason:
-        \`剛才語音可能辨識錯誤（\${question}）。請直接用繁體中文請使用者重說一次，不要再次呼叫任何工具。\`,
+        `剛才語音可能辨識錯誤（${question}）。請直接用繁體中文請使用者重說一次，不要再次呼叫任何工具。`,
     };
   }
 
