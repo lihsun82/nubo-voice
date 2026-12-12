@@ -141,9 +141,15 @@ export function NuboDeskFaceWake({ enabled, busy, onWake }: Props) {
           window.clearTimeout(current.deadline);
           setStatus("臉部偵測待命中 · 本機處理");
           current.interval = window.setInterval(async () => {
-            if (runtime.current !== current || current.inFlight || !video.current ||
-                video.current.readyState < 2 || current.lastVideoTime === video.currentTime) return;
-            current.lastVideoTime = video.currentTime;
+            if (runtime.current !== current) return;
+            if (busyRef.current) {
+              current.gate.update([], performance.now(), true);
+              setStatus("NUBO 服務中，暫停臉部推論。");
+              return;
+            }
+            if (current.inFlight || !video.current ||
+                video.current.readyState < 2 || current.lastVideoTime === video.current.currentTime) return;
+            current.lastVideoTime = video.current.currentTime;
             current.inFlight = true;
             const t = performance.now();
             try {

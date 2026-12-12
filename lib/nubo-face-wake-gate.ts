@@ -65,7 +65,7 @@ export class FaceWakeGate {
     if (busy) {
       this.resetCandidate();
       this.lockedUntilClear = true;
-      this.clearSince = candidate ? 0 : this.clearSince || now;
+      this.clearSince = 0;
       return { wake: false, status: "busy", candidate };
     }
 

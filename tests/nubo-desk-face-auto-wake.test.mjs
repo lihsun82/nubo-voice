@@ -55,10 +55,11 @@ test("the closest eligible face wins when several people enter the frame", () =>
 test("a voice call locks the current arrival until the frame is clear for eight seconds", () => {
   const gate = new FaceWakeGate();
   assert.equal(gate.update([near], 0, true).status, "busy");
-  assert.equal(gate.update([near], 1500).status, "locked");
-  assert.equal(gate.update([], 2000).status, "clearing");
-  assert.equal(gate.update([], 10_000).status, "waiting");
-  assert.equal(gate.update([near], 10_001).status, "approaching");
+  assert.equal(gate.update([], 5000, true).status, "busy");
+  assert.equal(gate.update([near], 5500).status, "locked");
+  assert.equal(gate.update([], 6000).status, "clearing");
+  assert.equal(gate.update([], 14_000).status, "waiting");
+  assert.equal(gate.update([near], 14_001).status, "approaching");
 });
 
 test("admin-only route and paired desk scope are enforced", async () => {

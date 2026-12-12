@@ -5,6 +5,9 @@ on:
     branches: [codex/nubosci-voice-prod-20261117]
     paths: &voice_paths
       - 'components/**'
+      - 'app/page.tsx'
+      - 'app/admin/**'
+      - 'app/api/desk-face/**'
       - 'app/api/current-info/**'
       - 'lib/**'
       - 'public/audio/**'
