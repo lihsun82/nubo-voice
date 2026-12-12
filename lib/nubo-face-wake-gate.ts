@@ -75,3 +75,30 @@ export class FaceWakeGate {
     return result("locked",true);
   }
 }
+
+// In-call presence tolerates a guest leaning away from the central wake zone.
+// Only local detector results count. Audio activity cannot extend this timer.
+export class DeskCallPresence {
+  private lastFrame = 0;
+  private missingSince: number | null = null;
+  private ended = false;
+  start(now: number) {
+    this.lastFrame = now;
+    this.missingSince = null;
+    this.ended = false;
+  }
+  observe(faces: FacePresence[], now: number) {
+    this.lastFrame = now;
+    const present = faces.some(f => [f.cx,f.cy,f.width,f.height].every(Number.isFinite) &&
+      f.cx >= 0 && f.cx <= 1 && f.cy >= 0 && f.cy <= 1 && f.width >= .10 && f.height >= .12);
+    if (present) this.missingSince = null;
+    else this.missingSince ??= now;
+  }
+  check(now: number, seconds: number) {
+    if (this.ended) return null;
+    const reason = now - this.lastFrame >= 2500 ? "stalled"
+      : this.missingSince !== null && now - this.missingSince >= seconds * 1000 ? "absent" : null;
+    if (reason) this.ended = true;
+    return reason;
+  }
+}

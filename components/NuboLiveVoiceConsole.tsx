@@ -227,7 +227,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
   }
 
   return <div data-nubo-web-call="live" style={{ display: "contents" }}>
-    {deskFaceAutoWakeEnabled && room === null && <NuboDeskFaceWake enabled busy={state !== "idle"} onWake={() => toggle(getNuboKioskLanguage().voiceLanguage, true)} />}
+    {deskFaceAutoWakeEnabled && room === null && <NuboDeskFaceWake enabled busy={state !== "idle" && state !== "error"} onLeave={() => active.current?.()} onWake={() => toggle(getNuboKioskLanguage().voiceLanguage, true)} />}
     <NuboConciergeKiosk state={state} transcript={transcript} guestCaption={guestCaption} callError={error} canCancelDial
       onLanguageChange={choice => liveCall.current?.chooseLanguage(choice) ?? Promise.resolve(false)}
       onToggleCall={toggle} roomPhotoRequest={photo} onPhotoBrowsingChange={browse}
