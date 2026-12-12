@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 
@@ -59,4 +60,25 @@ export async function setDeskFaceAutoWakeEnabled(enabled: boolean) {
     if (code !== (enabled ? "EEXIST" : "ENOENT")) throw error;
   }
   return readDeskFaceAutoWakeEnabled();
+}
+
+const delayFile = () => path.join(path.dirname(autoWakeMarker()), "nubo-desk-absence-seconds.json");
+export function validAbsenceSeconds(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 3 && value <= 15;
+}
+export async function readAbsenceSeconds() {
+  try {
+    const value = JSON.parse(await fs.readFile(delayFile(), "utf8"));
+    return validAbsenceSeconds(value) ? value : 6;
+  } catch { return 6; }
+}
+export async function saveAbsenceSeconds(seconds: number) {
+  if (!validAbsenceSeconds(seconds)) throw new RangeError("Invalid absence interval");
+  const file = delayFile();
+  const temp = file + "." + randomUUID();
+  await fs.mkdir(path.dirname(file), {recursive:true});
+  try {
+    await fs.writeFile(temp, JSON.stringify(seconds), {mode:0o600, flag:"wx"});
+    await fs.rename(temp,file);
+  } finally { await fs.rm(temp,{force:true}); }
 }

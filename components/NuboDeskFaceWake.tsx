@@ -1,9 +1,10 @@
 "use client";
-import { useCallback, useEffect, useRef } from "react";
-import { FaceWakeGate, type FacePresence } from "@/lib/nubo-face-wake-gate";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { DeskCallPresence, FaceWakeGate, type FacePresence } from "@/lib/nubo-face-wake-gate";
 type Props = {
   enabled: boolean;
   busy: boolean;
+  onLeave: () => void;
   onWake: () => void;
 };
 type Runtime = {
@@ -16,16 +17,31 @@ type Runtime = {
   inFlight: boolean;
   lastVideoTime: number;
 };
-export function NuboDeskFaceWake({ enabled, busy, onWake }: Props) {
+export function NuboDeskFaceWake({ enabled, busy, onWake, onLeave }: Props) {
   const video = useRef<HTMLVideoElement>(null);
   const attempt = useRef(0);
   const arming = useRef(false);
   const runtime = useRef<Runtime | null>(null);
   const busyRef = useRef(busy);
   const wakeRef = useRef(onWake);
-  useEffect(() => { busyRef.current = busy; }, [busy]);
+  const leave = useRef(onLeave);
+  const seconds = useRef(6);
+  const presence = useRef(new DeskCallPresence());
+  const ending = useRef(false);
+  useLayoutEffect(() => { leave.current = onLeave; }, [onLeave]);
+  const hangUp = useCallback(() => {
+    if (!busyRef.current || ending.current) return;
+    ending.current = true;
+    leave.current();
+  }, []);
+  useLayoutEffect(() => {
+    busyRef.current = busy;
+    ending.current = false;
+    if (busy) presence.current.start(performance.now());
+  }, [busy]);
   useEffect(() => { wakeRef.current = onWake; }, [onWake]);
   const stop = useCallback(() => {
+    hangUp();
     attempt.current++;
     arming.current = false;
     const current = runtime.current;
@@ -41,9 +57,23 @@ export function NuboDeskFaceWake({ enabled, busy, onWake }: Props) {
       video.current.pause();
       video.current.srcObject = null;
     }
-  }, []);
+  }, [hangUp]);
+  useEffect(() => {
+    if (!enabled || !busy) return;
+    // Independent of frame delivery, including a frozen video or worker.
+    const timer = window.setInterval(() => {
+      const reason = presence.current.check(performance.now(), seconds.current);
+      if (reason === "stalled") { stop(); return; }
+      if (reason === "absent") {
+        // The 3-second empty-frame window has already elapsed during the call.
+        if (runtime.current) runtime.current.gate = new FaceWakeGate();
+        hangUp();
+      }
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [enabled, busy, stop, hangUp]);
   const arm = useCallback(async () => {
-    if (arming.current || document.hidden || busyRef.current || runtime.current) return;
+    if (arming.current || document.hidden || runtime.current) return;
     if (!enabled || !navigator.mediaDevices?.getUserMedia ||
         !window.Worker || !window.createImageBitmap || !window.OffscreenCanvas) {
       return;
@@ -113,10 +143,6 @@ export function NuboDeskFaceWake({ enabled, busy, onWake }: Props) {
           window.clearTimeout(current.deadline);
           current.interval = window.setInterval(async () => {
             if (runtime.current !== current) return;
-            if (busyRef.current) {
-              current.gate.update([], performance.now(), true);
-              return;
-            }
             if (current.inFlight || !video.current ||
                 video.current.readyState < 2 || current.lastVideoTime === video.current.currentTime) return;
             current.lastVideoTime = video.current.currentTime;
@@ -139,6 +165,8 @@ export function NuboDeskFaceWake({ enabled, busy, onWake }: Props) {
           window.clearTimeout(current.frameDeadline);
           current.inFlight = false;
           const faces = Array.isArray(data.faces) ? data.faces as FacePresence[] : [];
+          if (ending.current) return;
+          if (busyRef.current) presence.current.observe(faces, performance.now());
           const result = current.gate.update(faces, data.t, busyRef.current);
           if (result.wake) {
             wakeRef.current();
@@ -174,6 +202,8 @@ export function NuboDeskFaceWake({ enabled, busy, onWake }: Props) {
         const data = response.ok ? await response.json() : null;
         if (seq !== revision || document.hidden) return;
         if (!data?.pairedDesk || data.enabled !== true) return pause();
+        seconds.current = Number.isInteger(data.absenceSeconds) && data.absenceSeconds >= 3 && data.absenceSeconds <= 15
+          ? data.absenceSeconds : 6;
         await arm();
       } catch { if (seq === revision) pause(); }
     };

@@ -8,6 +8,7 @@ export default function DeskFaceAutoWakeSwitch() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("正在讀取自動迎賓開關…");
   const [pairedDesk, setPairedDesk] = useState(false);
+  const [seconds, setSeconds] = useState(6);
   const serial = useRef(0);
   const writing = useRef(false);
 
@@ -20,6 +21,7 @@ export default function DeskFaceAutoWakeSwitch() {
       if (token !== serial.current) return;
       if (!response.ok || typeof data.enabled !== "boolean") throw new Error();
       setPairedDesk(data.pairedDesk === true);
+      setSeconds(data.absenceSeconds ?? 6);
       setEnabled(data.enabled);
       setMessage(data.enabled
         ? "已開啟。已授權的櫃檯裝置會在首頁待命，旅客無法從首頁調整開關。"
@@ -35,7 +37,7 @@ export default function DeskFaceAutoWakeSwitch() {
     return () => { serial.current++; window.removeEventListener("focus", refresh); };
   }, []);
 
-  async function change() {
+  async function change(delay?: number) {
     if (enabled === null || writing.current) return;
     writing.current = true;
     serial.current++;
@@ -45,13 +47,14 @@ export default function DeskFaceAutoWakeSwitch() {
         method: "PUT",
         cache: "no-store",
         headers: { "Content-Type": "application/json", "x-nubo-admin-action": "1" },
-        body: JSON.stringify({ enabled: !enabled }),
+        body: JSON.stringify(delay === undefined ? { enabled: !enabled } : { absenceSeconds: delay }),
         signal: AbortSignal.timeout(6000),
       });
       const data = await response.json();
       if (!response.ok || typeof data.enabled !== "boolean") throw new Error();
+      setSeconds(data.absenceSeconds ?? 6);
       setEnabled(data.enabled);
-      setMessage(data.enabled
+      setMessage(delay !== undefined ? "已儲存，櫃檯將在下次同步時套用。" : data.enabled
         ? "已開啟，已授權的櫃檯首頁會在閒置時自動套用。"
         : "已關閉；目前運作中的自動迎賓鏡頭會收到通知並停止。");
       if (typeof BroadcastChannel === "function") {
@@ -97,11 +100,21 @@ export default function DeskFaceAutoWakeSwitch() {
     <h3 style={{ margin: 0 }}>NUBO Face Wake 智慧迎賓</h3>
     <p style={{ margin: 0 }}>獨立於原有 Google 臉部偵測測試。僅限已配對的櫃檯平板，請先開啟共用 Live 語音。鏡頭畫面在裝置本機分析，不錄影、不上傳、不辨識旅客身分。待命期間麥克風音軌立即停止，偵測到旅客後才啟動原有 NUBO Live 語音。</p>
     <button type="button" role="switch" aria-label="NUBO Face Wake 智慧迎賓"
-      aria-checked={enabled === true} disabled={saving || enabled === null} onClick={change}
+      aria-checked={enabled === true} disabled={saving || enabled === null} onClick={() => void change()}
       style={{ width: "fit-content", minHeight: 44, padding: "8px 18px", borderRadius: 24,
         border: "1px solid #8daac3", color: "#fff", background: enabled ? "#286653" : "#32496e", cursor: "pointer" }}>
       {saving ? "儲存中…" : enabled === null ? "狀態待確認" : enabled ? "迎賓權限已開啟 · 點選關閉" : "迎賓權限已關閉 · 點選開啟"}
     </button>
+    <label style={{display:"flex",gap:12,alignItems:"center",flexWrap:"wrap"}}>
+      未偵測到人臉時自動掛斷
+      <select value={seconds} disabled={saving || enabled === null}
+        style={{background:"#142d45",color:"white",borderRadius:10,padding:10}}
+        onChange={e => void change(Number(e.target.value))}>
+        {Array.from({length:13},(_,i)=>i+3).map(n=>
+          <option key={n} value={n}>{n} 秒{n===6 ? "（預設）" : ""}</option>)}
+      </select>
+    </label>
+    <small>僅在櫃檯智慧迎賓開啟時生效。旅客回到鏡頭前會取消倒數，背景聲音不會延長通話。鏡頭異常或關閉迎賓會結束通話。</small>
     <span role="status">{message}</span>
     {enabled === null && <button type="button" onClick={refresh}>重新讀取</button>}
     {enabled !== null && (pairedDesk

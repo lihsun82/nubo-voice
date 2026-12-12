@@ -4,12 +4,12 @@ import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
-  readDeskFaceAutoWakeEnabled,
+  readAbsenceSeconds, saveAbsenceSeconds, readDeskFaceAutoWakeEnabled,
   readDeskFaceEnabled,
   setDeskFaceAutoWakeEnabled,
   setDeskFaceEnabled,
 } from "../lib/nubo-desk-face-settings.ts";
-import { FaceWakeGate } from "../lib/nubo-face-wake-gate.ts";
+import { DeskCallPresence, FaceWakeGate } from "../lib/nubo-face-wake-gate.ts";
 
 const near = { cx: .5, cy: .48, width: .24, height: .3 };
 const far = { cx: .5, cy: .48, width: .08, height: .1 };
@@ -113,4 +113,52 @@ test("only the admin page exposes camera controls and permission requests", asyn
   assert.match(wake,/data\?\.pairedDesk/);
   assert.match(admin,/role="switch"/);
   assert.match(admin,/method:"DELETE"/);
+});
+
+test("continuous absence hangs up once and return cancels the first deadline",()=>{
+  const g=new DeskCallPresence();
+  g.start(0);
+  for(let t=0;t<6000;t+=100){g.observe([],t);assert.equal(g.check(t,6),null)}
+  g.observe([near],5999);
+  assert.equal(g.check(6000,6),null);
+  for(let t=6100;t<12100;t+=100){g.observe([],t);assert.equal(g.check(t,6),null)}
+  assert.equal(g.check(12100,6),"absent");
+  assert.equal(g.check(12200,6),null);
+});
+test("a frozen stream cannot leave an open call",()=>{
+  const g=new DeskCallPresence();
+  g.start(0);g.observe([near],100);
+  assert.equal(g.check(2599,15),null);
+  assert.equal(g.check(2600,15),"stalled");
+  g.start(3000);
+  assert.equal(g.check(3000,6),null);
+});
+test("edge faces retain the call but can't wake it, no wake during a call",()=>{
+  const g=new DeskCallPresence(), wake=new FaceWakeGate();
+  g.start(0);
+  for(let i=0;i<100;i++){
+    const t=i*140;
+    g.observe([peripheral],t);
+    assert.equal(g.check(t,3),null);
+    assert.equal(wake.update([near],t,true).wake,false);
+  }
+});
+test("configured cutoffs apply at both bounds",()=>{
+  for (const seconds of [3,15]) {
+    const g=new DeskCallPresence();g.start(0);
+    for(let t=0;t<seconds*1000;t+=100){g.observe([far],t);assert.equal(g.check(t,seconds),null)}
+    assert.equal(g.check(seconds*1000,seconds),"absent");
+  }
+});
+test("delay survives toggle and bad values are rejected",async t=>{
+  const original=process.env.NUBO_DATA_DIR;
+  const dir=await mkdtemp(path.join(tmpdir(),"desk-delay-"));
+  process.env.NUBO_DATA_DIR=dir;
+  t.after(async()=>{if(original===undefined)delete process.env.NUBO_DATA_DIR;else process.env.NUBO_DATA_DIR=original;await rm(dir,{recursive:true,force:true})});
+  assert.equal(await readAbsenceSeconds(),6);
+  await saveAbsenceSeconds(15);
+  await setDeskFaceAutoWakeEnabled(true);
+  await setDeskFaceAutoWakeEnabled(false);
+  for (const invalid of [0,2,16,3.2,"6",null]) await assert.rejects(()=>saveAbsenceSeconds(invalid));
+  assert.equal(await readAbsenceSeconds(),15);
 });
