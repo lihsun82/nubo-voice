@@ -100,3 +100,17 @@ test("brief occlusion and continuous motion don't re-arm",()=>{
   }
   assert.equal(n,1);
 });
+
+test("only the admin page exposes camera controls and permission requests", async () => {
+  const read = name => readFile(new URL("../"+name,import.meta.url),"utf8");
+  const wake = await read("components/NuboDeskFaceWake.tsx");
+  const guest = await read("components/NuboGuestConfigRuntime.tsx");
+  const admin = await read("app/admin/DeskFaceAutoWakeSwitch.tsx");
+  assert.doesNotMatch(wake, /<button|onClick|role="alert"|data-nubo-face-wake/);
+  assert.doesNotMatch(guest, /desk-face\/panel/);
+  assert.match(wake,/audio: false/);
+  assert.match(wake,/g.state !== "granted"/);
+  assert.match(wake,/data\?\.pairedDesk/);
+  assert.match(admin,/role="switch"/);
+  assert.match(admin,/method:"DELETE"/);
+});

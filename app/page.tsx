@@ -36,7 +36,7 @@ export default async function HomePage() {
   const voiceRoom = room?.enabled && profile.engine === "openai" ? room.roomNumber : undefined;
   return (
     <main className="shell nubo-guest-shell nubo-concierge-shell">
-      <NuboGuestConfigRuntime />
+      <NuboGuestConfigRuntime wakeEnabled={Boolean(deskFaceAutoWakeEnabled && liveTarget)} />
       <NuboSmartNoiseRuntime />
       <NuboAudioPrimeGuard />
       <NuboMultilingualRuntime />

@@ -11,6 +11,7 @@ const releases = [
   "2026-12-12 即時查詢並行、逾時分流與新聞標題備援",
   "2026-12-12 新增獨立開關 Face Wake 櫃檯自動迎賓測試版（1.80V；預設關閉）",
   "2026-12-13 上線櫃檯換人迎賓、Live 自動接話及無回應待命（1.80.3V）",
+  "2026-12-13 迎賓控制移至後台，已授權櫃檯自動待命（1.80.4V）",
 ] as const;
 
-export const NUBO_WEB_VERSION = releases.length === 9 ? "1.80.3V" : ((baseVersion + releases.length - 1) / 100).toFixed(2) + "V";
+export const NUBO_WEB_VERSION = releases.length === 10 ? "1.80.4V" : ((baseVersion + releases.length - 2) / 100).toFixed(2) + "V";

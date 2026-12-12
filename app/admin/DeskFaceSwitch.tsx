@@ -15,7 +15,7 @@ export default function DeskFaceSwitch() {
       const data = await r.json();
       if (token !== serial.current) return;
       if (!r.ok || typeof data.enabled !== "boolean") throw new Error();
-      setEnabled(data.enabled); setMessage(data.enabled ? "櫃檯首頁可手動開啟前鏡頭。" : "已關閉，櫃檯使用原有語音流程。");
+      setEnabled(data.enabled); setMessage(data.enabled ? "請在下方測試鏡頭。" : "已關閉，櫃檯使用原有語音流程。");
     } catch { if (token === serial.current) { setEnabled(null); setMessage("無法確認狀態，請重新讀取。"); } }
   }
   useEffect(() => {
@@ -34,7 +34,7 @@ export default function DeskFaceSwitch() {
       const data = await r.json();
       if (!r.ok || typeof data.enabled !== "boolean") throw new Error();
       setEnabled(data.enabled);
-      setMessage(data.enabled ? "已開啟。請在櫃檯首頁按「測試前鏡頭」。" : "已關閉。使用中的測試鏡頭會自行停止。");
+      setMessage(data.enabled ? "已開啟。請在下方按「測試前鏡頭」。" : "已關閉。使用中的測試鏡頭會自行停止。");
       if (typeof BroadcastChannel === "function") {
         const bus = new BroadcastChannel("nubo-desk-face"); bus.postMessage({ enabled: data.enabled }); bus.close();
       }
@@ -43,7 +43,7 @@ export default function DeskFaceSwitch() {
   }
   return <>
     <h2 style={{ margin: 0 }}>Google 臉部偵測測試</h2>
-    <p style={{ margin: 0 }}>開放給已配對的櫃檯平板與管理員。測試時會在本機顯示臉框與嘴型，接話、掛斷沿用正式語音流程。</p>
+    <p style={{ margin: 0 }}>僅供管理員在此頁測試鏡頭。自動迎賓不需要開啟此測試。</p>
     <button type="button" role="switch" aria-label="Google 臉部偵測測試" aria-checked={enabled === true}
       disabled={saving || enabled === null} onClick={change}
       style={{ width: "fit-content", minHeight: 44, padding: "8px 18px", borderRadius: 24,
@@ -52,6 +52,7 @@ export default function DeskFaceSwitch() {
     </button>
     <span role="status">{message}</span>
     {enabled === null && <button type="button" onClick={refresh}>重新讀取</button>}
-    {enabled && <a href="/" style={{ width: "fit-content", color: "#a7f3e8" }}>開啟正式櫃檯首頁</a>}
+    {enabled && <iframe title="Google 臉部偵測測試" src="/desk-face/panel.html" allow="camera 'self'; microphone 'none'"
+      style={{width:"100%",height:72,border:0}} />}
   </>;
 }
