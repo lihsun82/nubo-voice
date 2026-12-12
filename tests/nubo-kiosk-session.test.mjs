@@ -33,7 +33,7 @@ test("the partner guide is available to both live voice engines and preserves in
   assert.match(guide.guide, /AI-NUBO/);
   assert.match(guide.guide, /永元智能/);
   assert.match(guide.guide, /聰泰科技/);
-  assert.match(guide.guide, /已進駐/);
+  assert.match(guide.guide, /確認進駐/);
   assert.match(guide.guide, /寶佳機構：以建築開發/);
   assert.match(guide.guide, /永彰持有永元94.86%股權/);
   assert.match(guide.guide, /聰泰科技（YUAN）/);
