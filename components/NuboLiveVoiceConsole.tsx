@@ -7,6 +7,7 @@ import { executeNuboBrowserTool } from "@/lib/browser-nubo-tools-line";
 import { getNuboGuestConfigSnapshot } from "@/lib/nubo-guest-features";
 import { readGuestGuide } from "@/lib/nubo-kiosk-session";
 import { getNuboKioskLanguage, reportNuboKioskSpeech, type NuboKioskLanguage } from "@/lib/nubo-kiosk-language";
+import type { DeskAvatarFeed } from "@/lib/nubo-v5-timing";
 import { NuboDeskFaceWake } from "@/components/NuboDeskFaceWake";
 import { liveDisplayLanguage, liveReplyLanguage } from "@/lib/nubo-live-language";
 import { createLiveFarewellGate } from "@/lib/nubo-live-farewell";
@@ -38,6 +39,8 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
   const [backup, setBackup] = useState(false);
   const [photo, setPhoto] = useState<RoomPhotoRequest | null>(null);
   const audio = useRef<HTMLAudioElement>(null);
+  const avatar = useRef<DeskAvatarFeed | null>(null);
+  const isDesk = deskFaceAutoWakeEnabled && room === null;
   const active = useRef<(() => void) | null>(null);
   const liveCall = useRef<ReturnType<typeof startLiveCall> | null>(null);
   const browsing = useRef(false);
@@ -60,6 +63,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
     if (active.current) return active.current();
     const player = audio.current;
     if (!player) return;
+    avatar.current?.reset();
     setBackup(false);
     setBlocked(false);
     setError("");
@@ -121,8 +125,11 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
         setTiming("第 " + (++samples) + " 次回應 · " + value);
       } : undefined,
       blocked() { setBlocked(true); },
-      caption(speaker, delta) {
+      remoteLevel: isDesk ? (level, playable) => avatar.current?.level(level,playable) : undefined,
+      caption(speaker, delta, startMs, endMs) {
         if (stopping) return;
+        if (speaker === "assistant") avatar.current?.segment(delta,startMs,endMs);
+        else avatar.current?.guest();
         if (speaker !== lastSpeaker || Date.now() - lastDelta > 1600) {
           if (lastSpeaker === "assistant" && speaker === "guest") handoff.interrupt();
           flush();
@@ -200,6 +207,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
         stopping = true;
         farewell.dispose();
         clearTimeout(flushTimer);
+        avatar.current?.reset();
         active.current = null;
         liveCall.current = null;
         handoff.reset();
@@ -219,6 +227,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
     liveCall.current = stop;
     active.current = () => {
       stopping = true;
+      avatar.current?.reset();
       farewell.dispose();
       clearTimeout(flushTimer);
       handoff.reset();
@@ -228,7 +237,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
 
   return <div data-nubo-web-call="live" style={{ display: "contents" }}>
     {deskFaceAutoWakeEnabled && room === null && <NuboDeskFaceWake enabled busy={state !== "idle" && state !== "error"} onLeave={() => active.current?.()} onWake={() => toggle(getNuboKioskLanguage().voiceLanguage, true)} />}
-    <NuboConciergeKiosk state={state} transcript={transcript} guestCaption={guestCaption} callError={error} canCancelDial
+    <NuboConciergeKiosk deskAvatar={isDesk ? {player:audio,feed:avatar} : undefined} state={state} transcript={transcript} guestCaption={guestCaption} callError={error} canCancelDial
       onLanguageChange={choice => liveCall.current?.chooseLanguage(choice) ?? Promise.resolve(false)}
       onToggleCall={toggle} roomPhotoRequest={photo} onPhotoBrowsingChange={browse}
       blockedBookingUrl={link.blocked ? link.url : undefined} onBookingClick={url => handoff.manual(url)}

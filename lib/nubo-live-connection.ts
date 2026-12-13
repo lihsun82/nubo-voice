@@ -32,8 +32,9 @@ type LiveCall = {
   connected: () => void;
   finished: (error?: string, offerBackup?: boolean) => void;
   playback: (active: boolean) => void;
+  remoteLevel?: (value: number | undefined, playable: boolean) => void;
   timing?: (ms: VoiceGap) => void;
-  caption: (speaker: "guest" | "assistant", delta: string) => void;
+  caption: (speaker: "guest" | "assistant", delta: string, startMs?: number, endMs?: number) => void;
   execute: (name: string, args: Record<string, unknown>, id: string) => Promise<unknown>;
   browsing: () => boolean;
   blocked: () => void;
@@ -195,7 +196,7 @@ export function startLiveCall(call: LiveCall) {
         clearTimeout(timer);
         idle = window.setInterval(checkIdle, 2000);
         call.connected();
-        meter = monitorLivePlayback(pc, player, call.playback, call.timing);
+        meter = monitorLivePlayback(pc, player, call.playback, call.timing, call.remoteLevel);
       } else if (event?.type === "error" || event?.type === "session.error") {
         finish("語音服務暫時無法使用。", true);
       } else if (ready && (event?.type === "session.input_transcript.delta" ||
@@ -208,7 +209,7 @@ export function startLiveCall(call: LiveCall) {
         lastActivity = Date.now();
         if (event.type === "session.input_transcript.delta" && event.delta.trim()) heardGuest = true;
         if (event.type === "session.output_transcript.delta") meter?.caption();
-        call.caption(event.type === "session.input_transcript.delta" ? "guest" : "assistant", event.delta);
+        call.caption(event.type === "session.input_transcript.delta" ? "guest" : "assistant", event.delta, event.start_ms, event.end_ms);
       } else if (ready && event?.type === "response.event") {
         lastActivity = Date.now();
         const inner = event.event;

@@ -1,0 +1,128 @@
+"use client";
+
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { DeskLipClock, type DeskAvatarFeed } from "@/lib/nubo-v5-timing";
+
+type Props = {
+  player: RefObject<HTMLAudioElement | null>;
+  feed: RefObject<DeskAvatarFeed | null>;
+  children: ReactNode;
+};
+
+export function NuboDeskAvatar({ player, feed, children }: Props) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [state,setState] = useState<"init"|"loading"|"ready"|"fallback">("init");
+  useEffect(() => {
+    const preferOrb = new URLSearchParams(location.search).get("avatar") === "orb";
+    setState(preferOrb ? "fallback" : "loading");
+  }, []);
+
+  const active = state === "ready" || state === "loading";
+  useEffect(() => {
+    if (!active) return;
+    const iframe = frame.current;
+    if (!iframe || typeof MessageChannel !== "function") { setState("fallback"); return; }
+    const {port1,port2} = new MessageChannel();
+    const clock = new DeskLipClock();
+    let raf = 0, closed = false, lastFrame = -Infinity, lastMeter = -Infinity, level = 0;
+    let context: AudioContext | null = null;
+    let source: MediaStreamAudioSourceNode | null = null;
+    let analyser: AnalyserNode | null = null;
+    let remote: MediaStream | null = null;
+    let receivedAudio = false;
+    const samples = new Float32Array(1024);
+    const release = () => {
+      source?.disconnect();
+      analyser?.disconnect();
+      if (context) void context.close().catch(()=>{});
+      source = analyser = context = remote = null;
+      receivedAudio = false;
+    };
+    const reset = () => {
+      clock.reset(); level = 0; lastMeter = -Infinity;
+      release();
+      if (!closed) port1.postMessage(clock.sample(performance.now(),0,false));
+    };
+    const fallback = () => { if (!closed) setState("fallback"); };
+    const timeout = window.setTimeout(fallback, 15000);
+    // This branch observes only the received track. It has no destination,
+    // never requests the microphone and never replaces the original player.
+    function readRemote(stream: MediaStream, now: number) {
+      if (stream !== remote) {
+        release();
+        remote = stream;
+        try {
+          context = new AudioContext();
+          source = context.createMediaStreamSource(stream);
+          analyser = context.createAnalyser();
+          analyser.fftSize = samples.length;
+          source.connect(analyser);
+          if (context.state === "suspended") void context.resume().catch(()=>{});
+        } catch { analyser = null; }
+      }
+      if (analyser && context?.state === "running") {
+        analyser.getFloatTimeDomainData(samples);
+        let sum = 0;
+        for (const x of samples) sum += x*x;
+        const rms = Math.sqrt(sum/samples.length);
+        if (rms > .002) receivedAudio = true;
+        if (receivedAudio) return rms;
+      }
+      return now - lastMeter < 175 ? level : 0;
+    }
+    function update(now: number) {
+      if (closed) return;
+      try {
+        const audio = player.current;
+        const stream = audio?.srcObject;
+        const playing = !!audio && !audio.paused && !audio.muted && audio.volume > 0 &&
+          stream instanceof MediaStream && stream.active && audio.readyState >= 2 && !document.hidden;
+        if (now-lastFrame >= (playing ? 24 : 80)) {
+          lastFrame = now;
+          const rms = playing ? readRemote(stream,now) : 0;
+          if (!stream && remote) release();
+          port1.postMessage(clock.sample(now,rms,playing));
+        }
+        raf = requestAnimationFrame(update);
+      } catch { fallback(); }
+    }
+    feed.current = {
+      segment: (text,start,end) => clock.caption(text,start,end,performance.now()),
+      guest: () => clock.guest(),
+      level: (value,playable) => { lastMeter = performance.now(); level = playable ? value ?? 0 : 0; },
+      reset,
+    };
+    port1.onmessage = ({data}) => {
+      if (closed) return;
+      if (data === "ready" && !raf) {
+        clearTimeout(timeout); setState("ready");
+        raf = requestAnimationFrame(update);
+      } else if (data === "failed") fallback();
+    };
+    const connect = () => {
+      if (closed || iframe.getAttribute("src") !== "/api/desk-avatar/v5") return;
+      try { iframe.contentWindow?.postMessage("desk-v5-bind","*",[port2]); }
+      catch { fallback(); }
+    };
+    // Use a new document for every mount. No guest audio, identity or session
+    // credentials cross the channel to this isolated renderer.
+    iframe.addEventListener("load",connect,{once:true});
+    iframe.src = "/api/desk-avatar/v5";
+    window.addEventListener("pagehide",reset);
+    return () => {
+      closed = true;
+      feed.current = null;
+      window.removeEventListener("pagehide",reset);
+      iframe.removeEventListener("load",connect);
+      clearTimeout(timeout); cancelAnimationFrame(raf);
+      port1.close(); port2.close(); release();
+    };
+  },[active,feed,player]);
+  return <>
+    {state !== "ready" && children}
+    {active && <iframe title="NUBO Avatar V5" ref={frame} sandbox="allow-scripts"
+      tabIndex={-1} data-avatar={state} referrerPolicy="no-referrer"
+      style={{display:"block",position:"absolute",inset:0,width:"100%",height:"100%",
+        background:"transparent",border:0,pointerEvents:"none",opacity:state === "ready" ? 1 : 0}} />}
+  </>;
+}

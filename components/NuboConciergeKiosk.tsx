@@ -8,6 +8,7 @@ import type { MouseEvent } from "react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { NuboNearbyResults } from "@/components/NuboNearbyResults";
 import { showNearby } from "@/lib/nubo-live-nearby";
+import { NuboDeskAvatar } from "@/components/NuboDeskAvatar";
 import { NuboKioskOrb } from "@/components/NuboKioskOrb";
 import { NuboPhoneAction } from "@/components/NuboPhoneAction";
 import { NuboRoomPhotoGallery } from "@/components/NuboRoomPhotoGallery";
@@ -158,6 +159,7 @@ function Icon({ name }: { name: keyof typeof ICONS }) {
 }
 
 type Props = {
+  deskAvatar?: Omit<React.ComponentProps<typeof NuboDeskAvatar>, "children">;
   state: CallState;
   transcript?: string;
   guestCaption?: boolean;
@@ -178,7 +180,7 @@ type Props = {
 
 export function NuboConciergeKiosk({
   state, transcript, guestCaption, error, callError, sleeping, canCancelDial, onToggleCall, onLanguageChange, blockedBookingUrl,
-  onBookingClick, contact, roomPhotoRequest, getRoomPhotoFloor, onPhotoBrowsingChange, children,
+  onBookingClick, contact, roomPhotoRequest, getRoomPhotoFloor, onPhotoBrowsingChange, children, deskAvatar,
 }: Props) {
   const { language, voiceLanguage, preference } = useNuboKioskLanguage();
   const openDuringCall = (event: MouseEvent<HTMLAnchorElement>) => {
@@ -362,8 +364,10 @@ export function NuboConciergeKiosk({
         <div className="nubo-kiosk-call-panel">
           <section className="nubo-kiosk-stage" data-phase={phase}>
             <div className="nubo-kiosk-status" role="status"><span aria-hidden="true" />{status}</div>
-            <div className="nubo-kiosk-orb-action" aria-hidden="true">
-              <NuboKioskOrb phase={phase} />
+            <div className="nubo-kiosk-orb-action" aria-hidden="true" style={{position:"relative"}}>
+              {deskAvatar && !roomIdentity
+                ? <NuboDeskAvatar {...deskAvatar}><NuboKioskOrb phase={phase} /></NuboDeskAvatar>
+                : <NuboKioskOrb phase={phase} />}
             </div>
           </section>
           <div className="nubo-kiosk-dock">

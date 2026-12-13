@@ -101,7 +101,8 @@ function levelReader() {
 }
 
 export function monitorLivePlayback(peer: RTCPeerConnection, player: HTMLAudioElement,
-  phase: (active: boolean) => void, gap?: (ms: VoiceGap) => void) {
+  phase: (active: boolean) => void, gap?: (ms: VoiceGap) => void,
+  observeRemote?: (value: number | undefined, playable: boolean) => void) {
   const levels = liveLevels(phase, gap);
   const inbound = levelReader(), outbound = levelReader();
   let stopped = false;
@@ -124,6 +125,9 @@ export function monitorLivePlayback(peer: RTCPeerConnection, player: HTMLAudioEl
     pending = false;
     if (!stopped) {
       levels.sample(performance.now(), remote, mic, canPlay());
+      if (observeRemote) {
+        try { observeRemote(remote, canPlay()); } catch { /* A display cannot block the call. */ }
+      }
       if (observeFace && mic !== undefined) {
         try { observeFace(mic); } catch { /* The optional display cannot interrupt playback. */ }
       }
