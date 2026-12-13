@@ -1,3 +1,4 @@
+import { defaultDeskMic, isDeskMicMode, type DeskMicMode } from "./nubo-desk-speech.ts";
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -81,4 +82,25 @@ export async function saveAbsenceSeconds(seconds: number) {
     await fs.writeFile(temp, JSON.stringify(seconds), {mode:0o600, flag:"wx"});
     await fs.rename(temp,file);
   } finally { await fs.rm(temp,{force:true}); }
+}
+
+const micFile = () => path.join(path.dirname(autoWakeMarker()), "nubo-desk-mic-mode.json");
+export async function readDeskMicMode(): Promise<DeskMicMode> {
+  try {
+    const value:unknown = JSON.parse(await fs.readFile(micFile(),"utf8"));
+    if (!isDeskMicMode(value)) throw new Error("Invalid desk microphone mode");
+    return value;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return defaultDeskMic;
+    throw error;
+  }
+}
+export async function saveDeskMicMode(mode:DeskMicMode) {
+  if (!isDeskMicMode(mode)) throw new RangeError("Invalid desk microphone mode");
+  const file=micFile(),tmp=file+"."+randomUUID();
+  await fs.mkdir(path.dirname(file),{recursive:true});
+  try {
+    await fs.writeFile(tmp,JSON.stringify(mode),{mode:0o600,flag:"wx"});
+    await fs.rename(tmp,file);
+  } finally { await fs.rm(tmp,{force:true}); }
 }

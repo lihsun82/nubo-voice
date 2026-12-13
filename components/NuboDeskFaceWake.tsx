@@ -1,13 +1,17 @@
 "use client";
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
-import { DeskCallPresence, FaceWakeGate, type FacePresence } from "@/lib/nubo-face-wake-gate";
+import { DeskCallPresence, FaceWakeGate } from "@/lib/nubo-face-wake-gate";
 import { isDeskAvatarSettings, type DeskAvatarSettings } from "@/lib/nubo-desk-avatar";
+import { isDeskMicMode, type DeskMicMode, type DeskFace } from "@/lib/nubo-desk-speech";
+import type { DeskMicrophone } from "@/lib/nubo-desk-microphone";
 type Props = {
+  mic: React.RefObject<DeskMicrophone | null>;
+  nextMode: React.RefObject<DeskMicMode | null>;
   preferences?: React.RefObject<DeskAvatarSettings>;
   enabled: boolean;
   busy: boolean;
   onLeave: () => void;
-  onWake: () => void;
+  onWake: (faces:DeskFace[]) => void;
 };
 type Runtime = {
   stream: MediaStream;
@@ -19,7 +23,7 @@ type Runtime = {
   inFlight: boolean;
   lastVideoTime: number;
 };
-export function NuboDeskFaceWake({ enabled, busy, onWake, onLeave, preferences }: Props) {
+export function NuboDeskFaceWake({ enabled, busy, onWake, onLeave, preferences, mic, nextMode }: Props) {
   const video = useRef<HTMLVideoElement>(null);
   const attempt = useRef(0);
   const arming = useRef(false);
@@ -67,8 +71,11 @@ export function NuboDeskFaceWake({ enabled, busy, onWake, onLeave, preferences }
       const reason = presence.current.check(performance.now(), seconds.current);
       if (reason === "stalled") { stop(); return; }
       if (reason === "absent") {
-        // The 3-second empty-frame window has already elapsed during the call.
-        if (runtime.current) runtime.current.gate = new FaceWakeGate();
+        // Avoid a new greeting to a bystander who was present at hang-up.
+        if (runtime.current) {
+          runtime.current.gate = new FaceWakeGate();
+          if (mic.current) runtime.current.gate.update([], performance.now(), true);
+        }
         hangUp();
       }
     }, 100);
@@ -95,7 +102,7 @@ export function NuboDeskFaceWake({ enabled, busy, onWake, onLeave, preferences }
           facingMode: { ideal: "user" },
           width: { ideal: 320 },
           height: { ideal: 240 },
-          frameRate: { ideal: 8, max: 8 },
+          frameRate: { ideal: 12, max: 12 },
         },
       });
       permissionStream.getAudioTracks().forEach(track => track.stop());
@@ -156,29 +163,33 @@ export function NuboDeskFaceWake({ enabled, busy, onWake, onLeave, preferences }
               current.frameDeadline = window.setTimeout(() => {
                 if (runtime.current === current) stop();
               }, 3500);
-              current.worker.postMessage({ kind: "frame", t, bitmap }, [bitmap]);
+              current.worker.postMessage({ kind: "frame", t, bitmap, mouth: !!mic.current && busyRef.current }, [bitmap]);
             } catch {
               current.inFlight = false;
               if (runtime.current === current) stop();
             }
-          }, 140);
+          }, 80);
         }
         if (data.kind === "frame") {
           window.clearTimeout(current.frameDeadline);
           current.inFlight = false;
-          const faces = Array.isArray(data.faces) ? data.faces as FacePresence[] : [];
+          const faces = Array.isArray(data.faces) ? data.faces as DeskFace[] : [];
           if (ending.current) return;
-          if (busyRef.current) presence.current.observe(faces, performance.now());
+          if (busyRef.current) {
+            const now = performance.now();
+            const guest = mic.current?.speech.observe(faces, data.t, now);
+            presence.current.observe(mic.current ? (guest ? [guest] : []) : faces, now);
+          }
           const result = current.gate.update(faces, data.t, busyRef.current);
           if (result.wake) {
-            wakeRef.current();
+            wakeRef.current(faces);
           }
         }
       };
       current.deadline = window.setTimeout(() => {
         if (runtime.current === current) stop();
       }, 30000);
-      worker.postMessage({ kind: "init" });
+      worker.postMessage({ kind: "init", prepareMouth: nextMode.current !== "normal" });
     } catch {
       pendingStream?.getTracks().forEach(track => track.stop());
       if (attempt.current !== id) return;
@@ -189,11 +200,11 @@ export function NuboDeskFaceWake({ enabled, busy, onWake, onLeave, preferences }
       }
       stop();
     }
-  }, [enabled, stop]);
+  }, [enabled, stop, mic, nextMode]);
   useEffect(() => {
     if (!enabled) { stop(); return; }
     let revision = 0;
-    const pause = () => { revision++; stop(); };
+    const pause = () => { revision++; nextMode.current = null; stop(); };
     const sync = async () => {
       if (document.hidden) return pause();
       const seq = ++revision;
@@ -203,7 +214,8 @@ export function NuboDeskFaceWake({ enabled, busy, onWake, onLeave, preferences }
         });
         const data = response.ok ? await response.json() : null;
         if (seq !== revision || document.hidden) return;
-        if (!data?.pairedDesk || data.enabled !== true) return pause();
+        if (!data?.pairedDesk || data.enabled !== true || !isDeskMicMode(data.micMode)) return pause();
+        nextMode.current = data.micMode;
         if (preferences && isDeskAvatarSettings(data.avatar)) preferences.current = data.avatar;
         seconds.current = Number.isInteger(data.absenceSeconds) && data.absenceSeconds >= 3 && data.absenceSeconds <= 15
           ? data.absenceSeconds : 6;
@@ -227,7 +239,7 @@ export function NuboDeskFaceWake({ enabled, busy, onWake, onLeave, preferences }
       window.removeEventListener("nubo:stop-auto-wake", pause);
       pause();
     };
-  }, [enabled, arm, stop, preferences]);
+  }, [enabled, arm, stop, preferences, nextMode]);
   return enabled ? <video ref={video} muted playsInline autoPlay aria-hidden="true"
     style={{ position: "fixed", width: 1, height: 1, opacity: 0, pointerEvents: "none", left: -10, top: -10 }} /> : null;
 }

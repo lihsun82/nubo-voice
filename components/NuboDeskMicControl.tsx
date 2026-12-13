@@ -1,0 +1,47 @@
+"use client";
+import { useEffect } from "react";
+import { useNuboKioskLanguage } from "@/lib/nubo-kiosk-language";
+import type { DeskMicrophone } from "@/lib/nubo-desk-microphone";
+import type { GateStatus } from "@/lib/nubo-desk-speech";
+
+const labels = {
+  zh: ["請靠近鏡頭", "請面向鏡頭說話", "收音中", "請露出嘴部", "請輪流說話", "點一下啟用收音", "按住說話"],
+  en: ["Move closer", "Face the camera to speak", "Listening", "Keep your mouth visible", "Speak one at a time", "Tap to enable audio", "Hold to talk"],
+  ja: ["近づいてください", "正面を向いてお話しください", "聞いています", "口元を見せてください", "お一人ずつお話しください", "タップして音声を有効にする", "押して話す"],
+  ko: ["가까이 와 주세요", "정면을 보고 말해 주세요", "듣고 있어요", "입이 보이도록 해 주세요", "한 분씩 말씀해 주세요", "눌러서 마이크 켜기", "누르고 말하기"],
+  vi: ["Hãy đến gần", "Nhìn vào camera khi nói", "Đang nghe", "Hãy để lộ miệng", "Xin nói lần lượt", "Chạm để bật mic", "Giữ để nói"],
+};
+const position = {waiting:0,ready:1,passing:2,held:2,unavailable:3,ambiguous:4,suspended:5};
+export function NuboDeskMicControl({input,status}:{input:DeskMicrophone;status:GateStatus}) {
+  const {language}=useNuboKioskLanguage();
+  const copy=labels[language];
+  const open=status==="passing" || status==="held";
+  useEffect(()=>{
+    const release=()=>input.hold(false);
+    window.addEventListener("blur",release);
+    return ()=>{window.removeEventListener("blur",release);release();};
+  },[input]);
+  const style:React.CSSProperties={touchAction:"none",userSelect:"none",WebkitTouchCallout:"none",
+    color:"#102b37",background:open?"#76e4c9":"#f1ddb0",border:"none",borderRadius:24,
+    fontSize:15,fontWeight:700,minHeight:44,padding:"8px 18px",cursor:"pointer"};
+  return <div data-desk-mic={input.speech.mode} data-desk-status={status}
+    style={{display:"flex",flexWrap:"wrap",gap:10,alignItems:"center",justifyContent:"center",fontSize:15,color:open?"#76e4c9":"#f3eddc"}}>
+    {status==="suspended" ? <button type="button" style={style} onClick={()=>input.resume()}>{copy[5]}</button> :
+      <>
+        <span>{copy[position[status]]}</span>
+        {input.speech.mode==="smart" && <button type="button" style={style}
+          onPointerDown={e=>{
+            if(!e.isPrimary||e.button!==0) return;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            input.hold(true);
+          }}
+          onPointerUp={()=>input.hold(false)} onPointerCancel={()=>input.hold(false)}
+          onLostPointerCapture={()=>input.hold(false)} onBlur={()=>input.hold(false)}
+          onContextMenu={e=>e.preventDefault()}
+          onKeyDown={e=>{if(e.key===" "||e.key==="Enter"){ e.preventDefault(); if(!e.repeat) input.hold(true); }}}
+          onKeyUp={e=>{if(e.key===" "||e.key==="Enter") input.hold(false);}}>
+          {copy[6]}
+        </button>}
+      </>}
+  </div>;
+}
