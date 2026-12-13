@@ -156,17 +156,26 @@ export async function createCpuFaceDetector() {
 
 
 
-// Lightweight presence-only path for Face Wake standby. It runs the detector
-// model without the landmark model, so no mouth analysis or audio is needed.
+// Standby uses presence only. Guarded calls reuse these regions for mouth
+// landmarks without a second camera or a second face detector.
 export async function createCpuFacePresenceDetector() {
   self.Module = {locateFile: name => new URL(name, base).href};
   await loadLiteRt(new URL("litert_wasm_compat_internal.js", base).href);
   const response = await fetch(new URL("face_detector.tflite", base));
   if (!response.ok) throw new Error("無法載入本機臉部偵測模型");
   const model = await loadAndCompile(new Uint8Array(await response.arrayBuffer()), {accelerator:"wasm"});
-  let capture, ctx;
+  let capture, ctx, landmarks, warming;
+  function prepareMouth() {
+    return warming ??= (async () => {
+      const file = await fetch(new URL("face_landmarks_detector.tflite", base));
+      if (!file.ok) return;
+      landmarks = await loadAndCompile(new Uint8Array(await file.arrayBuffer()), {accelerator:"wasm"});
+    })().catch(() => { landmarks = null; });
+  }
   return {
-    async detect(bitmap) {
+    prepareMouth,
+    async detect(bitmap, mouth = false) {
+      if (mouth) void prepareMouth();
       const scale = Math.min(1, 320 / Math.max(bitmap.width, bitmap.height));
       const width = Math.max(1, Math.round(bitmap.width * scale));
       const height = Math.max(1, Math.round(bitmap.height * scale));
@@ -177,8 +186,10 @@ export async function createCpuFacePresenceDetector() {
       }
       ctx.drawImage(bitmap, 0, 0, width, height);
       const whole = {x:width/2, y:height/2, angle:0, side:Math.max(width,height)};
-      const [boxes, scores] = await run(model, prepareTensor(ctx.getImageData(0,0,width,height), whole, 128, 127.5, 127.5), 128);
-      return regions(boxes, scores, width, height).map(roi => {
+      const image = ctx.getImageData(0,0,width,height);
+      const [boxes, scores] = await run(model, prepareTensor(image, whole, 128, 127.5, 127.5), 128);
+      const rois = regions(boxes, scores, width, height);
+      const faces = rois.map(roi => {
         const faceWidth = roi.side * .66;
         const faceHeight = faceWidth * 1.25;
         return {
@@ -187,9 +198,22 @@ export async function createCpuFacePresenceDetector() {
           width: faceWidth / width,
           height: faceHeight / height,
         };
-      }).filter(face => face.cx >= 0 && face.cx <= 1 && face.cy >= 0 && face.cy <= 1);
+      });
+      if (mouth && landmarks) {
+        for (const [index, roi] of rois.entries()) {
+          try {
+            const [points, presence] = await run(landmarks, prepareTensor(image,roi,256,0,255),256);
+            if (presence[0] >= .4055) {
+              const summary = summarize(points,roi,width,height);
+              if (summary) faces[index].gap = summary.gap;
+            }
+          } catch { /* Keep presence, withhold automatic audio for this frame. */ }
+        }
+      }
+      return faces.filter(face => face.cx >= 0 && face.cx <= 1 && face.cy >= 0 && face.cy <= 1);
     },
     close() {
+      landmarks?.delete();
       model.delete();
       capture = null;
       ctx = null;

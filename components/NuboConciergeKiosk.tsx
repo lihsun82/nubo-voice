@@ -159,6 +159,7 @@ function Icon({ name }: { name: keyof typeof ICONS }) {
 }
 
 type Props = {
+  deskMic?: ReactNode;
   deskAvatar?: Omit<React.ComponentProps<typeof NuboDeskAvatar>, "children" | "onChecking">;
   state: CallState;
   transcript?: string;
@@ -180,7 +181,7 @@ type Props = {
 
 export function NuboConciergeKiosk({
   state, transcript, guestCaption, error, callError, sleeping, canCancelDial, onToggleCall, onLanguageChange, blockedBookingUrl,
-  onBookingClick, contact, roomPhotoRequest, getRoomPhotoFloor, onPhotoBrowsingChange, children, deskAvatar,
+  onBookingClick, contact, roomPhotoRequest, getRoomPhotoFloor, onPhotoBrowsingChange, children, deskAvatar, deskMic,
 }: Props) {
   const { language, voiceLanguage, preference } = useNuboKioskLanguage();
   const openDuringCall = (event: MouseEvent<HTMLAnchorElement>) => {
@@ -379,6 +380,7 @@ export function NuboConciergeKiosk({
         </div>
 
         <div className="nubo-kiosk-details">
+          {deskMic}
           <section className="nubo-kiosk-response" aria-labelledby="nubo-kiosk-response-title">
             <h2 id="nubo-kiosk-response-title"><Icon name="sparkle" />{guestCaption && transcript && !failure ? copy.guest : copy.response}</h2>
             <p className="voice-transcript" role={failure ? "alert" : undefined}>

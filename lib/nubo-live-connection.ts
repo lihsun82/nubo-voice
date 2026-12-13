@@ -23,7 +23,9 @@ function gatherIce(peer: RTCPeerConnection, signal: AbortSignal) {
 }
 
 
+import type { DeskMicrophone } from "./nubo-desk-microphone";
 type LiveCall = {
+  deskMic?: DeskMicrophone;
   player: HTMLAudioElement;
   room: string | null;
   language: NuboKioskLanguage;
@@ -73,6 +75,7 @@ export function startLiveCall(call: LiveCall) {
   function silence() {
     meter?.stop();
     meter = undefined;
+    call.deskMic?.stop();
     microphone?.getTracks().forEach(track => track.stop());
     player.pause();
     player.srcObject = null;
@@ -162,6 +165,11 @@ export function startLiveCall(call: LiveCall) {
       return;
     }
     microphone = stream;
+    let outgoing = stream;
+    if (call.deskMic) {
+      try { outgoing = call.deskMic.attach(stream); }
+      catch { return finish("智慧收音無法啟動，請聯絡櫃檯人員。"); }
+    }
     timer = window.setTimeout(() => finish("語音連線逾時，請再試一次。", true), 30_000);
     const pc = new RTCPeerConnection();
     peer = pc;
@@ -179,8 +187,8 @@ export function startLiveCall(call: LiveCall) {
     };
     for (const track of stream.getAudioTracks()) {
       track.onended = () => finish("麥克風已中斷。");
-      pc.addTrack(track, stream);
     }
+    for (const track of outgoing.getAudioTracks()) pc.addTrack(track, outgoing);
     channel = pc.createDataChannel("oai-events");
     channel.onclose = () => closing ? finish() : finish(connectionError, true);
     channel.onerror = () => finish(connectionError, true);

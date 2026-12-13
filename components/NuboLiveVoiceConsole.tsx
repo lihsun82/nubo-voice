@@ -1,6 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { DeskMicrophone } from "@/lib/nubo-desk-microphone";
+import { DeskSpeech, type DeskFace, type DeskMicMode, type GateStatus } from "@/lib/nubo-desk-speech";
+import { NuboDeskMicControl } from "@/components/NuboDeskMicControl";
 import { NuboConciergeKiosk } from "@/components/NuboConciergeKiosk";
 import { NuboQuestionHistory, recordNuboQuestion } from "@/components/NuboQuestionHistory";
 import { executeNuboBrowserTool } from "@/lib/browser-nubo-tools-line";
@@ -42,6 +45,9 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
   const audio = useRef<HTMLAudioElement>(null);
   const avatar = useRef<DeskAvatarFeed | null>(null);
   const preferences = useRef(deskAvatarDefaults);
+  const mic = useRef<DeskMicrophone | null>(null);
+  const nextMode = useRef<DeskMicMode | null>(null);
+  const [micStatus, setMicStatus] = useState<GateStatus>("waiting");
   const isDesk = deskFaceAutoWakeEnabled && room === null;
   const active = useRef<(() => void) | null>(null);
   const liveCall = useRef<ReturnType<typeof startLiveCall> | null>(null);
@@ -60,11 +66,20 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
     };
   }, []);
 
-  function toggle(language: NuboKioskLanguage, autoWake = false) {
+  function toggle(language: NuboKioskLanguage, autoWake = false, faces:DeskFace[] = []) {
     if (autoWake && (active.current || document.hidden || room !== null || !deskFaceAutoWakeEnabled)) return;
     if (active.current) return active.current();
     const player = audio.current;
     if (!player) return;
+    const mode = isDesk ? nextMode.current : "normal";
+    if (mode === null) {
+      setState("error");
+      setError("尚未取得櫃檯收音設定，請稍後再試。");
+      return;
+    }
+    const guard = mode === "normal" ? null : new DeskMicrophone(new DeskSpeech(mode, faces), setMicStatus);
+    mic.current = guard;
+    setMicStatus("waiting");
     avatar.current?.reset();
     setBackup(false);
     setBlocked(false);
@@ -104,7 +119,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
     }
 
     const stop = startLiveCall({
-      player, room, language, autoWake, browsing: () => browsing.current,
+      player, room, language, autoWake, deskMic: guard ?? undefined, browsing: () => browsing.current,
       connecting() { setState("connecting"); },
       connected() {
         setState("connected");
@@ -226,7 +241,8 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
         setGuestCaption(false);
         if (timingEnabled && !samples) setTiming("未測得可配對的語音");
         setError(message || "");
-        setBackup(Boolean(useBackup));
+        mic.current = null;
+        setBackup(Boolean(useBackup && !guard));
         setState(message ? "error" : "idle");
         notifyNuboVoicePhase(message ? "error" : "idle");
         if (room && message) reportRoomVoiceFailure(useBackup ? "rtc_failed" : "session_error");
@@ -244,8 +260,9 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
   }
 
   return <div data-nubo-web-call="live" style={{ display: "contents" }}>
-    {deskFaceAutoWakeEnabled && room === null && <NuboDeskFaceWake enabled preferences={preferences} busy={state !== "idle" && state !== "error"} onLeave={() => active.current?.()} onWake={() => toggle(getNuboKioskLanguage().voiceLanguage, true)} />}
-    <NuboConciergeKiosk deskAvatar={isDesk ? {player:audio,feed:avatar,preferences} : undefined} state={state} transcript={transcript} guestCaption={guestCaption} callError={error} canCancelDial
+    {deskFaceAutoWakeEnabled && room === null && <NuboDeskFaceWake enabled preferences={preferences} busy={state !== "idle" && state !== "error"} onLeave={() => active.current?.()} mic={mic} nextMode={nextMode} onWake={faces => toggle(getNuboKioskLanguage().voiceLanguage, true, faces)} />}
+    <NuboConciergeKiosk deskMic={state === "connected" && mic.current ? <NuboDeskMicControl input={mic.current} status={micStatus} /> : null}
+      deskAvatar={isDesk ? {player:audio,feed:avatar,preferences} : undefined} state={state} transcript={transcript} guestCaption={guestCaption} callError={error} canCancelDial
       onLanguageChange={choice => liveCall.current?.chooseLanguage(choice) ?? Promise.resolve(false)}
       onToggleCall={toggle} roomPhotoRequest={photo} onPhotoBrowsingChange={browse}
       blockedBookingUrl={link.blocked ? link.url : undefined} onBookingClick={url => handoff.manual(url)}

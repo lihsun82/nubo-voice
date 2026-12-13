@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminSession, getGuestDeviceSession, isSameOriginAdminWrite } from "@/lib/nubo-admin-auth";
-import { readAbsenceSeconds, saveAbsenceSeconds, validAbsenceSeconds, readDeskFaceAutoWakeEnabled, setDeskFaceAutoWakeEnabled } from "@/lib/nubo-desk-face-settings";
+import { isDeskMicMode, type DeskMicMode } from "@/lib/nubo-desk-speech";
+import { readDeskMicMode, saveDeskMicMode, readAbsenceSeconds, saveAbsenceSeconds, validAbsenceSeconds, readDeskFaceAutoWakeEnabled, setDeskFaceAutoWakeEnabled } from "@/lib/nubo-desk-face-settings";
 
 import { readDeskAvatarSettings } from "@/lib/nubo-desk-avatar-settings";
 import type { DeskAvatarSettings } from "@/lib/nubo-desk-avatar";
@@ -8,19 +9,19 @@ import type { DeskAvatarSettings } from "@/lib/nubo-desk-avatar";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "private, no-store", Vary: "Cookie" };
-const reply = (enabled: boolean, status = 200, error?: string, pairedDesk = false, absenceSeconds = 6, avatar?: DeskAvatarSettings) =>
-  NextResponse.json({ enabled, pairedDesk, absenceSeconds, avatar, ...(error ? { error } : {}) }, { status, headers });
+const reply = (enabled: boolean, status = 200, error?: string, pairedDesk = false, absenceSeconds = 6, avatar?: DeskAvatarSettings, micMode?:DeskMicMode) =>
+  NextResponse.json({ enabled, pairedDesk, absenceSeconds, avatar, micMode, ...(error ? { error } : {}) }, { status, headers });
 
 export async function GET(request: NextRequest) {
   const [device, admin] = await Promise.all([getGuestDeviceSession(request), getAdminSession(request)]);
   if (!admin && (!device || device.room !== null)) return reply(false, 403);
   try {
     // A missing or damaged animation preference must never disable face detection.
-    const [enabled,seconds,avatar] = await Promise.all([
+    const [enabled,seconds,avatar,micMode] = await Promise.all([
       readDeskFaceAutoWakeEnabled(), readAbsenceSeconds(),
-      device?.room === null ? readDeskAvatarSettings().catch(() => undefined) : undefined,
+      device?.room === null ? readDeskAvatarSettings().catch(() => undefined) : undefined, readDeskMicMode(),
     ]);
-    return reply(enabled,200,undefined,device?.room === null,seconds,avatar);
+    return reply(enabled,200,undefined,device?.room === null,seconds,avatar,micMode);
   }
   catch { return reply(false, 503, "無法讀取自動迎賓設定。"); }
 }
@@ -30,6 +31,11 @@ export async function PUT(request: NextRequest) {
   if (!await getAdminSession(request)) return reply(false, 401, "請先登入管理後台。");
   const body = await request.json().catch(() => null);
   try {
+    if (!body || Object.keys(body).length!==1) return reply(false,400,"請一次調整一項設定。");
+    if (isDeskMicMode(body.micMode)) {
+      await saveDeskMicMode(body.micMode);
+      return reply(await readDeskFaceAutoWakeEnabled(),200,undefined,false,await readAbsenceSeconds(),undefined,body.micMode);
+    }
     if (typeof body?.enabled === "boolean" && body.absenceSeconds === undefined) {
       return reply(await setDeskFaceAutoWakeEnabled(body.enabled), 200, undefined, false, await readAbsenceSeconds());
     }
@@ -37,7 +43,7 @@ export async function PUT(request: NextRequest) {
       await saveAbsenceSeconds(body.absenceSeconds);
       return reply(await readDeskFaceAutoWakeEnabled(), 200, undefined, false, body.absenceSeconds);
     }
-    return reply(false, 400, "請選擇 3 至 15 秒的整數或單獨設定迎賓開關。");
+    return reply(false, 400, "請選擇有效的收音模式、迎賓開關或 3 至 15 秒的整數。");
   }
   catch { return reply(false, 503, "無法儲存自動迎賓設定。"); }
 }
