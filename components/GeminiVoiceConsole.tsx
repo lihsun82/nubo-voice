@@ -43,7 +43,7 @@ import {
   stripNuboStockClosing,
   type NuboFollowUp,
 } from "@/lib/nubo-voice-follow-up";
-import { recordNuboQuestion } from "@/components/NuboQuestionHistory";
+import { recordNuboConnection, recordNuboPartial, flushNuboPartial } from "@/components/NuboQuestionHistory";
 
 type ConnectionState = "idle" | "connecting" | "connected" | "error";
 
@@ -965,6 +965,7 @@ export function GeminiVoiceConsole() {
           }
 
           if (message.setupComplete) {
+            recordNuboConnection();
             window.clearTimeout(setupTimeout);
             if (socketOpenedAt) recordVoiceLatency("sessionSetup", performance.now() - socketOpenedAt);
             // Keep the first words locally until both the welcome and the voice session are ready.
@@ -1219,6 +1220,7 @@ export function GeminiVoiceConsole() {
           if (completed && !interrupted && !needsLanguageRepair && !quietReply && !pauseReply) bookingHandoff.endReply();
           if (serverContent?.turnComplete) finishIncomingAudioTurn();
           if (visibleModelText) {
+            flushNuboPartial();
             noteVoiceInteraction();
             setTranscript(visibleModelText);
           } else if (typeof userText === "string" && userText.trim()) {
@@ -1227,9 +1229,7 @@ export function GeminiVoiceConsole() {
 
             if (quietReply) return;
 
-            recordNuboQuestion(
-              trimmedUserText,
-            );
+            recordNuboPartial(trimmedUserText);
 
             const fastYouTubeQuery = getNuboGuestConfigSnapshot().musicEnabled
               ? extractYouTubeFastRouteQuery(trimmedUserText)

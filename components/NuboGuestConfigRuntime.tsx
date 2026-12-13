@@ -84,12 +84,22 @@ function canReloadVoiceRuntime(phase: string) {
   return canApplyNuboRuntimeUpdate(document.visibilityState, visiblePhase);
 }
 
-export function NuboGuestConfigRuntime({ wakeEnabled = false }: { wakeEnabled?: boolean }) {
+export function NuboGuestConfigRuntime({ wakeEnabled = false, authorized = false }: { wakeEnabled?: boolean; authorized?:boolean }) {
   useEffect(() => {
     let disposed = false;
     let busy = false;
     let retryAfter = 0;
     let voicePhase = "idle";
+    const hints:Record<string,string>={};
+    // Request only the Android product code and OS version for authorized equipment.
+    const ua=(navigator as Navigator & {userAgentData?:{getHighEntropyValues?:(keys:string[])=>Promise<{model?:string;platformVersion?:string}>}}).userAgentData;
+    if (authorized && /Android/i.test(navigator.userAgent) && ua?.getHighEntropyValues) {
+      void Promise.resolve().then(()=>ua.getHighEntropyValues!(["model","platformVersion"])).then(values=>{
+        if (disposed) return;
+        if(values.model) hints["X-Nubo-Model"]=encodeURIComponent(values.model.slice(0,64));
+        if(values.platformVersion) hints["X-Nubo-Android"]=encodeURIComponent(values.platformVersion.slice(0,14));
+      }).catch(()=>{});
+    }
     let pendingReload = false;
     let pendingRuntimeVersion = "";
     let candidateRuntimeVersion = "";
@@ -155,6 +165,8 @@ export function NuboGuestConfigRuntime({ wakeEnabled = false }: { wakeEnabled?: 
         const response = await fetch("/api/guest-config", {
           signal: request.signal,
           headers: {
+            ...hints,
+            "X-Nubo-Phase":readVisibleVoicePhase(voicePhase),
             ...(x1 ? { "X-Nubo-Surface": "x1" } : {}),
             "X-Nubo-Wake-Panel": document.querySelector("[data-room-wake-panel]") ? "ready" : "pending",
             "X-Nubo-YouTube": document.querySelector("[data-room-youtube]") ? "ready" : "pending",
@@ -233,7 +245,7 @@ export function NuboGuestConfigRuntime({ wakeEnabled = false }: { wakeEnabled?: 
       window.removeEventListener("nubo:native-foreground", tryApplyPendingReload);
       window.removeEventListener("nubo-voice-phase", onVoicePhase);
     };
-  }, [wakeEnabled]);
+  }, [wakeEnabled, authorized]);
 
   return null;
 }

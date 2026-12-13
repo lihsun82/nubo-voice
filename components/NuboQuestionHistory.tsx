@@ -1,122 +1,53 @@
 "use client";
 
-import { useEffect } from "react";
+import {classifyQuestion,type Measure} from "@/lib/nubo-usage";
 
-type QuestionCategory =
-  | "一般問答"
-  | "工作與旅館"
-  | "旅遊與地點"
-  | "工具與控制"
-  | "通訊與郵件";
-
-type QuestionItem = {
-  id: string;
-  text: string;
-  category: QuestionCategory;
-  createdAt: string;
-};
-
-const STORAGE_KEY = "nubo_question_history_v1";
-const RECORD_EVENT = "nubo-question-record";
-
-function normalizeText(value: string) {
-  return value.trim().toLowerCase().replace(/\s+/g, "");
+// No question text, device ID or room number is sent. Retry only transient failures
+// with the same ID. Never queue an old guest's request on a re-paired device.
+function report(metric:Measure) {
+  if(typeof window==="undefined" || !globalThis.crypto?.getRandomValues) return;
+  const event=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,"0")).join("");
+  const post=()=>fetch("/api/voice-usage",{
+    method:"POST",headers:{"Content-Type":"application/json","X-Nubo-Web-App":"1"},
+    credentials:"same-origin",cache:"no-store",keepalive:true,redirect:"error",
+    body:JSON.stringify({event,metric}),signal:AbortSignal.timeout(5000),
+  });
+  void (async()=>{
+    const res=await post().catch(()=>null);
+    if(res && res.status<500) return;
+    await new Promise(resolve=>setTimeout(resolve,850));
+    if(!document.hidden) await post();
+  })().catch(()=>{});
 }
-
-function isMeaningfulQuestion(text: string) {
-  const normalized = normalizeText(text);
-  if (!normalized) return false;
-
-  const ignoredCommands = [
-    "nubo",
-    "嗨nubo",
-    "hanubo",
-    "兄弟",
-    "有人嗎",
-    "閉嘴",
-    "安靜",
-    "退下",
-    "停",
-    "stop",
-  ];
-
-  return !ignoredCommands.includes(normalized);
+let last="",lastAt=0;
+let partial="";
+let timer:number|undefined;
+export function recordNuboConnection() {
+  last="";lastAt=0;
+  report("call");
 }
-
-function detectCategory(text: string): QuestionCategory {
-  if (/(旅館|飯店|住宿|房價|房務|櫃檯|訂房|住房|ota|booking|agoda|營收|報表|班表|員工|工作流|任務|agent|自動化)/i.test(text)) {
-    return "工作與旅館";
-  }
-  if (/(旅遊|旅行|行程|機票|航班|景點|餐廳|飲料店|咖啡|附近|地圖|導航|日本|東京|大阪|京都|沖繩|台南|台中|台北)/i.test(text)) {
-    return "旅遊與地點";
-  }
-  if (/(開啟|關閉|播放|音樂|youtube|facebook|instagram|line|app|程式|計算機|音量|亮度|燈|電腦|手機|網頁|瀏覽器)/i.test(text)) {
-    return "工具與控制";
-  }
-  if (/(寄信|郵件|email|gmail|簡訊|訊息|通知|聯絡|收件人|草稿|傳送)/i.test(text)) {
-    return "通訊與郵件";
-  }
-  return "一般問答";
+export function recordNuboQuestion(input:string) {
+  const normalized=input.slice(0,1600).normalize("NFKC").toLowerCase().replace(/[\s\p{P}\p{S}]/gu,"");
+  const metric=classifyQuestion(input);
+  if(!metric || (last===normalized && Date.now()-lastAt<8000)) return;
+  last=normalized;lastAt=Date.now();
+  window.clearTimeout(expire);
+  expire=window.setTimeout(()=>{last="";},8000);
+  report(metric);
 }
-
-function createId() {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID();
-  }
-  return Date.now().toString(36) + Math.random().toString(36).slice(2);
+let expire:number|undefined;
+// Gemini sends partials and revisions, unlike finalized Live and Realtime turns.
+export function recordNuboPartial(input:string) {
+  const value=input.trim();
+  if(!value) return;
+  if(value.startsWith(partial)) partial=value;
+  else if(!partial.endsWith(value)) partial=(partial+" "+value).slice(-1600);
+  window.clearTimeout(timer);
+  timer=window.setTimeout(flushNuboPartial,1100);
 }
-
-function loadHistory(): QuestionItem[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.slice(0, 100) : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveHistory(items: QuestionItem[]) {
-  if (typeof window === "undefined") return;
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
-}
-
-export function recordNuboQuestion(text: string) {
-  if (typeof window === "undefined") return;
-  const trimmed = text.trim();
-  if (!isMeaningfulQuestion(trimmed)) return;
-  window.dispatchEvent(new CustomEvent(RECORD_EVENT, { detail: { text: trimmed } }));
-}
-
-export function NuboQuestionHistory() {
-  useEffect(() => {
-    const handleRecord = (event: Event) => {
-      const customEvent = event as CustomEvent<{ text?: string }>;
-      const text = customEvent.detail?.text?.trim();
-      if (!text || !isMeaningfulQuestion(text)) return;
-
-      const current = loadHistory();
-      const latest = current[0];
-      const latestTime = latest ? new Date(latest.createdAt).getTime() : 0;
-      if (latest?.text === text && Date.now() - latestTime < 30_000) return;
-
-      saveHistory([
-        {
-          id: createId(),
-          text,
-          category: detectCategory(text),
-          createdAt: new Date().toISOString(),
-        },
-        ...current,
-      ].slice(0, 100));
-    };
-
-    window.addEventListener(RECORD_EVENT, handleRecord);
-    return () => window.removeEventListener(RECORD_EVENT, handleRecord);
-  }, []);
-
-  // UI intentionally hidden; recording remains available for future restore.
-  return null;
+export function flushNuboPartial(){
+  if(!partial) return;
+  const text=partial;partial="";
+  window.clearTimeout(timer);
+  recordNuboQuestion(text);
 }

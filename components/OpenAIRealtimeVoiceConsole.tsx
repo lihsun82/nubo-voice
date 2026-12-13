@@ -13,7 +13,7 @@ import { NuboConciergeKiosk } from "@/components/NuboConciergeKiosk";
 import { playNuboCallTones } from "@/lib/nubo-call-tones";
 import { loadNuboSessionClockInstruction } from "@/lib/nubo-session-clock";
 import {
-  NuboQuestionHistory,
+  recordNuboConnection,
   recordNuboQuestion,
 } from "@/components/NuboQuestionHistory";
 import {
@@ -320,6 +320,7 @@ export function OpenAIRealtimeVoiceConsole({
   const handleRealtimeEvent = (event: RealtimeEvent) => {
     const type = event.type ?? "";
 
+    if (type === "session.created") recordNuboConnection();
     if (type === "session.created" || type === "session.updated") {
       noteEcoActivity();
       setState("connected");
@@ -722,7 +723,6 @@ export function OpenAIRealtimeVoiceConsole({
       onMusicHangup={() => disconnect()}
       onToggleCall={(language) => void (state === "connected" ? disconnect() : startWithCallTones(language))}
     >
-      <NuboQuestionHistory />
     </NuboConciergeKiosk>
   );
 }

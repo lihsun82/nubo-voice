@@ -5,7 +5,7 @@ import { DeskMicrophone } from "@/lib/nubo-desk-microphone";
 import { DeskSpeech, type DeskFace, type DeskMicMode, type GateStatus } from "@/lib/nubo-desk-speech";
 import { NuboDeskMicControl } from "@/components/NuboDeskMicControl";
 import { NuboConciergeKiosk } from "@/components/NuboConciergeKiosk";
-import { NuboQuestionHistory, recordNuboQuestion } from "@/components/NuboQuestionHistory";
+import { recordNuboConnection, recordNuboQuestion } from "@/components/NuboQuestionHistory";
 import { executeNuboBrowserTool } from "@/lib/browser-nubo-tools-line";
 import { getNuboGuestConfigSnapshot } from "@/lib/nubo-guest-features";
 import { readGuestGuide } from "@/lib/nubo-kiosk-session";
@@ -125,10 +125,15 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
       words = "";
     }
 
+    const flushLastQuestion = () => {
+      if(lastSpeaker==="guest" && words.trim()) recordNuboQuestion(words);
+      lastSpeaker=""; words="";
+    };
     const stop = startLiveCall({
       player, room, language, autoWake, deskMic: guard ?? undefined, browsing: () => browsing.current,
       connecting() { setState("connecting"); },
       connected() {
+        recordNuboConnection();
         setState("connected");
         syncNuboLivePlaybackPhase(false);
       },
@@ -237,6 +242,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
         return result;
       },
       finished(message, useBackup) {
+        flushLastQuestion();
         stopping = true;
         music.dispose();
         farewell.dispose();
@@ -261,6 +267,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
     });
     liveCall.current = stop;
     active.current = () => {
+      flushLastQuestion();
       stopping = true;
       music.dispose();
       avatar.current?.reset();
@@ -282,7 +289,6 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
       onToggleCall={toggle} roomPhotoRequest={photo} onPhotoBrowsingChange={browse}
       blockedBookingUrl={link.blocked ? link.url : undefined} onBookingClick={url => handoff.manual(url)}
       getRoomPhotoFloor={() => handoff.roomPhotoFloor()}>
-      <NuboQuestionHistory />
     </NuboConciergeKiosk>
     <audio autoPlay hidden ref={audio} />
     {timing && <output data-nubo-timing style={{ ...actionStyle, pointerEvents: "none", padding: "6px 12px", fontSize: 14 }}>

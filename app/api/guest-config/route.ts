@@ -6,6 +6,8 @@ import { LIVE_MODEL } from "@/lib/nubo-web-voice";
 import { readWebVoice } from "@/lib/nubo-web-voice-server";
 import { readRoomProfile } from "@/lib/nubo-room-profiles";
 import { getNuboRuntimeVersion } from "@/lib/nubo-runtime-version";
+import { usageSource } from "@/lib/nubo-usage-identity";
+import { deviceInfo } from "@/lib/nubo-device-info";
 import { recordRoomDeviceHeartbeat } from "@/lib/nubo-room-devices";
 import { readDeskAvatarSettings } from "@/lib/nubo-desk-avatar-settings";
 import { deskAvatarDefaults } from "@/lib/nubo-desk-avatar";
@@ -39,6 +41,17 @@ export async function GET(request: NextRequest) {
   ]);
   const sharedRevision = shared?.revision ?? 0;
   const liveVoice = shared?.settings.enabled ? { model: LIVE_MODEL, ...shared.settings } : null;
+  const heartbeat = {
+    ...usageSource(request,device), runtimeVersion,
+    userAgent:request.headers.get("user-agent")||"",
+    info:deviceInfo(request.headers.get("user-agent")||"",request.headers),
+    phase:request.headers.get("x-nubo-phase")||undefined,
+    avatar:request.headers.get("x-nubo-avatar"),
+  };
+  if (!device?.room && heartbeat.phase) {
+    try { await recordRoomDeviceHeartbeat(heartbeat); }
+    catch { console.warn("[room-device] heartbeat write failed"); }
+  }
   if (!device?.room) return NextResponse.json({
     ...config, roomWakeEnabled: false, runtimeVersion, liveVoice, x1Avatar, room: null, revision: Math.max(config.revision, sharedRevision),
     voiceProfile: config.voiceProfile && resolveNuboVoiceProfile(false, config.voiceProfile),
@@ -53,14 +66,10 @@ export async function GET(request: NextRequest) {
   }
   try {
     await recordRoomDeviceHeartbeat({
-      id: device.id,
-      roomNumber: room.roomNumber,
-      userAgent: request.headers.get("user-agent") || "",
-      avatar: request.headers.get("x-nubo-avatar"),
+      ...heartbeat, roomNumber: room.roomNumber,
       // Report only that the UI loaded. No microphone state, trigger events or words.
       wakePanel: !config.roomWakeEnabled || !liveVoice ? "disabled" : request.headers.get("x-nubo-wake-panel")==="ready" ? "ready" : "pending",
       youtubePanel: !room.musicEnabled ? "disabled" : request.headers.get("x-nubo-youtube") === "ready" ? "ready" : "pending",
-      runtimeVersion,
     });
   } catch (error) {
     // Connection telemetry must never block the tablet's working config.
