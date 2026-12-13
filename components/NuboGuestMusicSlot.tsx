@@ -9,7 +9,10 @@ export function NuboGuestMusicSlot() {
   const [enabled, setEnabled] = useState(false);
 
   useEffect(() => {
-    const sync = () => setEnabled(getNuboGuestConfigSnapshot().musicEnabled);
+    const sync = () => {
+      const { room, musicEnabled } = getNuboGuestConfigSnapshot();
+      setEnabled(!room && musicEnabled);
+    };
     window.addEventListener("nubo:guest-config", sync);
     sync();
     return () => window.removeEventListener("nubo:guest-config", sync);

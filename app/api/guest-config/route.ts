@@ -57,6 +57,7 @@ export async function GET(request: NextRequest) {
       roomNumber: room.roomNumber,
       userAgent: request.headers.get("user-agent") || "",
       avatar: request.headers.get("x-nubo-avatar"),
+      youtubePanel: !room.musicEnabled ? "disabled" : request.headers.get("x-nubo-youtube") === "ready" ? "ready" : "pending",
       runtimeVersion,
     });
   } catch (error) {

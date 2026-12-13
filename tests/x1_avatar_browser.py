@@ -120,7 +120,7 @@ def test_x1(b):
     assert not page.locator(".nubo-kiosk-orb").count()
     assert page.request.get(face).status==403
     assert page.evaluate('cameraCalls===0 && micCount===0')
-    assert "1.87V" in page.locator(".nubo-release-entry").inner_text()
+    assert "1.88V" in page.locator(".nubo-release-entry").inner_text()
     if os.getenv("CAPTURE_X1"): page.screenshot(path=os.getenv("CAPTURE_X1"))
     print("PASS X1 room 201, V5 real canvas, no idle camera or mic, no desk permissions")
     newprefs={"mouthSpeed":70,"mouthAmount":90,"laptop":True,"gestures":False}

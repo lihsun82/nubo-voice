@@ -113,12 +113,13 @@ export function NuboGuestConfigRuntime({ wakeEnabled = false }: { wakeEnabled?: 
       return true;
     };
 
-    const syncVisuals = (x1Avatar?: NuboGuestRuntimeConfig["x1Avatar"]) => {
+    const syncVisuals = (x1Avatar?: NuboGuestRuntimeConfig["x1Avatar"], revoked = false) => {
       const current = getNuboGuestConfigSnapshot();
+      const stopMusic = revoked && current.room && current.musicEnabled;
       const paired = document.querySelector("main[data-paired-room]");
       if (!x1Avatar && paired) paired.removeAttribute("data-paired-room");
-      else if (JSON.stringify(current.x1Avatar) === JSON.stringify(x1Avatar)) return;
-      setNuboGuestConfigSnapshot({ ...current, x1Avatar });
+      else if (!stopMusic && JSON.stringify(current.x1Avatar) === JSON.stringify(x1Avatar)) return;
+      setNuboGuestConfigSnapshot({ ...current, x1Avatar, ...(stopMusic ? { musicEnabled: false } : {}) });
       window.dispatchEvent(new Event("nubo:guest-config"));
     };
     const poll = async () => {
@@ -131,6 +132,7 @@ export function NuboGuestConfigRuntime({ wakeEnabled = false }: { wakeEnabled?: 
         const response = await fetch("/api/guest-config", {
           headers: {
             ...(x1 ? { "X-Nubo-Surface": "x1" } : {}),
+            "X-Nubo-YouTube": document.querySelector("[data-room-youtube]") ? "ready" : "pending",
             "X-Nubo-Avatar": document.documentElement.dataset.nuboAvatar ?? "pending",
           },
           cache: "no-store",
@@ -145,7 +147,7 @@ export function NuboGuestConfigRuntime({ wakeEnabled = false }: { wakeEnabled?: 
           pendingReload = true;
           tryApplyPendingReload();
         }
-        if (!disposed && [401,403,409].includes(response.status)) syncVisuals();
+        if (!disposed && [401,403,409].includes(response.status)) syncVisuals(undefined, true);
         if (response.status === 401 || response.status === 403) {
           // Unpaired guest tablets do not need to retry every two seconds.
           retryAfter = Date.now() + 30_000;
@@ -160,8 +162,10 @@ export function NuboGuestConfigRuntime({ wakeEnabled = false }: { wakeEnabled?: 
         if (!disposed) {
           // A visual update must not reload an active call or change the room profile.
           syncVisuals(config.x1Avatar);
+          const current = getNuboGuestConfigSnapshot();
           if (Number.isFinite(config.revision) &&
-              config.revision !== getNuboGuestConfigSnapshot().revision &&
+              (config.revision !== current.revision || config.musicEnabled !== current.musicEnabled ||
+                config.room?.roomNumber !== current.room?.roomNumber) &&
               syncGuestConfig(config)) {
             pendingReload = true;
           }

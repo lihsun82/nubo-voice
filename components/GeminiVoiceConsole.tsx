@@ -1,5 +1,7 @@
 "use client";
 
+import { roomYouTube } from "@/lib/nubo-room-youtube";
+
 import { ROOM_PHOTO_TOOL, ROOM_PHOTO_GUIDANCE, type RoomPhotoRequest } from "@/lib/nubo-room-photos";
 
 import { BOOKING_FLOW, BOOKING_HANDOFF_TOOL, inventoryPurpose } from "@/lib/nubo-booking-handoff";
@@ -842,6 +844,9 @@ export function GeminiVoiceConsole() {
         if (call.name === ROOM_PHOTO_TOOL.name) return showRoomPhotos(call.args?.roomCode);
         if (!call.name || !isKioskTool(call.name, musicEnabled)) return { ok: false, error: "tool_unavailable" };
         if (call.name === KIOSK_MAP_TOOL.name && call.args?.app !== "maps") return { ok: false, error: "app_unavailable" };
+        if (roomConfig && (call.name === "open_youtube" || call.name === "control_youtube")) {
+          return roomYouTube(call.name, call.args ?? {});
+        }
         if (!LOOKUP_CUE_TOOLS.has(call.name)) return executeNuboBrowserTool(call);
         const queryStartedAt = performance.now();
         const language = spokenTurnLanguage === "nan" || spokenTurnLanguage === "zh" ? spokenTurnLanguage : null;
@@ -1247,7 +1252,7 @@ export function GeminiVoiceConsole() {
 
                 setTranscript(`正在切換歌曲：${fastYouTubeQuery}…`);
 
-                void executeNuboBrowserTool({
+                void executeVoiceTool({
                   name: "open_youtube",
                   args: {
                     query: fastYouTubeQuery,

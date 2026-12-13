@@ -16,7 +16,7 @@ function tool(name: string, description: string, properties: Record<string, unkn
 }
 
 // Share the same allowlist with the browser. No staff, email or desktop actions.
-export function webVoiceTools(room: { lightEnabled: boolean; weatherEnabled: boolean } | null) {
+export function webVoiceTools(room: { lightEnabled: boolean; weatherEnabled: boolean; musicEnabled?: boolean } | null) {
   return [
     tool("end_voice_call", "Only for a final goodbye or no more needs in any language. Copy the entire latest guest utterance verbatim. Never for a question, quote, translation, further request or assistant speech.",
       { utterance: text }, ["utterance"]),
@@ -54,6 +54,12 @@ export function webVoiceTools(room: { lightEnabled: boolean; weatherEnabled: boo
       intent: { type: "string", enum: ["checkin", "booking", "lodging"] }, transcript: text,
     }, ["intent", "transcript"]),
     ...(!room || room.weatherEnabled ? [tool("get_weather", "查天氣。", { location: text })] : []),
+    ...(room?.musicEnabled ? [
+      tool("open_youtube", "旅客明確要求播放或換歌時，在本房播放 YouTube。query 只傳歌名、歌手、曲風或影片名稱，不傳個資。沒有指定內容時先問想聽什麼。",
+        { query: text }, ["query"]),
+      tool("control_youtube", "控制本房 YouTube。暫停用 pause，繼續用 resume，停止或關閉影片用 stop。不要因此結束語音通話。",
+        { action: { type: "string", enum: ["pause", "resume", "stop"] } }, ["action"]),
+    ] : []),
     ...(room?.lightEnabled ? [tool("google_home_light", "僅控制本房已綁定的燈。", {
       action: { type: "string", enum: ["on", "off"] },
     }, ["action"])] : []),

@@ -1,5 +1,7 @@
 "use client";
 
+import { roomYouTube } from "@/lib/nubo-room-youtube";
+
 import { ROOM_PHOTO_TOOL, ROOM_PHOTO_GUIDANCE, type RoomPhotoRequest } from "@/lib/nubo-room-photos";
 
 import { BOOKING_FLOW, BOOKING_HANDOFF_TOOL, inventoryPurpose } from "@/lib/nubo-booking-handoff";
@@ -266,6 +268,8 @@ export function OpenAIRealtimeVoiceConsole({
         result = bookingHandoff.request(args, bookingUrlRef.current);
       } else if (!canUseRoomTool(event.name) || (event.name === KIOSK_MAP_TOOL.name && args.app !== "maps")) {
         result = { ok: false, error: "tool_unavailable" };
+      } else if (getNuboGuestConfigSnapshot().room && (event.name === "open_youtube" || event.name === "control_youtube")) {
+        result = await roomYouTube(event.name, args);
       } else if (event.name === "google_home_light") {
         // Never let a guest select a different room or device by voice.
         result = args.action === "on" || args.action === "off"

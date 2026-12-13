@@ -16,6 +16,7 @@ import { NuboDeskFaceWake } from "@/components/NuboDeskFaceWake";
 import { liveDisplayLanguage, liveReplyLanguage } from "@/lib/nubo-live-language";
 import { createLiveFarewellGate } from "@/lib/nubo-live-farewell";
 import { startLiveCall } from "@/lib/nubo-live-connection";
+import { roomYouTube } from "@/lib/nubo-room-youtube";
 import { webVoiceTools } from "@/lib/nubo-live-tools";
 import { notifyNuboVoicePhase, syncNuboLivePlaybackPhase } from "@/lib/nubo-voice-phase";
 import { loadGuestBookingLink, useGuestBookingPage } from "@/lib/use-guest-booking-page";
@@ -173,13 +174,14 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
       },
       async execute(name, args, id) {
         if (stopping) return { ok: false };
-        const current = getNuboGuestConfigSnapshot().room;
+        const { room: current, musicEnabled } = getNuboGuestConfigSnapshot();
         if ((current?.roomNumber ?? null) !== room) return { ok: false, error: "room_changed" };
-        const definition = webVoiceTools(current).find(tool => tool.name === name);
+        const definition = webVoiceTools(current && { ...current, musicEnabled }).find(tool => tool.name === name);
         if (!definition || definition.parameters.required.some(key => args[key] == null) ||
             Object.keys(args).some(key => !Object.hasOwn(definition.parameters.properties, key))) {
           return { ok: false, error: "tool_unavailable" };
         }
+        if (name === "open_youtube" || name === "control_youtube") return roomYouTube(name, args);
         if (name === "end_voice_call") return { ok: await farewell.confirm(args.utterance) };
         if (name === "search_nearby") return showNearby(args.query, args.location);
         if (name === "get_guest_guide") {

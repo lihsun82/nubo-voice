@@ -6,6 +6,7 @@ import { tryNativeAndroidLaunch } from "../lib/mobile-direct-app-v4";
 import type { MouseEvent } from "react";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { NuboRoomYouTube } from "@/components/NuboRoomYouTube";
 import { NuboNearbyResults } from "@/components/NuboNearbyResults";
 import { showNearby } from "@/lib/nubo-live-nearby";
 import { deskAvatarDefaults, isDeskAvatarSettings } from "@/lib/nubo-desk-avatar";
@@ -231,6 +232,7 @@ export function NuboConciergeKiosk({
   const x1Player = useRef<HTMLAudioElement|null>(null);
   const x1Feed = useRef<DeskAvatarFeed|null>(null);
   const [x1Visible, setX1Visible] = useState(false);
+  const [roomMusic, setRoomMusic] = useState(false);
   const [roomIdentity, setRoomIdentity] = useState(() => getNuboGuestConfigSnapshot().room);
   const copy = COPY[language];
   const browsingPhotos = photos !== null;
@@ -242,7 +244,8 @@ export function NuboConciergeKiosk({
 
   useEffect(() => {
     const changed = () => {
-      const {room,x1Avatar} = getNuboGuestConfigSnapshot();
+      const {room,x1Avatar,musicEnabled} = getNuboGuestConfigSnapshot();
+      setRoomMusic(Boolean(room && musicEnabled));
       setRoomIdentity(room);
       const visible = isDeskAvatarSettings(x1Avatar);
       if (visible) x1Preferences.current = x1Avatar;
@@ -409,6 +412,7 @@ export function NuboConciergeKiosk({
             </p>
           </section>
 
+          {roomIdentity && roomMusic && <NuboRoomYouTube key={roomIdentity.roomNumber} room={roomIdentity.roomNumber} language={language} />}
           <NuboNearbyResults onMap={openDuringCall} />
           <nav aria-labelledby="nubo-kiosk-services-title" className="nubo-kiosk-services">
             <h2 id="nubo-kiosk-services-title">{copy.services}</h2>
