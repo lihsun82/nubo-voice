@@ -234,7 +234,7 @@ export function NuboConciergeKiosk({
   const x1Player = useRef<HTMLAudioElement|null>(null);
   const x1Feed = useRef<DeskAvatarFeed|null>(null);
   const [x1Visible, setX1Visible] = useState(false);
-  const [wakeWords,setWakeWords] = useState<string[]>([]);
+  const [wakePhrase,setWakePhrase] = useState("");
   const [roomMusic, setRoomMusic] = useState(false);
   const [roomIdentity, setRoomIdentity] = useState(() => getNuboGuestConfigSnapshot().room);
   const copy = COPY[language];
@@ -247,8 +247,8 @@ export function NuboConciergeKiosk({
 
   useEffect(() => {
     const changed = () => {
-      const {room,x1Avatar,musicEnabled,roomWakeEnabled,wakeWords} = getNuboGuestConfigSnapshot();
-      setWakeWords(room && roomWakeEnabled ? wakeWords : []);
+      const {room,x1Avatar,musicEnabled,roomWakeEnabled,roomWakePhrase} = getNuboGuestConfigSnapshot();
+      setWakePhrase(room && roomWakeEnabled ? roomWakePhrase || "" : "");
       setRoomMusic(Boolean(room && musicEnabled));
       setRoomIdentity(room);
       const visible = isDeskAvatarSettings(x1Avatar);
@@ -388,7 +388,12 @@ export function NuboConciergeKiosk({
       <div className="nubo-kiosk-content">
         <div className="nubo-kiosk-call-panel">
           <section className="nubo-kiosk-stage" data-phase={phase}>
-            <div className="nubo-kiosk-status" role="status"><span aria-hidden="true" />{status}</div>
+            <div className="nubo-kiosk-status" role="status">
+              <span aria-hidden="true" />
+              {roomIdentity && onRoomWake && wakePhrase ? <NuboRoomWake
+                key={JSON.stringify([roomIdentity.roomNumber,wakePhrase])} room={roomIdentity.roomNumber} phrase={wakePhrase}
+                language={language} busy={inCall || dialing || browsingPhotos} onWake={onRoomWake} status={status}/> : status}
+            </div>
             <div className="nubo-kiosk-orb-action" aria-hidden="true" style={{position:"relative"}}>
               {deskAvatar && !roomIdentity
                 ? <NuboDeskAvatar {...deskAvatar} onChecking={setChecking}><NuboKioskOrb phase={phase} /></NuboDeskAvatar>
@@ -409,9 +414,6 @@ export function NuboConciergeKiosk({
 
         <div className="nubo-kiosk-details">
           {deskMic}
-          {roomIdentity && onRoomWake && wakeWords.length>0 && <NuboRoomWake
-            key={JSON.stringify([roomIdentity.roomNumber,wakeWords])} room={roomIdentity.roomNumber} words={wakeWords}
-            language={language} busy={inCall || dialing || browsingPhotos} onWake={onRoomWake} />}
           <section className="nubo-kiosk-response" aria-labelledby="nubo-kiosk-response-title">
             <h2 id="nubo-kiosk-response-title"><Icon name="sparkle" />{guestCaption && transcript && !failure ? copy.guest : copy.response}</h2>
             <p className="voice-transcript" role={failure ? "alert" : undefined}>

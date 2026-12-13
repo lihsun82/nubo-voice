@@ -33,22 +33,41 @@ window.say=async data=>{
 def run(b,root):
     path=BASE+"/api/room-wake"
     h={"Origin":BASE,"X-Nubo-Voice-Room":"202"}
+    cfg=BASE+"/api/admin/config"
+    owner=page_for(b,owner=True)
+    previous=owner.request.get(cfg).json()
+    assert not previous["roomWakeEnabled"]
+    (root/"nubo-guest-config.json").write_text(json.dumps({"revision":10,"roomWakeEnabled":True,"idleSeconds":30}))
+    assert not owner.request.get(cfg).json()["roomWakeEnabled"]
+    assert owner.request.put(cfg,headers=HEADERS,data={"roomWakeEnabled":True}).status==400
+    assert owner.request.put(cfg,headers=HEADERS,data={"roomWakeEnabled":True,"roomWakePhrase":"unknown","wakeWords":["unknown"]}).ok
+    assert owner.request.put(cfg,headers=HEADERS,data={"roomWakePhrase":"AAAQQQ","wakeWords":["AAAQQQ"]}).status==400
+    assert owner.request.put(cfg,headers=HEADERS,data={"roomWakePhrase":"嗨nubo","wakeWords":previous["wakeWords"]}).ok
     for room in [None,"","203"]:
         p=page_for(b,room=room,owner=room is None)
         assert p.request.post(path,headers=h,data={"index":0}).status==403
         p.close()
-    owner=page_for(b,owner=True)
     p=page_for(b,room="202")
     p.set_default_timeout(25000)
     assert p.request.post(path,headers={**h,"X-Nubo-Voice-Room":"201"},data={"index":0}).status==403
     assert p.request.post(path,headers={**h,"Origin":"https://invalid.example"},data={"index":0}).status==403
     for invalid in [{"audio":"not-allowed","index":0},{"index":19},{"index":"1"}]:
         assert p.request.post(path,headers=h,data=invalid).status==400
-    for index in range(6):
-        res=p.request.post(path,headers=h,data={"index":index})
-        assert res.ok,(index,res.status)
-        assert res.json()["matches"]
-    print("PASS all 6 configured phrases, invalid input, cross-room, disabled room, owner and desk isolation")
+    assert p.request.post(path,headers=h,data={"index":0}).status==400
+    assert p.request.put(cfg,headers=HEADERS,data={"roomWakeEnabled":False}).status==401
+    assert p.request.post(path,headers=h,data={}).json()["phrase"]=="嗨nubo"
+    assert owner.request.put(cfg,headers=HEADERS,data={"roomWakeEnabled":False}).ok
+    assert p.request.post(path,headers=h,data={}).status==403
+    print("PASS legacy migration, admin-only access, wrong origin, disabled rooms and client keyword override rejected")
+    owner.goto(BASE+"/admin#wake")
+    admin=owner.locator("#wake")
+    admin.locator("[data-wake-setting=off]").wait_for()
+    toggle=admin.locator("[data-admin-wake-toggle]")
+    def change(button):
+        with owner.expect_response(lambda r: r.url==cfg and r.request.method=="PUT") as saved:
+            button.click()
+        assert saved.value.ok,saved.value.status
+    if os.getenv("WAKE_CAPTURE"):admin.screenshot(path="../owner190.png")
     peer=b.new_page()
     peer.goto(BASE+"/api/admin/session")
     p.add_init_script(X1+PLAYER+MIC)
@@ -75,22 +94,24 @@ def run(b,root):
     def say(env):
         p.evaluate("wav=>say(wav)",base64.b64encode(Path(os.environ[env]).read_bytes()).decode())
     panel=p.locator("[data-room-wake]")
-    btn=panel.locator("button")
-    wait("off")
     p.locator("iframe[data-avatar=ready]").wait_for()
-    with p.expect_request(lambda r:r.url.endswith("/api/guest-config") and r.headers.get("x-nubo-wake-panel")=="ready"):
-        p.bring_to_front()
+    p.wait_for_timeout(800)
+    assert panel.count()==0 and not p.get_by_text("開啟語音喚醒").count()
     assert p.evaluate("tracks.length===0 && micCount===0 && cameraCalls===0")
-    if os.getenv("WAKE_CAPTURE"):p.screenshot(path="../wake-off.png")
-    btn.click()
+    if os.getenv("WAKE_CAPTURE"):p.screenshot(path="../off190.png")
+    p.evaluate("window.sameGuestPage=true")
+    change(toggle)
+    admin.locator("[data-wake-setting=on]").wait_for()
     wait("ready")
-    if os.getenv("WAKE_CAPTURE"):p.screenshot(path="../wake-ready.png")
+    assert "嗨 NUBO" in panel.inner_text() and not panel.locator("button,select").count()
+    assert p.evaluate("window.sameGuestPage")
+    if os.getenv("WAKE_CAPTURE"):p.screenshot(path="../ready190.png")
     assert p.evaluate("tracks.length===1 && micCount===0 && cameraCalls===0")
     if os.getenv("WAKE_NEGATIVE_WAV"):
         say("WAKE_NEGATIVE_WAV")
         p.wait_for_timeout(3300)
     assert not offers
-    print("PASS idle is opt-in, no idle call, camera or cloud audio, actual WebAssembly and AudioWorklet ready")
+    print("PASS owner switch starts room automatically, no idle call, camera or cloud audio, actual WebAssembly and AudioWorklet ready")
     phone=p.locator(".nubo-phone-button")
     if os.getenv("WAKE_TEST_WAV"):
         for k in [1,2]:
@@ -103,6 +124,13 @@ def run(b,root):
             assert flags[0]==k,flags
             wait("busy")
             assert len(offers)==k and p.evaluate("tracks.every(t=>t.readyState==='ended') && cameraCalls===0")
+            if k==1:
+                change(toggle)
+                panel.wait_for(state="detached")
+                assert p.evaluate("mic.readyState==='live' && closes===0")
+                change(toggle)
+                wait("busy")
+                assert p.evaluate("mic.readyState==='live' && tracks.every(t=>t.readyState==='ended')")
             phone.click()
             wait("ready")
             assert p.evaluate("mic.readyState==='ended' && tracks.at(-1).readyState==='live'")
@@ -112,35 +140,48 @@ def run(b,root):
     yt.locator("form button").click()
     wait("media")
     assert p.evaluate("tracks.at(-1).readyState==='ended'")
+    admin.locator("select").select_option(label="有人嗎")
+    change(admin.get_by_text("儲存待機與喚醒詞",exact=True))
+    # Real calls renew the device cookie as Secure. Use the browser's localhost
+    # cookie policy, including its same-origin check, after that renewal.
+    def room_policy():
+        return p.evaluate("""async () => {
+            const r=await fetch('/api/room-wake',{method:'POST',headers:
+                {'X-Nubo-Voice-Room':'202','Content-Type':'application/json'},body:'{}'});
+            return [r.status,(await r.json()).phrase];
+        }""")
+    result=room_policy()
+    assert result==[200,"有人嗎"],result
+    p.wait_for_timeout(2900)
+    assert p.evaluate("window.sameGuestPage && tracks.every(t=>t.readyState==='ended')")
     yt.get_by_text("停止",exact=True).click()
     wait("ready")
-    btn.click()
-    wait("off")
-    assert p.evaluate("tracks.at(-1).readyState==='ended'")
-    p.evaluate("window.refuse=true")
-    btn.click()
-    wait("denied")
-    p.evaluate("window.refuse=false")
-    panel.locator('select').select_option(label="有人嗎")
-    btn.click()
-    wait("ready")
+    assert "有人嗎" in panel.inner_text()
+    print("PASS live owner change while YouTube stays playing, no guest controls")
     p.evaluate("window.dispatchEvent(new Event('pagehide'))")
     wait("off")
     assert p.evaluate("tracks.every(t=>t.readyState==='ended') && cameraCalls===0")
-    btn.click()
+    p.evaluate("window.dispatchEvent(new Event('pageshow'))")
     wait("ready")
     p.evaluate("window.dispatchEvent(new Event('nubo:native-background'))")
     wait("off")
     assert p.evaluate("tracks.every(t=>t.readyState==='ended') && cameraCalls===0")
-    print("PASS playback suspension and recovery, opt-out, permission denial, alternate phrase, page exit and native background")
-    btn.click()
+    p.evaluate("window.refuse=true;window.dispatchEvent(new Event('nubo:native-foreground'))")
+    wait("denied")
+    p.evaluate("window.refuse=false;window.dispatchEvent(new Event('nubo:native-background'));window.dispatchEvent(new Event('nubo:native-foreground'))")
     wait("ready")
-    cfg=BASE+"/api/admin/config"
-    assert owner.request.put(cfg,headers=HEADERS,data={"roomWakeEnabled":False}).ok
+    p.route("**/api/guest-config",lambda route:route.fulfill(status=503,json={}))
     panel.wait_for(state="detached")
-    assert p.request.post(path,headers=h,data={"index":0}).status==403
+    assert p.evaluate("window.sameGuestPage && tracks.every(t=>t.readyState==='ended')")
+    p.unroute("**/api/guest-config")
+    wait("ready")
+    print("PASS stale room setting releases microphone until owner settings can be checked again")
+    change(toggle)
+    panel.wait_for(state="detached")
+    assert p.evaluate("window.sameGuestPage && tracks.every(t=>t.readyState==='ended') && cameraCalls===0")
+    assert room_policy()[0]==403
     assert not errors,errors
-    print("PASS live admin kill switch, no camera, no page errors")
+    print("PASS admin off, mic denial, foreground resume, page and native background, no camera, no page errors")
     p.close()
     peer.close()
     owner.close()

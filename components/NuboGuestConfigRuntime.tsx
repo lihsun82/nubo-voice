@@ -37,6 +37,7 @@ function applyLocalOverride(key: string, backupKey: string, value: unknown | nul
 }
 
 function syncGuestConfig(value: NuboGuestRuntimeConfig) {
+  const prior=getNuboGuestConfigSnapshot();
   setNuboGuestConfigSnapshot(value);
   window.dispatchEvent(new Event("nubo:guest-config"));
   document.documentElement.dataset.nuboRoom = value.room?.roomNumber ?? "front-desk";
@@ -45,6 +46,13 @@ function syncGuestConfig(value: NuboGuestRuntimeConfig) {
   window.sessionStorage.setItem(SEEN_KEY, revision);
   applyLocalOverride(NUBO_VOICE_PROFILE_STORAGE_KEY, PROFILE_BACKUP_KEY, value.voiceProfile);
   applyLocalOverride(NUBO_VOICE_TUNING_STORAGE_KEY, TUNING_BACKUP_KEY, value.voiceTuning);
+  // Wake-only changes can be applied in place, even while a call or YouTube is active.
+  const voiceSettings = (config:NuboGuestRuntimeConfig) => {
+    const {revision,roomWakeEnabled,roomWakePhrase,wakeWords,idleSeconds,x1Avatar,...rest}=config;
+    return JSON.stringify(rest,(key,value)=>key==="updatedAt" ? undefined : value);
+  };
+  if (prior.room && value.room && (prior.roomWakeEnabled!==value.roomWakeEnabled ||
+      prior.roomWakePhrase!==value.roomWakePhrase) && voiceSettings(prior)===voiceSettings(value)) return false;
   // A fresh voice session must receive new speech tools and voice parameters.
   return true;
 }
@@ -122,14 +130,30 @@ export function NuboGuestConfigRuntime({ wakeEnabled = false }: { wakeEnabled?: 
       setNuboGuestConfigSnapshot({ ...current, x1Avatar, ...(stopFeatures ? { musicEnabled: false, roomWakeEnabled: false } : {}) });
       window.dispatchEvent(new Event("nubo:guest-config"));
     };
+    // A disconnected room cannot receive an owner's off command. Expire only
+    // hands-free standby, leaving any active call and other features intact.
+    let expireWake = 0;
+    const limitWake = (value: NuboGuestRuntimeConfig) => {
+      window.clearTimeout(expireWake);
+      if (!value.room || !value.roomWakeEnabled) return;
+      expireWake = window.setTimeout(() => {
+        const current = getNuboGuestConfigSnapshot();
+        if (disposed || !current.room || !current.roomWakeEnabled) return;
+        setNuboGuestConfigSnapshot({ ...current, roomWakeEnabled: false, roomWakePhrase: undefined });
+        window.dispatchEvent(new Event("nubo:guest-config"));
+      }, 15_000);
+    };
     const poll = async () => {
       if (disposed || busy || document.visibilityState !== "visible" || Date.now() < retryAfter) return;
       busy = true;
+      const request = new AbortController();
+      const timeout = window.setTimeout(() => request.abort(), 12_000);
       try {
         const x1 = "NuboNative" in window || /NUBO-Android\/\d+/i.test(navigator.userAgent) ||
           (/Android\b[^)]*;\s*wv\)/i.test(navigator.userAgent) &&
             /^android-v\d+$/i.test(new URLSearchParams(location.search).get("native") ?? ""));
         const response = await fetch("/api/guest-config", {
+          signal: request.signal,
           headers: {
             ...(x1 ? { "X-Nubo-Surface": "x1" } : {}),
             "X-Nubo-Wake-Panel": document.querySelector("[data-room-wake-panel]") ? "ready" : "pending",
@@ -161,12 +185,13 @@ export function NuboGuestConfigRuntime({ wakeEnabled = false }: { wakeEnabled?: 
         retryAfter = 0;
         const config = await response.json() as NuboGuestRuntimeConfig;
         if (!disposed) {
+          if (Number.isFinite(config.revision)) limitWake(config);
           // A visual update must not reload an active call or change the room profile.
           syncVisuals(config.x1Avatar);
           const current = getNuboGuestConfigSnapshot();
           if (Number.isFinite(config.revision) &&
               (config.revision !== current.revision || config.musicEnabled !== current.musicEnabled ||
-                config.roomWakeEnabled !== current.roomWakeEnabled ||
+                config.roomWakeEnabled !== current.roomWakeEnabled || config.roomWakePhrase !== current.roomWakePhrase ||
                 config.room?.roomNumber !== current.room?.roomNumber) &&
               syncGuestConfig(config)) {
             pendingReload = true;
@@ -177,6 +202,7 @@ export function NuboGuestConfigRuntime({ wakeEnabled = false }: { wakeEnabled?: 
         // Keep the last working settings if the network is briefly unavailable.
         retryAfter = Date.now() + 10_000;
       } finally {
+        window.clearTimeout(timeout);
         busy = false;
       }
     };
@@ -200,6 +226,7 @@ export function NuboGuestConfigRuntime({ wakeEnabled = false }: { wakeEnabled?: 
     window.addEventListener("nubo-voice-phase", onVoicePhase);
     return () => {
       disposed = true;
+      window.clearTimeout(expireWake);
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("focus", tryApplyPendingReload);

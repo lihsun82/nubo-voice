@@ -7,6 +7,7 @@ export type NuboGuestRuntimeConfig = {
   runtimeVersion: string;
   musicEnabled: boolean;
   roomWakeEnabled?: boolean;
+  roomWakePhrase?: string;
   idleSeconds: number;
   wakeWords: string[];
   voiceProfile: { engine: "gemini" | "openai"; voice: string; personality: string } | null;

@@ -65,6 +65,14 @@ export default function AdminPage() {
   const [tuning, setTuning] = useState<NuboVoiceTuning>(NUBO_DEFAULT_VOICE_TUNING);
   const [idle, setIdle] = useState(30);
   const [wakeWords, setWakeWords] = useState("");
+  const [selectedWake, setSelectedWake] = useState("");
+  const [wakeNotice, setWakeNotice] = useState("");
+  const [micNotice, setMicNotice] = useState("");
+  const wakeOptions=wakeWords.split(/[、,，\n]+/).map(word=>word.trim()).filter(Boolean);
+  const wakeLabel=(word:string)=>word.replace(/\s*nubo/ig," NUBO").trim();
+  const wakeKey=(word:string)=>wakeLabel(word).toLowerCase();
+  const choices=wakeOptions.filter((word,i)=>wakeOptions.findIndex(v=>wakeKey(v)===wakeKey(word))===i);
+  const phrase=choices.find(word=>wakeKey(word)===wakeKey(selectedWake)) ?? choices[0] ?? "";
   const [pairCode, setPairCode] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -76,6 +84,7 @@ export default function AdminPage() {
     setConfig(value);
     setIdle(value.idleSeconds);
     setWakeWords(value.wakeWords.join("、"));
+    setSelectedWake(value.roomWakePhrase || value.wakeWords[0] || "");
     setProfile((value.voiceProfile as NuboVoiceProfile | null) ?? NUBO_DEFAULT_VOICE_PROFILE);
     setTuning(value.voiceTuning as NuboVoiceTuning | null || readNuboVoiceTuning());
   };
@@ -125,6 +134,8 @@ export default function AdminPage() {
   const save = async (patch: Record<string, unknown>) => {
     setBusy(true);
     setMessage("");
+    const isWake="roomWakeEnabled" in patch || "roomWakePhrase" in patch;
+    if(isWake) setWakeNotice("");
     try {
       const response = await fetch("/api/admin/config", {
         method: "PUT",
@@ -134,11 +145,16 @@ export default function AdminPage() {
       const value = await response.json();
       if (!response.ok) throw new Error(value.error || "儲存失敗");
       setConfig(value as AdminConfig);
+      if(isWake) {
+        setWakeNotice(value.roomWakeEnabled ? "已儲存，客房將在可用時自動待命。" : "已儲存，客房自動喚醒已關閉。");
+        if("roomWakePhrase" in patch) setSelectedWake(value.roomWakePhrase);
+      }
       if ("voiceProfile" in patch) setProfile(value.voiceProfile ?? NUBO_DEFAULT_VOICE_PROFILE);
       setMessage("voiceProfile" in patch
         ? "已儲存客房備用聲線，櫃檯維持原設定。"
         : "已儲存。已配對的旅客平板會在數秒內同步。");
     } catch (error) {
+      if(isWake) setWakeNotice(error instanceof Error ? error.message : "儲存失敗");
       setMessage(error instanceof Error ? error.message : "儲存失敗");
     } finally {
       setBusy(false);
@@ -208,6 +224,7 @@ export default function AdminPage() {
             </section>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
               <a style={{ ...button, color: "#a7f3e8", background: "#153849", textDecoration: "none" }} href="#web-voice">X1 與網頁語音設定</a>
+              <a style={{ ...button, textDecoration: "none" }} href="#wake">客房語音喚醒</a>
               <a style={{ ...button, textDecoration: "none" }} href="#desk-face">智慧迎賓設定</a>
               <a style={{ ...button, textDecoration: "none" }} href="#desk-avatar">人形動態設定</a>
               <a style={{ ...button, textDecoration: "none" }} href="/">開啟 NUBO 首頁</a>
@@ -254,22 +271,52 @@ export default function AdminPage() {
             </section>
             <section id="wake" style={card}>
               <h2>待機與喚醒詞</h2>
-              <label><input type="checkbox" checked={Boolean(config.roomWakeEnabled)} disabled={busy}
-                onChange={e=>void save({roomWakeEnabled:e.target.checked})} /> 允許已配對客房使用語音喚醒</label>
-              <small>使用共用即時語音的客房會顯示開關。住客須自行開啟，待機時麥克風只在裝置上比對選定的詞，喚醒後才接通雲端語音。離開畫面、重新整理或關閉開關即停止待機收音。</small>
-              <small>建議第一句設「嗨 NUBO」，可加中文詞或常見英文詞供住客選擇。通話結束後恢復待機，播放 YouTube 時暫停喚醒。下方秒數控制通話閒置多久後掛斷。</small>
+              <div style={{display:"grid",gap:13,padding:16,border:"1px solid #456387",borderRadius:14,background:"#0b162b"}}>
+                <div style={{display:"flex",gap:10,justifyContent:"space-between",alignItems:"center",flexWrap:"wrap"}}>
+                  <strong>客房語音喚醒</strong>
+                  <span style={{color:config.roomWakeEnabled?"#87f3d6":"#c2cfe2"}} data-wake-setting={config.roomWakeEnabled?"on":"off"}>
+                    {config.roomWakeEnabled ? "已開啟 · "+wakeLabel(config.roomWakePhrase || "") : "已關閉"}
+                  </span>
+                </div>
+                <small>套用至所有使用共用即時語音的已配對客房。櫃檯迎賓設定不受影響。</small>
+                <label>客房喚醒詞
+                  <select style={{...input,marginTop:6}} value={phrase} disabled={busy} onChange={e=>{setSelectedWake(e.target.value);setWakeNotice("");}}>
+                    {choices.map(word=><option key={word} value={word}>{wakeLabel(word)}</option>)}
+                  </select>
+                </label>
+                <button type="button" data-admin-wake-toggle style={{...button,fontWeight:700,background:config.roomWakeEnabled?"#633743":"#126559"}}
+                  disabled={busy || (!config.roomWakeEnabled && !phrase)}
+                  onClick={()=>void save(config.roomWakeEnabled ? {roomWakeEnabled:false} :
+                    {roomWakeEnabled:true,roomWakePhrase:phrase,wakeWords:wakeOptions})}>
+                  {config.roomWakeEnabled?"關閉語音喚醒":"開啟語音喚醒"}
+                </button>
+                <small>啟用後，客房麥克風在前景待命時只在本機比對指定詞，接通後才送出通話聲音。掛斷後恢復待命，切到背景或播放 YouTube 時暫停。請確認已向住客清楚告知。</small>
+                {wakeNotice && <span role="status" style={{color:"#ffe1a2"}}>{wakeNotice}</span>}
+              </div>
               <label>無對話後待機秒數
                 <input style={input} type="number" min={10} max={300} value={idle}
                   onChange={(event) => setIdle(Number(event.target.value))} />
               </label>
-              <label>喚醒詞（用頓號或逗號分隔）
+              <label>喚醒詞清單（用頓號或逗號分隔）
                 <textarea style={input} rows={2} value={wakeWords}
-                  onChange={(event) => setWakeWords(event.target.value)} />
+                  onChange={(event) => {setWakeWords(event.target.value);setWakeNotice("");}} />
               </label>
-              <button type="button" style={button} disabled={busy} onClick={() => void save({
-                idleSeconds: idle,
-                wakeWords: wakeWords.split(/[、,，\n]+/).map((word) => word.trim()).filter(Boolean),
+              <small>建議使用「嗨 NUBO」。新增或更換後，請在上方選定一句，再按儲存。</small>
+              <button type="button" style={button} disabled={busy || !phrase} onClick={() => void save({
+                idleSeconds:idle,wakeWords:wakeOptions,roomWakePhrase:phrase,
               })}>儲存待機與喚醒詞</button>
+              <details>
+                <summary>客房裝置首次授權</summary>
+                <p>每台裝置需已有麥克風權限。請在該裝置開啟這個後台頁面授權，再回到客房首頁。此處只檢查麥克風，隨即停止收音。</p>
+                <button type="button" style={button} onClick={async()=>{
+                  try {
+                    const mic=await navigator.mediaDevices.getUserMedia({audio:true,video:false});
+                    mic.getTracks().forEach(track=>track.stop());
+                    setMicNotice("本機已授權，檢查結束。");
+                  } catch {setMicNotice("尚未授權，請檢查本機 App 及網站的麥克風權限。");}
+                }}>授權本機麥克風</button>
+                <p role="status">{micNotice}</p>
+              </details>
             </section>
             <section id="web-voice" style={{ ...card, scrollMarginTop: 10 }}>
               <h2 style={{ margin: 0 }}>X1 與網頁語音設定</h2>

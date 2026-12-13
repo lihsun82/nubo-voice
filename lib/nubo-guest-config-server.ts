@@ -37,6 +37,7 @@ const voiceTuningSchema = z.object({
 export const guestConfigPatchSchema = z.object({
   musicEnabled: z.boolean().optional(),
   roomWakeEnabled: z.boolean().optional(),
+  roomWakePhrase: z.string().trim().min(2).max(30).optional(),
   idleSeconds: z.number().int().min(10).max(300).optional(),
   wakeWords: z.array(z.string().trim().min(2).max(30)).min(1).max(12).optional(),
   voiceProfile: voiceProfileSchema.nullable().optional(),
@@ -48,6 +49,7 @@ export type NuboGuestConfig = {
   updatedAt: string;
   musicEnabled: boolean;
   roomWakeEnabled: boolean;
+  roomWakePhrase: string;
   idleSeconds: number;
   wakeWords: string[];
   voiceProfile: NuboVoiceProfile | null;
@@ -59,7 +61,9 @@ export const DEFAULT_GUEST_CONFIG: NuboGuestConfig = {
   revision: 1,
   updatedAt: "",
   musicEnabled: false,
-  roomWakeEnabled: true, // Availability only. The guest must opt in on this page.
+  // A pre-1.90 permission to show a guest button never authorizes automatic listening.
+  roomWakeEnabled: false,
+  roomWakePhrase: DEFAULT_WAKE_WORDS[0],
   idleSeconds: 30,
   wakeWords: DEFAULT_WAKE_WORDS,
   voiceProfile: null,
@@ -73,7 +77,7 @@ export async function readGuestConfig(): Promise<NuboGuestConfig> {
   const record = saved as Record<string, unknown>;
   const parsed = guestConfigPatchSchema.safeParse({
     musicEnabled: record.musicEnabled,
-    ...(typeof record.roomWakeEnabled === "boolean" ? { roomWakeEnabled: record.roomWakeEnabled } : {}),
+    ...(typeof record.roomWakePhrase === "string" ? {roomWakePhrase: record.roomWakePhrase} : {}),
     idleSeconds: record.idleSeconds,
     wakeWords: record.wakeWords,
     voiceProfile: record.voiceProfile,
@@ -82,7 +86,10 @@ export async function readGuestConfig(): Promise<NuboGuestConfig> {
   if (!parsed.success) return { ...DEFAULT_GUEST_CONFIG };
   return {
     ...DEFAULT_GUEST_CONFIG,
-    ...parsed.data,
+    ...Object.fromEntries(Object.entries(parsed.data).filter(([,v])=>v!==undefined)),
+    roomWakeEnabled: record.roomWakeEnabled===true && !!parsed.data.roomWakePhrase &&
+      (parsed.data.wakeWords ?? DEFAULT_WAKE_WORDS).includes(parsed.data.roomWakePhrase),
+    roomWakePhrase: parsed.data.roomWakePhrase ?? parsed.data.wakeWords?.[0] ?? DEFAULT_WAKE_WORDS[0],
     revision: typeof record.revision === "number" && Number.isFinite(record.revision)
       ? record.revision : 1,
     updatedAt: typeof record.updatedAt === "string" ? record.updatedAt : "",
@@ -98,6 +105,17 @@ export async function updateGuestConfig(value: unknown): Promise<NuboGuestConfig
     revision: Math.max(current.revision + 1, Date.now()),
     updatedAt: new Date().toISOString(),
   } as NuboGuestConfig;
+  if (patch.roomWakeEnabled && !patch.roomWakePhrase) throw Error("wake_phrase_required");
+  if (patch.roomWakePhrase || patch.roomWakeEnabled || patch.wakeWords) {
+    if (!next.wakeWords.includes(next.roomWakePhrase)) {
+      if (next.roomWakeEnabled || patch.roomWakePhrase) throw Error("wake_phrase_required");
+      next.roomWakePhrase=next.wakeWords[0];
+    }
+    if (patch.roomWakePhrase || next.roomWakeEnabled) {
+      const { supportedWakeMatches } = await import("@/lib/nubo-room-wake-server");
+      if (!supportedWakeMatches(next.roomWakePhrase).length) throw Error("wake_phrase_required");
+    }
+  }
   await writeJson(CONFIG_FILE, next);
   return next;
 }

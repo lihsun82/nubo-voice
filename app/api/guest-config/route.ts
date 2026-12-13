@@ -74,6 +74,8 @@ export async function GET(request: NextRequest) {
     revision: Math.max(config.revision, room.revision, sharedRevision),
     musicEnabled: room.musicEnabled,
     roomWakeEnabled: config.roomWakeEnabled && Boolean(liveVoice),
+    roomWakePhrase: config.roomWakeEnabled && liveVoice ? config.roomWakePhrase : undefined,
+    wakeWords: liveVoice ? [] : config.wakeWords,
     room: {
       roomNumber: room.roomNumber,
       assistantName: room.assistantName,

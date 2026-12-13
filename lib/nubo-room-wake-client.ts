@@ -1,7 +1,7 @@
 // A visible paired room owns one short-lived, local-only wake session.
 export type WakeState = "off"|"loading"|"ready"|"busy"|"media"|"denied"|"unsupported"|"failed"|"invalid";
 const root="/room-wake-v1/";
-type Options = { room:string; phrase:string; index:number; update:(state:WakeState)=>void; hit:()=>void };
+type Options = { room:string; phrase:string; update:(state:WakeState)=>void; hit:()=>void };
 export function startRoomWake(options:Options) {
   const abort=new AbortController();
   let worker:Worker|undefined;
@@ -37,41 +37,44 @@ export function startRoomWake(options:Options) {
     release();
     worker?.terminate();
     void context?.close().catch(()=>{});
-    document.removeEventListener("visibilitychange",visibility);
-    window.removeEventListener("pagehide",hide);
-    window.removeEventListener("nubo:native-background",hide);
-    window.removeEventListener("nubo:runtime-update-applying",hide);
+    window.removeEventListener("pointerdown",resumeAudio,true);
+    window.removeEventListener("keydown",resumeAudio,true);
     options.update(reason);
   }
-  const hide=()=>stop();
-  const visibility=()=>{if(document.hidden) stop();};
   const initLimit=window.setTimeout(()=>stop("failed"),45000);
-  document.addEventListener("visibilitychange",visibility);
-  window.addEventListener("pagehide",hide);
-  window.addEventListener("nubo:native-background",hide);
-  window.addEventListener("nubo:runtime-update-applying",hide);
+  const resumeAudio=()=>{
+    if(enabled() && context?.state==="suspended") void context.resume().catch(()=>{});
+  };
+  window.addEventListener("pointerdown",resumeAudio,true);
+  window.addEventListener("keydown",resumeAudio,true);
 
   async function listen(id:number) {
     if(id!==generation || !enabled() || !context || !worker) return;
     try {
       timer=window.setTimeout(()=>{if(id===generation) stop("failed");},30000);
-      if(context.state!=="running") await context.resume();
+      // Permission may have changed while the model was loading or during a call.
+      const permission=await navigator.permissions.query({name:"microphone" as PermissionName});
       if(id!==generation || !enabled()) return;
+      if(permission.state!=="granted") return stop("denied");
       const mic=await navigator.mediaDevices.getUserMedia({video:false,audio:{
         channelCount:1, echoCancellation:true, noiseSuppression:true, autoGainControl:true,
       }});
       if(id!==generation || !enabled()) { mic.getTracks().forEach(t=>t.stop());return; }
       clearTimeout(timer);
       stream=mic;
+      // Start Web Audio with an active microphone so a cold browser can resume.
+      resumeAudio();
       for(const t of mic.getTracks()) t.onended=()=>{if(id===generation) stop("failed");};
       worker.postMessage({reset:true,id});
       const node=new AudioWorkletNode(context,"nubo-room-wake",{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1]});
       capture=node;
       const rate=context.sampleRate;
+      // Keep short rendering stalls from dropping syllables. Cap queued audio at 1.5 s.
+      const maxPending=Math.max(4, Math.floor(rate*1.5/2048));
       let initial=true;
       node.onprocessorerror=()=>{if(id===generation) stop("failed");};
       node.port.onmessage=({data}:{data:Float32Array})=>{
-        if(id!==generation || !enabled() || pending>=4) return;
+        if(id!==generation || !enabled() || pending>=maxPending) return;
         pending++;
         worker?.postMessage({samples:data,rate,id},[data.buffer as ArrayBuffer]);
       };
@@ -118,8 +121,8 @@ export function startRoomWake(options:Options) {
       const [response]=await Promise.all([
         fetch("/api/room-wake",{method:"POST",cache:"no-store",signal:abort.signal,
           headers:{"Content-Type":"application/json","X-Nubo-Voice-Room":options.room},
-          body:JSON.stringify({index:options.index})}),
-        context.resume(),context.audioWorklet.addModule(root+"capture.js"),
+          body:"{}"}),
+        context.audioWorklet.addModule(root+"capture.js"),
       ]);
       if (disposed) return;
       if (response.status===422) return stop("invalid");
