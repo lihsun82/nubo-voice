@@ -5,6 +5,7 @@ type Fragment = { id: number; text: string; from: number; to: number };
 export type V5Pose = {
   mode: "listen" | "smile" | "speak" | "check";
   level: number; id: number; text: string; duration: number; elapsed: number;
+  laptopMs: number;
 };
 export const LAPTOP_MS = 4000;
 const queries = new Set([
@@ -119,6 +120,9 @@ export class DeskLipClock {
     const checking = now < this.laptopUntil;
     const pose: V5Pose = {
       mode: checking ? "check" : playable && now-this.lastAudio < 300 ? (this.greeting ? "smile" : "speak") : "listen",
+      // A delayed first draw may finish its four seconds. A cancellation
+      // clears the grant immediately, even if the network result is late.
+      laptopMs: Number.isFinite(this.laptopUntil) ? LAPTOP_MS : 0,
       level, text:"", elapsed:0, duration:0, id:0,
     };
     const head = this.queue[0];

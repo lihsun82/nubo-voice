@@ -7,7 +7,7 @@ export const deskRenderer = String.raw`
     if (event.source !== parent || event.data !== "desk-v5-bind" || !event.ports[0]) return;
     removeEventListener("message", bind);
     const port = event.ports[0];
-    let failed = false, current = null, prior = null, mode = "", since = 0;
+    let failed = false, current = null, prior = null, mode = "", since = 0, deskUntil = 0;
     let plan = null, planId = -1, last = 0, updateAt = 0, state = {mode:"listen",level:0};
     const fail = () => { if (!failed) port.postMessage("failed"); failed = true; };
     canvas.addEventListener("webglcontextlost", fail);
@@ -29,7 +29,11 @@ export const deskRenderer = String.raw`
         // explicit change (interruption or hangup) always wins immediately.
         const t = ms/1000, lag = ms - updateAt, fresh = lag < 190;
         const level = fresh ? state.level : 0;
-        const wanted = lag < (state.mode === "check" ? 2200 : 800) ? state.mode : "listen";
+        // On a slow device the first visible frame can trail the parent
+        // message. Measure the minimum from actual presentation as well.
+        const hold = mode === "check" && state.laptopMs > 0 && performance.now() < deskUntil;
+        const requested = hold ? "check" : state.mode;
+        const wanted = lag < (requested === "check" ? 2200 : 800) ? requested : "listen";
         if (ms-last < (wanted === "listen" ? 48 : 29)) return requestAnimationFrame(tick);
         const dt = Math.min(80, Math.max(1,ms-last));
         last = ms;
@@ -39,6 +43,7 @@ export const deskRenderer = String.raw`
               canvas.animate([{opacity:.58},{opacity:1}],{duration:150,easing:"ease-out"});
             }
             mode = wanted; prior = current; since = t;
+            deskUntil = mode === "check" ? performance.now() + (state.laptopMs || 0) : 0;
             canvas.dataset.mode = mode;
           }
           const age = t-since;

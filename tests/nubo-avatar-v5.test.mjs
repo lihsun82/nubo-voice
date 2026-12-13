@@ -117,6 +117,7 @@ test("non-query actions, staff override, interruptions and late callbacks never 
   c.guest();
   news();
   assert.equal(c.sample(3100,0,true).mode,"listen");
+  assert.equal(c.sample(3100,0,true).laptopMs,0);
   const weather=c.beginLookup("get_weather",3200);
   c.reset();
   weather();
@@ -189,5 +190,15 @@ test("renderer softens short pulses, retains timestamped closures and closes at 
   assert.equal(ctx.canvas.dataset.mode,"speak");
   sample("check",0,80);
   ms+=2300; tick(ms);
+  assert.equal(ctx.canvas.dataset.mode,"listen");
+  sample("check",0,80,{laptopMs:4000});
+  ms+=3690;
+  sample("speak",.4,80,{laptopMs:4000});
+  assert.equal(ctx.canvas.dataset.mode,"check");
+  ms+=210;
+  sample("speak",.4,80,{laptopMs:4000});
+  assert.equal(ctx.canvas.dataset.mode,"speak");
+  sample("check",0,80,{laptopMs:4000});
+  sample("listen",0,80,{laptopMs:0});
   assert.equal(ctx.canvas.dataset.mode,"listen");
 });

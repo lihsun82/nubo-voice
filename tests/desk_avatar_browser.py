@@ -6,6 +6,19 @@ from playwright.sync_api import sync_playwright
 from room_voice_browser import BASE, SECRET, PORT, login, ROOM_PROFILE, EMAIL, HEADERS, page_for
 from web_voice_browser import ANSWER
 
+# Chromium's fake microphone beeps intermittently. Use a continuous remote
+# tone while unmuted so the instant-answer test has a deterministic onset.
+ANSWER=ANSWER.replace("const mic = await navigator.mediaDevices.getUserMedia({audio:true});", """
+  const ctx=window.remoteContext=new AudioContext();
+  await ctx.resume();
+  const dest=ctx.createMediaStreamDestination();
+  const oscillator=ctx.createOscillator(),gain=ctx.createGain();
+  gain.gain.value=.16;
+  oscillator.connect(gain).connect(dest);
+  oscillator.start();
+  const mic=dest.stream;
+""")
+
 INIT = """
 window.faces = false;
 window.opened = 0;
@@ -160,7 +173,7 @@ def test_desk(b):
         first=next(i for i,shot in enumerate(changes) if shot[0]=="check")
         ms=changes[first+1][1]-changes[first][1]
         assert sum(1 for shot in changes if shot[0]=="check")==1,changes
-        assert 3600<=ms<=4600,changes  # allow software-renderer scheduling jitter
+        assert 3980<=ms<=4600,changes  # allow software-renderer scheduling jitter
         return round(ms)
     page.locator(".nubo-kiosk-dock a").last.click()
     renderer.locator('canvas[data-mode="check"]').wait_for()
@@ -188,11 +201,15 @@ def test_desk(b):
     assert page.locator(".nubo-kiosk-stage").get_attribute("data-phase")=="thinking"
     assert len(pending)==1
     pending[0].fulfill(json={"ok":True,"results":[{"name":"測試餐廳","distanceMeters":200}]})
-    page.locator(".nubo-nearby-results li").first.wait_for()
     page.evaluate("say('output','請稍等',4600,5510)")
     peer.evaluate("other.getSenders()[0].track.enabled=true")
     page.wait_for_function("events.some(x=>x.mode==='check'&&x.level>0&&x.text==='請稍等')")
-    renderer.wait_for_function("deskLips.some(x=>x>.03)")
+    page.locator(".nubo-nearby-results li").first.wait_for()
+    # Frame.wait_for_function uses eval, forbidden by the isolated renderer CSP.
+    for _ in range(30):
+        if renderer.evaluate("deskLips.some(x=>x>.03)"): break
+        page.wait_for_timeout(60)
+    assert renderer.evaluate("deskLips.some(x=>x>.03)")
     if os.getenv("DESK_CHECK_CAPTURE"):
         page.screenshot(path=os.getenv("DESK_CHECK_CAPTURE"),clip=page.locator(".nubo-kiosk-stage").bounding_box())
     renderer.locator('canvas[data-mode="speak"]').wait_for()
