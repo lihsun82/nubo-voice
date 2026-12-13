@@ -22,7 +22,9 @@ export function deviceInfo(ua:string, headers:Pick<Headers,"get">):DeviceInfo {
   const fallback=ua.match(/\bAndroid [\d.]+;\s*(?:[a-z]{2}[-_][a-z]{2};\s*)?([^;()]{1,68}?)\s+Build\//i)?.[1];
   let model=hint || fallback || apple || "";
   if(!/^[\p{L}\p{N}][\p{L}\p{N} ._()+/-]{0,63}$/u.test(model) || /^(K|unknown|generic|wv|null|undefined)$/i.test(model)) model="";
-  const brand=model==="CPH2765"?"OPPO":codes.find(([re])=>re.test(model))?.[1]||"";
+  // Match the entire reported code to the Android model column, never a suffix.
+  // https://storage.googleapis.com/play_public/supported_devices.html
+  const brand=model==="D01"?"OFD(Display)":model==="CPH2765"?"OPPO":codes.find(([re])=>re.test(model))?.[1]||"";
   if(model==="CPH2765") model="Find N6 (CPH2765)";
   const platform=headers.get("x-nubo-android")||"";
   // Chrome's reduced "Android 10; K" cannot establish a model or a version.

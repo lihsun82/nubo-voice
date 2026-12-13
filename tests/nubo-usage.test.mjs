@@ -18,6 +18,8 @@ test("guest requests have one primary category and greetings are excluded",()=>{
 test("reduced UA stays unknown, actual Android UA and model hint take precedence",()=>{
   const reduced="Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 Chrome/158.0.0.0";
   assert.deepEqual(deviceInfo(reduced,new Headers()),{brand:"",model:"",os:"Android",client:"Chrome 158"});
+  assert.equal(deviceInfo(reduced,new Headers({"x-nubo-model":"D01"})).brand,"OFD(Display)");
+  assert.equal(deviceInfo(reduced,new Headers({"x-nubo-model":"SH-D01"})).brand,"");
   assert.equal(deviceInfo(reduced,new Headers({"x-nubo-model":"SM-X210"})).brand,"Samsung");
   assert.equal(deviceInfo(reduced,new Headers({"x-nubo-model":"%3Cscript%3E"})).model,"");
   assert.equal(deviceInfo(reduced,new Headers({"x-nubo-model":"Lenovo%20TB-123"})).brand,"Lenovo");

@@ -19,6 +19,10 @@ def run(b,root):
     assert desk.request.get(endpoint).status==401
     assert desk.request.get(BASE+"/api/guest-config",headers={"X-Nubo-Phase":"idle",
       "User-Agent":"Mozilla/5.0 (Linux; Android 17; CPH2765 Build/BP; wv) NUBO-V25/22.2.3"}).ok
+    kiosk=page_for(b)
+    login(kiosk.context,"nubo_guest_device",{"id":"desk-b","room":None})
+    assert kiosk.request.get(BASE+"/api/guest-config",headers={"User-Agent":UA,"X-Nubo-Phase":"idle",
+        "X-Nubo-Model":"D01"}).ok
     devices=[]
     for num in ("201","202"):
         p=b.new_page(user_agent=UA)
@@ -48,6 +52,7 @@ def run(b,root):
     for item in by_room.values():
         assert item["brand"]=="Samsung" and item["model"]=="SM-X210" and item["os"]=="Android 15",item
     assert any(d["brand"]=="OPPO" and "Find N6" in d["model"] and d["role"]=="desk" for d in snapshot["devices"])
+    assert any(d["brand"]=="OFD(Display)" and d["model"]=="D01" and d["role"]=="desk" for d in snapshot["devices"])
     assert "private-test" not in json.dumps(snapshot)
     assert "never-save" not in (root/"nubo-usage-days.json").read_text()
     assert next(d for d in snapshot["days"] if d["room"]=="201")["counts"]=={"call":1,"food":1}

@@ -97,7 +97,7 @@ export default function UsageDashboard(){
       <article><small>最多需求</small><strong className={css.top}>{max?(ranked[1].n===max?ranked.filter(r=>r.n===max).length+" 類並列":ranked[0].title):"—"}</strong></article>
     </div>
     <section><div className={css.between}><h2>配對與設備</h2>{active&&<button onClick={()=>{select("");edit("")}}>查看全部</button>}</div>
-      <small>最近 20 秒內有回報為在線。待機指語音介面狀態，無法確認麥克風收音。重新配對會產生新的設備編號。</small>
+      <small>最近 20 秒內有回報為在線。待機指語音介面狀態，無法確認麥克風收音。重新配對會產生新的設備編號。品牌依型號推定，可按「補登設備」更正。</small>
       {!shown.length&&<p>尚未收到這組裝置的回報。請確認裝置已完成配對，並開啟 NUBO 首頁。</p>}
       {shown.map(d=>{
         const r=aggregate(d.key);
@@ -105,7 +105,7 @@ export default function UsageDashboard(){
           <div className={css.device}>
             <div><b>{name(d)}</b> <span className={error||!d.online?css.dim:css.sync}>{error?"待確認":!d.online?"離線":phases[d.phase]||"在線"}</span>
             <small>#{d.key.slice(0,8)}　{tw(d.lastSeenAt)}</small></div>
-            <div><b>{d.brand||"品牌待確認"} · {d.model||"型號待確認"}</b><small>{[d.os,d.client,d.manual?"手動補登":"自動回報"].filter(Boolean).join(" · ")}</small></div>
+            <div><b>{d.brand||"品牌待確認"} · {d.model||"型號待確認"}</b><small>{[d.os,d.client,d.manual?"手動補登":d.brand?"品牌依型號比對":"自動回報"].filter(Boolean).join(" · ")}</small></div>
             <div>{r.calls} 次接通<small>{r.questions} 次需求</small></div>
             <div className={css.flex}><button onClick={()=>{select(active?"":d.key);edit("");window.scrollTo(0,0)}}>{active?"取消篩選":"看需求"}</button>
             <button onClick={()=>edit(editing===d.key?"":d.key)}>補登設備</button></div>
