@@ -175,6 +175,8 @@ export function NuboGuestConfigRuntime({ wakeEnabled = false, authorized = false
           cache: "no-store",
           credentials: "same-origin",
         });
+        const token=response.headers.get("X-Nubo-Stats");
+        if(response.ok && token)window.dispatchEvent(new CustomEvent("nubo-usage-binding",{detail:token}));
         const wake = response.headers.get("X-Nubo-Auto-Wake");
         if (!disposed && response.ok && wake !== null && (wake === "1") !== wakeEnabled) {
           if (wake === "0") window.dispatchEvent(new Event("nubo:stop-auto-wake"));

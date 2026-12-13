@@ -1,4 +1,6 @@
 import { readDeskFaceAutoWakeEnabled } from "@/lib/nubo-desk-face-settings";
+import {usageSource} from "@/lib/nubo-usage-identity";
+import {recordServerMetric} from "@/lib/nubo-usage-store";
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminSession, getGuestDeviceSession, isSameOriginRequest, renewActiveVoiceDevice } from "@/lib/nubo-admin-auth";
 import { readRoomProfile } from "@/lib/nubo-room-profiles";
@@ -72,6 +74,7 @@ async function handle(request: NextRequest, change: boolean) {
     ...deliveryInstructions(settings.delivery),
     "需要查證的即時資訊、房況、報價、訂單、訂房引導、客房照片、服務通知、設備操作及其他工具需求，交給後端處理。依結果回答，未確認不得聲稱成功。同一要求只通報一次。查房和查店為唯讀查詢，追問時可重新查。",
   ].join("\n");
+  const source=usageSource(request,device);
   try {
     const response = await fetch("https://api.openai.com/v1/live/sessions", {
       method: "POST", cache: "no-store", redirect: "error",
@@ -97,11 +100,13 @@ async function handle(request: NextRequest, change: boolean) {
       }),
     });
     if (!response.ok) {
+      void recordServerMetric(source,"failedOffer");
       console.warn("[web-voice] upstream status", response.status);
       return error(response.status === 429 ? 429 : 502, "upstream");
     }
     const { transport, session } = await response.json();
     if (transport?.type !== "webrtc" || typeof transport.sdp !== "string" || !transport.sdp.startsWith("v=0")) {
+      void recordServerMetric(source,"failedOffer");
       return error(502, "answer");
     }
     const answer = new NextResponse(transport.sdp, { headers: { ...headers, "Content-Type": "application/sdp" } });
@@ -110,8 +115,10 @@ async function handle(request: NextRequest, change: boolean) {
       const handle = attachLiveLanguage(session?.id, key, undefined, owner);
       if (handle) answer.headers.set("X-Nubo-Call-Language", handle);
     }
+    if(!request.signal.aborted)void recordServerMetric(source,"offer");
     return answer;
   } catch {
+    void recordServerMetric(source,"failedOffer");
     return error(502, "unavailable");
   }
 }

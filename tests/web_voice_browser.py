@@ -329,7 +329,7 @@ def run(browser, directory):
     assert not page.evaluate("!!window.localMic")
     assert not (directory/"settings").exists()
     for client in (page, guest):
-        assert "1.93V" in client.locator(".nubo-release-entry").inner_text()
+        assert "1.94V" in client.locator(".nubo-release-entry").inner_text()
     def pick(client,code):
         client.locator(".nubo-kiosk-language > button").click()
         menu=client.locator("#nubo-kiosk-language-options")
@@ -407,14 +407,27 @@ def run(browser, directory):
     switch_language(page,["私","はリー","ですね"],"ja")
     switch_language(page,["201"],"ja")
     switch_language(page,["Hello, I'm Lee"],"en")
+    receipts=[]
+    def drop_confirmation(route):
+        event=route.request.post_data_json
+        if event["metric"]=="stay":
+            receipts.append(event["event"])
+            if len(receipts)==1:
+                assert route.fetch().ok
+                route.fulfill(status=503,body="")
+                return
+        route.continue_()
+    page.route("**/api/voice-usage",drop_confirmation)
     switch_language(page,["請問幾點退房"],"zh-Hant-TW")
-    for _ in range(40):
+    for _ in range(100):
         report=owner.request.get(BASE+"/api/admin/usage").json()
         counts=[d["counts"] for d in report["days"] if d["room"]=="201"]
-        if counts and counts[0].get("stay")==1:break
+        if counts and counts[0].get("stay")==1 and len(receipts)>1:break
         page.wait_for_timeout(60)
     assert counts and counts[0].get("call")==1 and counts[0].get("stay")==1,counts
-    assert "幾點退房" not in (directory/"nubo-usage-days.json").read_text()
+    assert counts[0].get("offer")==1 and counts[0].get("heard")==1,counts
+    assert len(receipts)==2 and receipts[0]==receipts[1],receipts
+    assert "幾點退房".encode() not in b"".join(p.read_bytes() for p in directory.glob("nubo-usage-v2.sqlite*"))
     assert page.evaluate("localStorage.getItem('nubo_question_history_v1')") is None
     print("PASS live speech to room dashboard with only category and call counts",flush=True)
     def follow_taigi(client):

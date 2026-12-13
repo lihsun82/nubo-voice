@@ -2,7 +2,7 @@ import {NextRequest,NextResponse} from "next/server";
 import {getAdminSession,isSameOriginAdminWrite} from "@/lib/nubo-admin-auth";
 import {readRoomDeviceStatuses} from "@/lib/nubo-room-devices";
 import {readRoomProfiles} from "@/lib/nubo-room-profiles";
-import {readDays,readLabels,changeLabel} from "@/lib/nubo-usage-store";
+import {usageHealth,readMonths,readDays,readLabels,changeLabel} from "@/lib/nubo-usage-store";
 import {taipeiTime,type UsageSnapshot} from "@/lib/nubo-usage";
 import {z} from "zod";
 
@@ -11,14 +11,25 @@ export const dynamic="force-dynamic";
 const headers={"Cache-Control":"private, no-store",Vary:"Cookie"};
 const empty=(status:number)=>new NextResponse(null,{status,headers});
 
+const count=z.number().int().nonnegative().max(100000000);
+const archiveSchema=z.object({from:z.string().datetime(),to:z.string().datetime(),calls:count,closed:count,places:count,music:count,lookups:count,lookupErrors:count,weather:count,info:count,orders:count,service:count}).strict();
+function readArchive(){
+  try {
+    const parsed=archiveSchema.safeParse(JSON.parse(process.env.NUBO_USAGE_BASELINE||"null"));
+    if(parsed.success && Date.now()-Date.parse(parsed.data.to)<30*86400000)return parsed.data;
+  }catch{}
+}
 export async function GET(req:NextRequest) {
   if(!await getAdminSession(req)) return empty(401);
   try {
     const now=Date.now();
+    const health=usageHealth(now);
+    const unchanged=req.headers.get("x-nubo-revision")===health.revision;
     const [devices,labels,days,profiles]=await Promise.all([
-      readRoomDeviceStatuses(true),readLabels(),readDays(now),readRoomProfiles()
+      readRoomDeviceStatuses(true),readLabels(),unchanged?[]:readDays(now),readRoomProfiles()
     ]);
     const result:UsageSnapshot={
+      health,unchanged,months:unchanged?[]:readMonths(days,now),archive:readArchive(),
       today:taipeiTime(now).date,at:new Date(now).toISOString(),days,
       rooms:profiles.filter(r=>r.enabled).map(r=>r.roomNumber),
       devices:devices.filter(d=>d.role!=="admin" || Date.parse(d.lastSeenAt)>now-30*86400000).map(d=>{

@@ -1,21 +1,13 @@
-import path from "node:path";
-import { readJson, writeJson } from "@/lib/json-store";
-
-import { sourceKey } from "./nubo-usage-store";
+import {sourceKey,savedHardware,updateHardware,hardwareList} from "./nubo-usage-store";
 import type { DeviceInfo } from "./nubo-device-info";
 import { phases, type Origin } from "./nubo-usage";
 
-const FILE = path.join(
-  process.env.NUBO_DATA_DIR || path.join(process.cwd(), "data"),
-  "nubo-room-devices.json",
-);
 const WRITE_INTERVAL_MS = 5_000;
 const ONLINE_MS = 20_000;
 const lastWrites = new Map<string, number>();
-let writeQueue: Promise<void> = Promise.resolve();
+
 
 type SavedRoomDevice = {
-  id: string;
   roomNumber: string;
   lastSeenAt: string;
   info?:DeviceInfo;
@@ -28,7 +20,7 @@ type SavedRoomDevice = {
   avatar?: "webgl" | "canvas" | "loading" | "retry" | "pending";
 };
 
-export type NuboRoomDeviceStatus = Omit<SavedRoomDevice, "id"> & {
+export type NuboRoomDeviceStatus = SavedRoomDevice & {
   deviceKey: string;
   online: boolean;
 };
@@ -51,16 +43,16 @@ export async function recordRoomDeviceHeartbeat(input: {
   youtubePanel?: SavedRoomDevice["youtubePanel"];
 }) {
   const now = Date.now();
-  const previous = lastWrites.get(input.id) || 0;
+  const key=sourceKey(input.id);
+  const previous = lastWrites.get(key) || 0;
+  if(lastWrites.size>500)for(const [k,v] of lastWrites)if(now-v>60000)lastWrites.delete(k);
   if (now - previous < WRITE_INTERVAL_MS) return;
-  lastWrites.set(input.id, now);
-  writeQueue = writeQueue.catch(() => undefined).then(async () => {
-    const saved = await readJson<SavedRoomDevice[]>(FILE, []);
+  {
     // Only store the display acknowledgement, never speech or camera data.
     const a = input.avatar;
     const avatar = a === "webgl" || a === "canvas" || a === "loading" || a === "retry" || a === "pending"
       ? a : undefined;
-    const previousDevice = saved.find(item => item.id === input.id);
+    const previousDevice = savedHardware<SavedRoomDevice>(key);
     const info=input.info && !input.info.model && previousDevice?.info?.model
       ? {...input.info,model:previousDevice.info.model,brand:previousDevice.info.brand} : input.info;
     const next: SavedRoomDevice = {
@@ -69,12 +61,13 @@ export async function recordRoomDeviceHeartbeat(input: {
       avatar,
       wakePanel: input.wakePanel,
       youtubePanel: input.youtubePanel,
-      id: input.id,
       roomNumber: input.roomNumber,
       lastSeenAt: new Date(now).toISOString(),
       nativeVersion: nativeVersion(input.userAgent),
       runtimeVersion: input.runtimeVersion,
     };
+    updateHardware(key,now,next);
+    lastWrites.set(key,now);
     if(info && (info.model!==previousDevice?.info?.model || info.brand!==previousDevice?.info?.brand || !previousDevice?.role)) {
       console.info("[nubo-equipment] location=%s brand=%s model=%s",input.roomNumber||next.role,info.brand||"unknown",info.model||"unknown");
     }
@@ -83,23 +76,12 @@ export async function recordRoomDeviceHeartbeat(input: {
         now - Date.parse(previousDevice.lastSeenAt) > ONLINE_MS)) {
       console.info("[room-avatar] room=%s display=%s youtube=%s wakePanel=%s", input.roomNumber, avatar ?? "unreported", next.youtubePanel ?? "unknown", next.wakePanel ?? "unknown");
     }
-    await writeJson(FILE, [
-      ...saved.filter((item) => item.id !== input.id),
-      next,
-    ].filter((item) => Date.parse(item.lastSeenAt) > now - 180 * 24 * 60 * 60_000));
-  });
-  return writeQueue;
+  }
 }
 
 export async function readRoomDeviceStatuses(includeAll=false): Promise<NuboRoomDeviceStatus[]> {
   const now = Date.now();
-  const saved = await readJson<SavedRoomDevice[]>(FILE, []);
-  return saved
-    .filter((item) => (item.roomNumber || includeAll) && Number.isFinite(Date.parse(item.lastSeenAt)))
-    .map(({ id, ...item }) => ({
-      ...item,
-      deviceKey: sourceKey(id),
-      online: now - Date.parse(item.lastSeenAt) <= ONLINE_MS,
-    }))
-    .sort((a, b) => Date.parse(b.lastSeenAt) - Date.parse(a.lastSeenAt));
+  return hardwareList<SavedRoomDevice>()
+    .filter(item=>(item.roomNumber || includeAll) && Number.isFinite(Date.parse(item.lastSeenAt)))
+    .map(item=>({...item,online:now-Date.parse(item.lastSeenAt)<=ONLINE_MS}));
 }

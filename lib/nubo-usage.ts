@@ -5,17 +5,21 @@ export const topics = {
   service:"房務與備品", control:"設備控制", issue:"異常與客訴", other:"其他需求",
 } as const;
 export type Topic = keyof typeof topics;
-export type Measure = Topic | "call";
+export type Measure = Topic | "call" | "heard" | "offer" | "failedOffer" | "lookup" | "failedLookup";
 export type Origin = "desk" | "room" | "admin";
 export type Daily = {
-  date:string; key:string; room:string; role:Origin;
+  date:string; updated?:number; key:string; room:string; role:Origin;
   counts:Partial<Record<Measure, number>>; hourly:number[];
 };
 export type DeviceSummary = {
   key:string; role:Origin; room:string; lastSeenAt:string; online:boolean; phase:string;
   brand:string; model:string; os:string; client:string; manual:boolean;
 };
+export type Archive = {from:string;to:string;calls:number;closed:number;places:number;music:number;lookups:number;lookupErrors:number;weather:number;info:number;orders:number;service:number};
+export type Monthly = {month:string;counts:Daily["counts"]};
 export type UsageSnapshot = {
+  health:{revision:string;started:number;usedMB:number;limitMB:number;freeMB:number;backup:string;protected:boolean};
+  months:Monthly[]; archive?:Archive; unchanged?:boolean;
   today:string; at:string; devices:DeviceSummary[]; days:Daily[]; rooms:string[];
 };
 export const phases: Record<string,string> = {

@@ -1,4 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import {getGuestDeviceSession,getAdminSession} from "@/lib/nubo-admin-auth";
+import {usageSource} from "@/lib/nubo-usage-identity";
+import {recordServerMetric} from "@/lib/nubo-usage-store";
 import { allowPmsQuery } from "@/lib/pms-query-auth";
 import { consumeHotelKioskInventoryBudget, isHotelKioskInventoryRequest } from "@/lib/pms-kiosk-inventory-auth";
 import { findPmsAvailability, validPmsQueryDateRange } from "@/lib/pms-snapshot";
@@ -10,6 +13,16 @@ export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "no-store" };
 
 export async function POST(request: NextRequest) {
+  const response=await lookup(request);
+  if(response.status===200||response.status===503){
+    try {
+      const device=await getGuestDeviceSession(request);
+      if(device || await getAdminSession(request))void recordServerMetric(usageSource(request,device),response.ok?"lookup":"failedLookup");
+    } catch { /* Never affect inventory or disclose its contents in analytics. */ }
+  }
+  return response;
+}
+async function lookup(request:NextRequest){
   // Public hotel voice-kiosk inventory is read-only and excludes guest PII.
   // Keep the original authenticated path for admins and trusted PMS callers.
   const authenticated = await allowPmsQuery(request);

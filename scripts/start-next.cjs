@@ -1,3 +1,4 @@
+require("./usage-checkpoints.cjs").start();
 require("./activate-desk-v5.cjs")();
 const { spawn } = require("node:child_process");
 

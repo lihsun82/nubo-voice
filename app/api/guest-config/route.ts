@@ -6,6 +6,7 @@ import { LIVE_MODEL } from "@/lib/nubo-web-voice";
 import { readWebVoice } from "@/lib/nubo-web-voice-server";
 import { readRoomProfile } from "@/lib/nubo-room-profiles";
 import { getNuboRuntimeVersion } from "@/lib/nubo-runtime-version";
+import {sourceKey} from "@/lib/nubo-usage-store";
 import { usageSource } from "@/lib/nubo-usage-identity";
 import { deviceInfo } from "@/lib/nubo-device-info";
 import { recordRoomDeviceHeartbeat } from "@/lib/nubo-room-devices";
@@ -18,7 +19,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
   const runtimeVersion = getNuboRuntimeVersion();
-  const headers = {
+  const headers: Record<string,string> = {
     "Cache-Control": "no-store",
     "X-Nubo-Runtime-Version": runtimeVersion,
   };
@@ -48,6 +49,7 @@ export async function GET(request: NextRequest) {
     phase:request.headers.get("x-nubo-phase")||undefined,
     avatar:request.headers.get("x-nubo-avatar"),
   };
+  headers["X-Nubo-Stats"]=sourceKey(heartbeat.id);
   if (!device?.room && heartbeat.phase) {
     try { await recordRoomDeviceHeartbeat(heartbeat); }
     catch { console.warn("[room-device] heartbeat write failed"); }
