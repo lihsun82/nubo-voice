@@ -162,11 +162,13 @@ def test_desk(b):
       window.deskLips=[];
       const native=gl.drawElements.bind(gl);
       gl.drawElements=(...args)=>{
-        if(canvas.dataset.mode==="check") deskLips.push(gl.getUniform(program,lips)[3]);
+        // Timestamp the first drawing command. A MutationObserver fires only
+        // after the whole (potentially slow software-rendered) frame completes.
+        const mode=canvas.dataset.mode;
+        if (shots.at(-1)?.[0]!==mode) shots.push([mode,performance.now()]);
+        if(mode==="check") deskLips.push(gl.getUniform(program,lips)[3]);
         return native(...args);
       };
-      new MutationObserver(()=>shots.push([canvas.dataset.mode, performance.now()]))
-        .observe(canvas,{attributes:true,attributeFilter:["data-mode"]});
     }""")
     def duration():
         changes=renderer.evaluate("shots")
