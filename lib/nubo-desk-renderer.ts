@@ -26,7 +26,7 @@ export const deskRenderer = String.raw`
         if (failed) return;
         // A slow frame must not turn a map request into a new listening turn.
         // Expire lip energy quickly, but give the pose its own watchdog. An
-        // explicit change (speech, interruption, hangup) always wins immediately.
+        // explicit change (interruption or hangup) always wins immediately.
         const t = ms/1000, lag = ms - updateAt, fresh = lag < 190;
         const level = fresh ? state.level : 0;
         const wanted = lag < (state.mode === "check" ? 2200 : 800) ? state.mode : "listen";
@@ -44,16 +44,25 @@ export const deskRenderer = String.raw`
           const age = t-since;
           const pose = frame(mode, age, t, level, 0);
           if (mode === "speak" && age < 3.2) pose.T = gesture(age, 10);
-          const speaking = mode === "smile" || mode === "speak";
+          const seated = mode === "check";
+          const speaking = seated || mode === "smile" || mode === "speak";
+          // Keep the seated gaze and typing channels independent of lip motion.
+          const mouth = seated ? frame("speak",age,t,level,0) : pose;
           let contact = false;
           if (level > 0 && plan && speaking) {
             const pos = (state.elapsed + Math.max(0,ms-updateAt))/1000;
             if (pos <= plan.duration) {
-              talkingPose(pose,plan,pos,Math.min(1,.5+level*.8));
-              contact = pose.E[3] === 0;
+              talkingPose(mouth,plan,pos,Math.min(1,.5+level*.8));
+              contact = mouth.E[3] === 0;
             }
           }
-          if (speaking && state.gestures === false) pose.T = [1,0,0,pose.T[3]];
+          if (seated) {
+            pose.E[3] = mouth.E[3];
+            pose.M[1] = mouth.M[1];
+            pose.M[3] = mouth.M[3];
+            pose.V = mouth.V.slice();
+          }
+          if (speaking && !seated && state.gestures === false) pose.T = [1,0,0,pose.T[3]];
           const previous = current;
           current = prior && age < .26 ? blend(prior,pose,ease(0,.26,age)) : pose;
           current.M = pose.M.slice(); current.V = pose.V.slice();

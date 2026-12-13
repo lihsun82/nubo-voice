@@ -242,7 +242,7 @@ export function NuboConciergeKiosk({
   useEffect(() => {
     if (roomPhotoRequest) setPhotos(roomPhotoRequest);
   }, [roomPhotoRequest]);
-  const phase = checking && (state === "idle" || state === "connected") ? "thinking" : state === "connected" ? (
+  const phase = checking && (state === "idle" || (state === "connected" && voicePhase !== "speaking")) ? "thinking" : state === "connected" ? (
     sleeping ? "idle" : voicePhase === "speaking" || voicePhase === "thinking" ? voicePhase : "listening"
   ) : state === "ringing" || state === "connecting" ? "connecting" : state;
   const status = state === "ringing" ? copy.ring

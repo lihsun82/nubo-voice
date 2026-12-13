@@ -53,8 +53,10 @@ export function NuboDeskAvatar({ player, feed, children, preferences, onChecking
     const post = (now: number, rms: number, playing: boolean) => {
       const prefs = preferences.current;
       const pose = clock.sample(now,rms,playing,prefs.laptop);
-      if (checking !== (pose.mode === "check")) {
-        checking = pose.mode === "check";
+      // The status describes the request, independently of the seated pose.
+      const pending = prefs.laptop && clock.pending;
+      if (checking !== pending) {
+        checking = pending;
         onChecking(checking);
       }
       port1.postMessage({...pose,mouthSpeed:prefs.mouthSpeed,mouthAmount:prefs.mouthAmount,gestures:prefs.gestures});

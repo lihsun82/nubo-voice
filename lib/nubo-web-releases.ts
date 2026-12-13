@@ -15,6 +15,7 @@ const releases = [
   "2026-12-13 櫃檯通話人臉離開自動掛斷與後台秒數設定",
   "2026-12-13 配對櫃檯使用 NUBO Avatar V5，依助理語音與字幕時間同步嘴型",
   "2026-12-13 V5 嘴型平滑、查詢時使用筆電，後台可調整嘴型和動作",
+  "2026-12-13 V5 查詢時固定操作筆電 4 秒，坐姿可同步對嘴",
 ] as const;
 
 export const NUBO_WEB_VERSION = ((baseVersion + releases.length - 2) / 100).toFixed(2) + "V";

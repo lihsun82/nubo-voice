@@ -6,6 +6,7 @@ import type { NextRequest } from "next/server";
 import { getGuestDeviceSession } from "@/lib/nubo-admin-auth";
 import { readDeskFaceAutoWakeEnabled } from "@/lib/nubo-desk-face-settings";
 import { readWebVoice } from "@/lib/nubo-web-voice-server";
+import { withSeatedSpeech } from "@/lib/nubo-desk-seated-speech";
 import { deskRenderer } from "@/lib/nubo-desk-renderer";
 
 export const runtime = "nodejs";
@@ -20,7 +21,7 @@ async function unseal() {
   decipher.setAAD(Buffer.from("ainubo/desk-v5/1"));
   decipher.setAuthTag(file.subarray(12,28));
   const bytes = Buffer.concat([decipher.update(file.subarray(28)),decipher.final()]);
-  program = gunzipSync(bytes, {maxOutputLength: 3_000_000}).toString("utf8");
+  program = withSeatedSpeech(gunzipSync(bytes, {maxOutputLength: 3_000_000}).toString("utf8"));
   return program;
 }
 

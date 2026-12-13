@@ -142,10 +142,31 @@ def test_desk(b):
     assert owner.request.get(admin_url).json()==defaults
     staff_browser.close()
     print("PASS admin-only validation, mobile settings UI, saved values, live sync, laptop disabled and reset")
+    renderer.evaluate("""() => {
+      window.shots=[];
+      const gl=canvas.getContext("webgl"),program=gl.getParameter(gl.CURRENT_PROGRAM);
+      const lips=gl.getUniformLocation(program,"E");
+      window.deskLips=[];
+      const native=gl.drawElements.bind(gl);
+      gl.drawElements=(...args)=>{
+        if(canvas.dataset.mode==="check") deskLips.push(gl.getUniform(program,lips)[3]);
+        return native(...args);
+      };
+      new MutationObserver(()=>shots.push([canvas.dataset.mode, performance.now()]))
+        .observe(canvas,{attributes:true,attributeFilter:["data-mode"]});
+    }""")
+    def duration():
+        changes=renderer.evaluate("shots")
+        first=next(i for i,shot in enumerate(changes) if shot[0]=="check")
+        ms=changes[first+1][1]-changes[first][1]
+        assert sum(1 for shot in changes if shot[0]=="check")==1,changes
+        assert 3600<=ms<=4600,changes  # allow software-renderer scheduling jitter
+        return round(ms)
     page.locator(".nubo-kiosk-dock a").last.click()
     renderer.locator('canvas[data-mode="check"]').wait_for()
     assert page.evaluate("micCount===0")
     renderer.locator('canvas[data-mode="listen"]').wait_for()
+    print("PASS instant touch query held laptop (ms)",duration())
     page.evaluate("faces=true")
     page.wait_for_function("opened===1 && micCount===1")
     page.evaluate("say('output','新寶智慧酒店歡迎您',1200,3500)")
@@ -161,27 +182,29 @@ def test_desk(b):
           {"type":"function_call","call_id":"lookup-"+name,"name":name,"arguments":json.dumps(args)})
     pending=[]
     page.route("**/api/places/search",lambda r:pending.append(r))
+    renderer.evaluate("shots.length=0;deskLips.length=0")
     invoke("search_nearby",{"query":"一中商圈美食"})
     renderer.locator('canvas[data-mode="check"]').wait_for()
     assert page.locator(".nubo-kiosk-stage").get_attribute("data-phase")=="thinking"
     assert len(pending)==1
-    page.wait_for_timeout(400)
-    if os.getenv("DESK_CHECK_CAPTURE"):
-        page.screenshot(path=os.getenv("DESK_CHECK_CAPTURE"),clip=page.locator(".nubo-kiosk-stage").bounding_box())
     pending[0].fulfill(json={"ok":True,"results":[{"name":"測試餐廳","distanceMeters":200}]})
     page.locator(".nubo-nearby-results li").first.wait_for()
     page.evaluate("say('output','請稍等',4600,5510)")
     peer.evaluate("other.getSenders()[0].track.enabled=true")
-    page.wait_for_function("events.some(x=>x.mode==='speak'&&x.level>0&&x.text==='請稍等')")
-    peer.evaluate("other.getSenders()[0].track.enabled=false")
+    page.wait_for_function("events.some(x=>x.mode==='check'&&x.level>0&&x.text==='請稍等')")
+    renderer.wait_for_function("deskLips.some(x=>x>.03)")
+    if os.getenv("DESK_CHECK_CAPTURE"):
+        page.screenshot(path=os.getenv("DESK_CHECK_CAPTURE"),clip=page.locator(".nubo-kiosk-stage").bounding_box())
     renderer.locator('canvas[data-mode="speak"]').wait_for()
+    print("PASS early reply with seated mouth movement, laptop duration (ms)",duration())
+    peer.evaluate("other.getSenders()[0].track.enabled=false")
     renderer.locator('canvas[data-mode="listen"]').wait_for()
     invoke("get_guest_guide",{"topic":"technology"})
     renderer.locator('canvas[data-mode="check"]').wait_for()
     page.evaluate("say('input','我再想一下',6000,6900)")
     renderer.locator('canvas[data-mode="listen"]').wait_for()
     assert page.evaluate("opened===1 && micCount===1")
-    print("PASS face wake, local WebRTC, map and touch lookup, desk shot, speech priority and interruption")
+    print("PASS face wake, local WebRTC, map and touch lookup, desk shot, simultaneous speech and interruption")
     page.evaluate("faces=false")
     page.wait_for_timeout(1200)
     page.evaluate("faces=true")

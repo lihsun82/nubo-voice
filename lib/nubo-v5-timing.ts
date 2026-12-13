@@ -6,6 +6,7 @@ export type V5Pose = {
   mode: "listen" | "smile" | "speak" | "check";
   level: number; id: number; text: string; duration: number; elapsed: number;
 };
+export const LAPTOP_MS = 4000;
 const queries = new Set([
   "search_nearby","research_now","get_weather","travel_plan","get_guest_guide","get_guest_kiosk_buttons",
   "get_jinxin_room_rates","pms_check_availability","pms_check_rest_availability","pms_lookup_reservation",
@@ -14,25 +15,27 @@ const queries = new Set([
 
 export class DeskLipClock {
   private lookups = new Map<symbol,number>();
-  private waitingUntil = -Infinity;
+  private showLaptop = false;
+  private laptopUntil = -Infinity;
+
+  get pending() { return this.lookups.size > 0; }
 
   // Tie each completion to a single request. A late result from a previous
   // guest cannot re-open the desk shot after a hangup or interruption.
   beginLookup(name: string, now = performance.now()) {
     if (!queries.has(name)) return;
+    // One uninterrupted shot per search. Parallel tool calls share the
+    // current four seconds. Completion only updates the network status.
+    if (!this.pending && now >= this.laptopUntil) this.showLaptop = true;
     const key = Symbol();
     this.lookups.set(key,now);
-    return (end = performance.now()) => {
-      if (this.lookups.delete(key) && !this.lookups.size && end - now < 30000) {
-        // Bridge the short gap between tool output and audible answer.
-        this.waitingUntil = end + 1600;
-      }
-    };
+    return () => { this.lookups.delete(key); };
   }
 
   private clearLookup() {
     this.lookups.clear();
-    this.waitingUntil = -Infinity;
+    this.showLaptop = false;
+    this.laptopUntil = -Infinity;
   }
 
   private queue: Fragment[] = [];
@@ -98,7 +101,6 @@ export class DeskLipClock {
     const level = playable && Number.isFinite(strength) && strength > .002
       ? Math.min(1,Math.sqrt((strength-.002)*5)) : 0;
     if (level > 0) {
-      this.waitingUntil = -Infinity;
       if (now-this.lastAudio > 360) {
         this.firstAudio = now;
         this.greeting = this.first;
@@ -109,9 +111,14 @@ export class DeskLipClock {
       this.queue.length = 0;
       this.offset = null;
     }
-    const checking = laptop && (this.lookups.size > 0 || now < this.waitingUntil);
+    // Start at the first frame, even for a synchronous result. Captions and
+    // remote audio continue advancing throughout the seated shot.
+    if (!laptop) this.laptopUntil = -Infinity;
+    else if (this.showLaptop) this.laptopUntil = now + LAPTOP_MS;
+    this.showLaptop = false;
+    const checking = now < this.laptopUntil;
     const pose: V5Pose = {
-      mode: playable && now-this.lastAudio < 300 ? (this.greeting ? "smile" : "speak") : checking ? "check" : "listen",
+      mode: checking ? "check" : playable && now-this.lastAudio < 300 ? (this.greeting ? "smile" : "speak") : "listen",
       level, text:"", elapsed:0, duration:0, id:0,
     };
     const head = this.queue[0];

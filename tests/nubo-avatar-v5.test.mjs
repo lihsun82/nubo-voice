@@ -66,34 +66,65 @@ import {deskRenderer} from "../lib/nubo-desk-renderer.ts";
 import {deskAvatarDefaults,isDeskAvatarSettings} from "../lib/nubo-desk-avatar.ts";
 import {readDeskAvatarSettings,saveDeskAvatarSettings} from "../lib/nubo-desk-avatar-settings.ts";
 
-test("only genuine queries use the laptop, with speech, guest and hangup taking precedence",()=>{
+test("an instant result holds the laptop for exactly 4 s while playback and captions advance",()=>{
+  const c=new DeskLipClock();
+  c.guest();
+  const finish=c.beginLookup("search_nearby",10);
+  finish();
+  assert.equal(c.pending,false);
+  assert.equal(c.sample(50,0,false).mode,"check");
+  c.caption("附近有餐廳",250,5100,75);
+  const early=c.sample(100,.1,true);
+  assert.equal(early.mode,"check");
+  assert.ok(early.level>0);
+  assert.equal(early.text,"附近有餐廳");
+  for(let n=150;n<4050;n+=50) assert.equal(c.sample(n,.12,true).mode,"check");
+  assert.equal(c.sample(4049,.1,true).mode,"check");
+  const reply=c.sample(4050,.1,true);
+  assert.equal(reply.mode,"speak");
+  assert.equal(reply.elapsed,3950);
+  assert.equal(c.sample(4550,0,true).mode,"listen");
+});
+
+test("slow, overlapping and failed requests neither extend nor repeat the seated pose",()=>{
+  const c=new DeskLipClock();
+  const stock=c.beginLookup("pms_check_availability",0);
+  assert.equal(c.sample(0,0,true).mode,"check");
+  const travel=c.beginLookup("travel_plan",3700);
+  assert.equal(c.sample(3999,0,true).mode,"check");
+  assert.equal(c.sample(4000,0,true).mode,"listen");
+  assert.ok(c.pending);
+  stock(); travel();
+  assert.equal(c.sample(4200,0,true).mode,"listen");
+  assert.equal(c.pending,false);
+  const fast=c.beginLookup("get_weather",4300);
+  fast();
+  assert.equal(c.sample(4300,0,false).mode,"check");
+  assert.equal(c.sample(8300,0,false).mode,"listen");
+});
+
+test("non-query actions, staff override, interruptions and late callbacks never restart a shot",()=>{
   const c=new DeskLipClock();
   for(const action of ["guest_service_alert","end_voice_call","open_mobile_app","google_home_light","unknown"])
     assert.equal(c.beginLookup(action,0),undefined);
   const map=c.beginLookup("search_nearby",10);
   assert.equal(c.sample(50,0,false).mode,"check");
   assert.equal(c.sample(55,0,true,false).mode,"listen");
-  const stock=c.beginLookup("pms_check_availability",65);
-  map(80);
-  assert.equal(c.sample(1800,0,true).mode,"check");
-  stock(2000);
-  assert.equal(c.sample(2100,0,true).mode,"check");
-  assert.equal(c.sample(2130,.1,true).mode,"smile");
-  assert.equal(c.sample(2530,0,true).mode,"listen");
+  map();
+  assert.equal(c.sample(65,0,true).mode,"listen");
   const news=c.beginLookup("research_now",2600);
+  assert.equal(c.sample(2600,0,true).mode,"check");
   c.guest();
-  news(3000);
+  news();
   assert.equal(c.sample(3100,0,true).mode,"listen");
   const weather=c.beginLookup("get_weather",3200);
   c.reset();
-  weather(3300);
+  weather();
   assert.equal(c.sample(3400,0,false).mode,"listen");
-  c.beginLookup("get_guest_guide",3500)(3510);
-  assert.equal(c.sample(3800,0,false).mode,"check");
-  assert.equal(c.sample(5120,0,false).mode,"listen");
   const stalled=c.beginLookup("travel_plan",5200);
+  assert.equal(c.sample(5200,0,true).mode,"check");
   assert.equal(c.sample(35200,0,true).mode,"listen");
-  stalled(35300);
+  stalled();
   assert.equal(c.sample(35400,0,true).mode,"listen");
 });
 
@@ -151,7 +182,7 @@ test("renderer softens short pulses, retains timestamped closures and closes at 
   assert.equal(pose.E[3],0);
   assert.equal(ctx.canvas.dataset.mode,"speak");
   assert.equal(sample("listen",0,60),0);
-  sample("check",0,80);
+  assert.ok(sample("check",.8,80)>0);
   ms+=650; tick(ms);
   assert.equal(ctx.canvas.dataset.mode,"check");
   assert.equal(sample("speak",.5,100),.5);

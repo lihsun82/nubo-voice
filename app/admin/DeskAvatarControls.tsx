@@ -85,7 +85,7 @@ export default function DeskAvatarControls({buttonStyle}:{buttonStyle: CSSProper
             onChange={e=>edit({...settings,[key]:e.target.checked})} />{label}
         </label>)}
     </div>
-    <small style={{color:"#b7c9e3"}}>查詢房況、天氣或附近美食時使用筆電。開始回答或旅客插話時，會轉回正面。</small>
+    <small style={{color:"#b7c9e3"}}>每次查詢坐下操作筆電 4 秒，提早查到就邊打字邊回答。旅客插話或掛斷時會提前結束動作。</small>
     <div style={{display:"flex",alignItems:"center",gap:12,flexWrap:"wrap"}}>
       <button type="button" disabled={disabled} onClick={save}
         style={{...buttonStyle,background:"#216358",borderColor:"#71cabb"}}>儲存人形設定</button>
