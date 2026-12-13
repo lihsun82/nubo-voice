@@ -123,6 +123,9 @@ export function NuboDeskAvatar({ player, feed, children }: Props) {
     {active && <iframe title="NUBO Avatar V5" ref={frame} sandbox="allow-scripts"
       tabIndex={-1} data-avatar={state} referrerPolicy="no-referrer"
       style={{display:"block",position:"absolute",inset:0,width:"100%",height:"100%",
-        background:"transparent",border:0,pointerEvents:"none",opacity:state === "ready" ? 1 : 0}} />}
+        colorScheme:"normal",background:"transparent",border:0,pointerEvents:"none",
+        maskImage:"linear-gradient(to bottom, black 80%, transparent 100%)",
+        WebkitMaskImage:"linear-gradient(to bottom, black 80%, transparent 100%)",
+        opacity:state === "ready" ? 1 : 0}} />}
   </>;
 }
