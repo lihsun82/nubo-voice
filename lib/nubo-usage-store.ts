@@ -75,7 +75,7 @@ function initialize(db:DatabaseSync){
 }
 let active:DatabaseSync|undefined;
 let nextCleanup=0;
-function database(now=Date.now()){
+export function database(now=Date.now()){
   if(!active){
     mkdirSync(dir,{recursive:true,mode:0o700});
     if(process.env.NUBO_USAGE_BACKUP_KEY && !existsSync(filename) &&

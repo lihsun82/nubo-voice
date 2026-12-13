@@ -101,7 +101,7 @@ export default function UsageDashboard(){
   const days=Array.from({length:range},(_,i)=>taipeiTime(Date.parse(data.at)-i*86400000).date);
   return <main className={css.page} data-nubo-voice-settings="true"><div className={css.wrap}>
     <header><a href="/admin">‹ 管理後台</a><span className={error?css.warn:css.sync}>{error?"同步中斷":"● 每 3 秒更新"}　{tw(data.at)}</span></header>
-    <h1>裝置與需求分析</h1>
+    <div className={css.between}><h1>裝置與需求分析</h1><a href="/admin/usage/services">語音營運報表 ›</a></div>
     {error&&<p role="alert" className={css.warn}>{error}</p>}
     <div className={css.filters}>
       <label>來源<select value={scope} onChange={e=>{filter(e.target.value);select("");edit("")}}>
@@ -136,7 +136,7 @@ export default function UsageDashboard(){
       <small className={css.hint}>橫線表示尚無回報。1.94V 於 {twMs(h.started)} 開始統計 Live 服務端、發話及查房結果。接通包含其他語音引擎，每通可有多次需求。</small>
     </section>
     {archive&&<section className={css.history}>
-      <h2>歷史報表 · 全館所有入口</h2>
+      <div className={css.between}><h2>歷史報表 · 全館所有入口</h2><a href="/admin/usage/services?period=archive">查看時段明細 ›</a></div>
       <small>{tw(archive.from)} 至 {tw(archive.to)}　台灣時間</small>
       <div className={css.flow}>
         <div>服務端連線成功<b>{archive.calls}</b></div>

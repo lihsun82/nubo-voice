@@ -1,0 +1,91 @@
+.page{min-height:100svh;background:#f1f4f0;color:#183934;font:15px/1.6 system-ui,sans-serif;position:relative;padding:20px 15px 40px;font-variant-numeric:tabular-nums}
+.page *{box-sizing:border-box;min-width:0}
+.wrap{max-width:980px;margin:auto}
+.page header,.title,.row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.page header{font-size:14px;margin-bottom:15px}
+.page a{color:#126457;text-decoration:none;font-weight:600}
+.title{background:#103b35;color:white;padding:22px 26px;border-radius:20px}
+.page h1,.page h2,.page p{margin:0}
+.page h1{font-size:clamp(23px,4vw,30px);letter-spacing:.03em}
+.page h2{font-size:17px;margin-bottom:10px}
+.page small,.page p,.page footer{display:block;color:#526a66;font-size:13px}
+.page p,.page footer{margin-top:10px}
+.title small,.sync{color:#c5e3d9;font-size:13px}
+.title small{letter-spacing:.09em}
+.sync span{color:#8ff0ce}
+.page button,.page select{font:inherit;font-weight:600;cursor:pointer;color:inherit;border:1px solid transparent;padding:8px 12px;border-radius:10px;background:#e0eae4;min-height:40px}
+.page button:focus-visible,.page select:focus-visible{outline:3px solid #d58a14}
+.page button:disabled{opacity:.6;cursor:default}
+.page button:hover{border-color:#468776}
+.page button[aria-pressed=true]{background:#145c4e;color:white}
+.page nav{display:flex;flex-wrap:wrap;gap:7px;font-size:14px;margin-top:15px}
+.page nav label{display:flex;align-items:center;justify-content:center;gap:6px;font-weight:600;margin-left:auto}
+.page select{padding:5px 6px;font-size:15px}
+.dates{display:grid;grid-template-columns:repeat(6,1fr);gap:7px;margin:8px 0 15px}
+.dates button{font-size:14px;padding:6px 0;background:white;border:1px solid #d3e2da}
+.row{margin:14px 0 12px}
+.row .export{font-size:13px;background:transparent;border-color:#89aea2;color:#16584d}
+.page .note{margin:8px 0}
+.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.page article,.page section{background:white;border:1px solid #dce5de;border-radius:17px;padding:19px}
+.page article strong{display:block;font-size:clamp(24px,4vw,32px);line-height:1.45}
+.page article small{font-size:14px}
+.page .danger{color:#a04220}
+.title .danger{color:#ffc4ac}
+.page aside{padding:12px 16px;margin-top:12px;background:#fff3df;border:1px solid #f2dbb5;color:#864525;font-size:14px;border-radius:14px}
+.columns{display:grid;grid-template-columns:1.07fr 1fr;gap:14px}
+.page section{margin-top:14px}
+.page table{width:100%;border-collapse:collapse;font-size:14px}
+.page td,.page th{padding:9px 5px;text-align:right;border-bottom:1px solid #e1ebe6}
+.page th:first-child,.page td:first-child{text-align:left;padding-left:2px}
+.page th{font-weight:500}
+.page thead th{font-size:13px;color:#526a66}
+.tint{background:#fff6e9}
+.peak{font-size:14px;font-weight:600;color:#126958}
+.bars{display:flex;align-items:flex-end;margin-top:18px;gap:1px}
+.bars button{display:flex;align-items:center;justify-content:flex-end;flex-direction:column;height:190px;background:transparent;flex:1 1 0;padding:0;border:0;gap:4px;font-size:11px;white-space:nowrap}
+.bars button[aria-pressed=true]{background:#e3f3ec;color:#145b4e}
+.bars button:hover i{background:#25594f}
+.bars i,.days i{display:block;background:#78b499;border-radius:3px;width:90%}
+.bars .high{background:#165c50}
+.days td{padding:4px}
+.days td:nth-child(2){width:50%}
+.days td:nth-child(2)>div{height:10px;border-radius:4px;background:#ebf2ee}
+.days i{background:#49987e;height:100%}
+.days button{color:#16594c;background:transparent;padding:4px;min-height:34px;text-decoration:underline;text-underline-offset:3px}
+.page footer{padding-top:4px}
+@media(max-width:790px){
+ .columns{display:block}
+ .page{padding:14px 12px 32px}
+ .page section{padding:15px}
+ .title{padding:16px;display:block}
+ .sync{margin-top:4px}
+ .title small,.sync{font-size:12px}
+ .page nav{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
+ .page nav button,.dates button{font-size:13px;padding:7px 0}
+ .page nav button:nth-child(5),.page nav label{grid-column:span 2}
+ .page nav label{font-size:13px;margin-left:0}
+ .dates,.kpis{gap:6px}
+ .page select{font-size:14px}
+ .page article{padding:11px 9px;border-radius:13px}
+ .page article small{font-size:12px}
+ .page article strong{font-size:22px}
+ .page td,.page th{font-size:13px;padding:9px 2px}
+ .page thead th{font-size:12px}
+ .days td{padding:4px 1px}
+ .days td:nth-child(2){width:33%}
+ .bars button{font-size:9px}
+ .row{font-size:14px}
+ .row .export{padding:7px 9px}
+}
+@media(max-width:370px){.page{padding:10px 8px 32px}.page section{padding:12px}.page nav button,.dates button{font-size:12px}.page article strong{font-size:20px}.page td,.page th{font-size:12px}.bars button{font-size:8px}.page article{padding:10px 7px}}
+
+/* Keep the light report readable beneath the kiosk's site-wide dark theme. */
+.page .wrap h2,.page .wrap b,.page .wrap article strong{color:#153c34!important}
+.page .wrap aside b,.page .wrap article strong.danger{color:#9b381e!important}
+.page .wrap .row small,.page .wrap article small,.page .wrap footer{color:#45665f!important}
+.page .wrap .title small{color:#c5e3d9!important}
+.page .wrap .title h1{color:#fff!important}
+.page .wrap nav select{background:#dfece6!important;color:#13493c!important;border-color:#c7d9d2!important;color-scheme:light}
+.page .wrap footer{text-align:left}
+.page .wrap .kpis article strong{overflow-wrap:anywhere}

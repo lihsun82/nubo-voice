@@ -224,6 +224,7 @@ export default function AdminPage() {
             </section>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
               <a style={{ ...button, color: "#c0fff1", background: "#154448", textDecoration: "none" }} href="/admin/usage">裝置與需求分析</a>
+              <a style={{ ...button, color: "#c0fff1", background: "#154448", textDecoration: "none" }} href="/admin/usage/services">語音營運報表</a>
               <a style={{ ...button, color: "#a7f3e8", background: "#153849", textDecoration: "none" }} href="#web-voice">X1 與網頁語音設定</a>
               <a style={{ ...button, textDecoration: "none" }} href="#wake">客房語音喚醒</a>
               <a style={{ ...button, textDecoration: "none" }} href="#desk-face">智慧迎賓設定</a>
