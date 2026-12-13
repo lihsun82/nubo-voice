@@ -8,6 +8,8 @@ import type { MouseEvent } from "react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { NuboNearbyResults } from "@/components/NuboNearbyResults";
 import { showNearby } from "@/lib/nubo-live-nearby";
+import { deskAvatarDefaults, isDeskAvatarSettings } from "@/lib/nubo-desk-avatar";
+import type { DeskAvatarFeed } from "@/lib/nubo-v5-timing";
 import { NuboDeskAvatar } from "@/components/NuboDeskAvatar";
 import { NuboKioskOrb } from "@/components/NuboKioskOrb";
 import { NuboPhoneAction } from "@/components/NuboPhoneAction";
@@ -160,6 +162,7 @@ function Icon({ name }: { name: keyof typeof ICONS }) {
 
 type Props = {
   deskMic?: ReactNode;
+  x1Live?: Pick<React.ComponentProps<typeof NuboDeskAvatar>, "player" | "feed">;
   deskAvatar?: Omit<React.ComponentProps<typeof NuboDeskAvatar>, "children" | "onChecking">;
   state: CallState;
   transcript?: string;
@@ -181,7 +184,7 @@ type Props = {
 
 export function NuboConciergeKiosk({
   state, transcript, guestCaption, error, callError, sleeping, canCancelDial, onToggleCall, onLanguageChange, blockedBookingUrl,
-  onBookingClick, contact, roomPhotoRequest, getRoomPhotoFloor, onPhotoBrowsingChange, children, deskAvatar, deskMic,
+  onBookingClick, contact, roomPhotoRequest, getRoomPhotoFloor, onPhotoBrowsingChange, children, deskAvatar, deskMic, x1Live,
 }: Props) {
   const { language, voiceLanguage, preference } = useNuboKioskLanguage();
   const openDuringCall = (event: MouseEvent<HTMLAnchorElement>) => {
@@ -224,6 +227,10 @@ export function NuboConciergeKiosk({
   const [voicePhase, setVoicePhase] = useState<NuboVoicePhase>("idle");
   const [photos, setPhotos] = useState<RoomPhotoRequest | null>(null);
   const [localContactAt, setLocalContactAt] = useState<number | null>(null);
+  const x1Preferences = useRef(deskAvatarDefaults);
+  const x1Player = useRef<HTMLAudioElement|null>(null);
+  const x1Feed = useRef<DeskAvatarFeed|null>(null);
+  const [x1Visible, setX1Visible] = useState(false);
   const [roomIdentity, setRoomIdentity] = useState(() => getNuboGuestConfigSnapshot().room);
   const copy = COPY[language];
   const browsingPhotos = photos !== null;
@@ -234,7 +241,13 @@ export function NuboConciergeKiosk({
   }, [browsingPhotos, onPhotoBrowsingChange]);
 
   useEffect(() => {
-    const changed = () => setRoomIdentity(getNuboGuestConfigSnapshot().room);
+    const changed = () => {
+      const {room,x1Avatar} = getNuboGuestConfigSnapshot();
+      setRoomIdentity(room);
+      const visible = isDeskAvatarSettings(x1Avatar);
+      if (visible) x1Preferences.current = x1Avatar;
+      setX1Visible(visible);
+    };
     window.addEventListener("nubo:guest-config", changed);
     changed();
     return () => window.removeEventListener("nubo:guest-config", changed);
@@ -369,6 +382,11 @@ export function NuboConciergeKiosk({
             <div className="nubo-kiosk-orb-action" aria-hidden="true" style={{position:"relative"}}>
               {deskAvatar && !roomIdentity
                 ? <NuboDeskAvatar {...deskAvatar} onChecking={setChecking}><NuboKioskOrb phase={phase} /></NuboDeskAvatar>
+                : x1Visible
+                ? <NuboDeskAvatar x1 legacyAudio={!x1Live} preferences={x1Preferences} onChecking={setChecking}
+                    player={x1Live?.player ?? x1Player} feed={x1Live?.feed ?? x1Feed}>
+                    <NuboKioskOrb phase={phase} />
+                  </NuboDeskAvatar>
                 : <NuboKioskOrb phase={phase} />}
             </div>
           </section>

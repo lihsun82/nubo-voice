@@ -7,6 +7,7 @@ import { getGuestDeviceSession } from "@/lib/nubo-admin-auth";
 import { readDeskFaceAutoWakeEnabled } from "@/lib/nubo-desk-face-settings";
 import { readWebVoice } from "@/lib/nubo-web-voice-server";
 import { withSeatedSpeech } from "@/lib/nubo-desk-seated-speech";
+import { readRoomProfile } from "@/lib/nubo-room-profiles";
 import { deskRenderer } from "@/lib/nubo-desk-renderer";
 
 export const runtime = "nodejs";
@@ -33,8 +34,16 @@ export async function GET(request: NextRequest) {
   });
   try {
     const device = await getGuestDeviceSession(request);
-    if (device?.room !== null || !await readDeskFaceAutoWakeEnabled() || !(await readWebVoice()).settings.enabled) {
-      return new Response(null, {status:403,headers});
+    const denied = () => new Response(null, {status:403,headers});
+    if (!device) return denied();
+    if (request.nextUrl.searchParams.get("surface") === "x1") {
+      // Rendering is a separate capability from desk camera and Live access.
+      // Only the signed pairing selects the room. A native flag never grants access.
+      if (request.headers.get("sec-fetch-dest") !== "iframe" ||
+          request.headers.get("sec-fetch-site") !== "same-origin") return denied();
+      if (device.room !== null && (!device.room || !(await readRoomProfile(device.room))?.enabled)) return denied();
+    } else if (device.room !== null || !await readDeskFaceAutoWakeEnabled() || !(await readWebVoice()).settings.enabled) {
+      return denied();
     }
     const code = await unseal();
     const nonce = randomBytes(18).toString("base64");

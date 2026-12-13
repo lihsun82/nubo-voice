@@ -17,6 +17,7 @@ const releases = [
   "2026-12-13 V5 嘴型平滑、查詢時使用筆電，後台可調整嘴型和動作",
   "2026-12-13 V5 查詢時固定操作筆電 4 秒，坐姿可同步對嘴",
   "2026-12-13 櫃檯收音測試版，可選一般、智慧與嚴格，支援主講者嘴型過濾",
+  "2026-12-13 已配對的 X1 App 顯示 V5 人形，客房保留原聲線與智慧家庭功能",
 ] as const;
 
 export const NUBO_WEB_VERSION = ((baseVersion + releases.length - 2) / 100).toFixed(2) + "V";

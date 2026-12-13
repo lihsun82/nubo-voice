@@ -2,6 +2,7 @@
 export const NUBO_GUEST_MUSIC_ENABLED = false;
 
 export type NuboGuestRuntimeConfig = {
+  x1Avatar?: import("./nubo-desk-avatar").DeskAvatarSettings;
   revision: number;
   runtimeVersion: string;
   musicEnabled: boolean;

@@ -52,7 +52,7 @@ export default function DeskAvatarControls({buttonStyle}:{buttonStyle: CSSProper
       if (!response.ok || !isDeskAvatarSettings(saved)) throw Error();
       setSettings(saved);
       setStatus("ready");
-      setMessage("已儲存，執行新版的櫃檯約 5 秒內套用。");
+      setMessage("已儲存，執行新版的櫃檯與已配對的 X1 約 5 秒內套用。");
     } catch {
       setMessage("未能確認儲存結果，請重新讀取。");
       setStatus("error");
@@ -61,7 +61,7 @@ export default function DeskAvatarControls({buttonStyle}:{buttonStyle: CSSProper
   return <>
     <h3 style={{margin:0}}>NUBO Avatar V5 人形動態</h3>
     <p style={{margin:0,color:"#c6d7ec",lineHeight:1.65}}>
-      適用於已配對並開啟智慧迎賓的 Live 櫃檯。只調整畫面，聲音和語速維持原設定。
+      適用於智慧迎賓櫃檯與已配對的 X1 App（含客房）。只調整人形動作，客房不啟動鏡頭，聲線和語速維持原設定。
     </p>
     <div style={{display:"grid",gap:18,gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,240px),1fr))"}}>
       {sliders.map(([key,label,max,minLabel,maxLabel])=>

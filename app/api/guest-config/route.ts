@@ -7,6 +7,8 @@ import { readWebVoice } from "@/lib/nubo-web-voice-server";
 import { readRoomProfile } from "@/lib/nubo-room-profiles";
 import { getNuboRuntimeVersion } from "@/lib/nubo-runtime-version";
 import { recordRoomDeviceHeartbeat } from "@/lib/nubo-room-devices";
+import { readDeskAvatarSettings } from "@/lib/nubo-desk-avatar-settings";
+import { deskAvatarDefaults } from "@/lib/nubo-desk-avatar";
 import { readDeskFaceAutoWakeEnabled } from "@/lib/nubo-desk-face-settings";
 
 export const runtime = "nodejs";
@@ -27,14 +29,16 @@ export async function GET(request: NextRequest) {
   }
   // The front desk has a signed device without a room, even if its owner
   // is logged in. It must never follow the shared room engine revision.
-  const [config, shared, wake] = await Promise.all([
+  const [config, shared, wake, x1Avatar] = await Promise.all([
     readGuestConfig(), !device || device.room ? readWebVoice() : null,
     device?.room === null ? readDeskFaceAutoWakeEnabled().then(async allowed => allowed && (await readWebVoice()).settings.enabled).catch(() => null) : false,
+    device && request.headers.get("x-nubo-surface") === "x1"
+      ? readDeskAvatarSettings().catch(() => deskAvatarDefaults) : undefined,
   ]);
   const sharedRevision = shared?.revision ?? 0;
   const liveVoice = shared?.settings.enabled ? { model: LIVE_MODEL, ...shared.settings } : null;
   if (!device?.room) return NextResponse.json({
-    ...config, runtimeVersion, liveVoice, room: null, revision: Math.max(config.revision, sharedRevision),
+    ...config, runtimeVersion, liveVoice, x1Avatar, room: null, revision: Math.max(config.revision, sharedRevision),
     voiceProfile: config.voiceProfile && resolveNuboVoiceProfile(false, config.voiceProfile),
   }, {
     headers: wake === null ? headers : { ...headers, "X-Nubo-Auto-Wake": wake ? "1" : "0" },
@@ -60,6 +64,7 @@ export async function GET(request: NextRequest) {
     ...config,
     runtimeVersion,
     liveVoice,
+    x1Avatar,
     revision: Math.max(config.revision, room.revision, sharedRevision),
     musicEnabled: room.musicEnabled,
     room: {

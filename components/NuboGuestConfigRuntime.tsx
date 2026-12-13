@@ -113,11 +113,21 @@ export function NuboGuestConfigRuntime({ wakeEnabled = false }: { wakeEnabled?: 
       return true;
     };
 
+    const syncVisuals = (x1Avatar?: NuboGuestRuntimeConfig["x1Avatar"]) => {
+      const current = getNuboGuestConfigSnapshot();
+      if (JSON.stringify(current.x1Avatar) === JSON.stringify(x1Avatar)) return;
+      setNuboGuestConfigSnapshot({ ...current, x1Avatar });
+      window.dispatchEvent(new Event("nubo:guest-config"));
+    };
     const poll = async () => {
       if (disposed || busy || document.visibilityState !== "visible" || Date.now() < retryAfter) return;
       busy = true;
       try {
+        const x1 = "NuboNative" in window || /NUBO-Android\/\d+/i.test(navigator.userAgent) ||
+          (/Android\b[^)]*;\s*wv\)/i.test(navigator.userAgent) &&
+            /^android-v\d+$/i.test(new URLSearchParams(location.search).get("native") ?? ""));
         const response = await fetch("/api/guest-config", {
+          headers: x1 ? { "X-Nubo-Surface": "x1" } : undefined,
           cache: "no-store",
           credentials: "same-origin",
         });
@@ -130,6 +140,7 @@ export function NuboGuestConfigRuntime({ wakeEnabled = false }: { wakeEnabled?: 
           pendingReload = true;
           tryApplyPendingReload();
         }
+        if (!disposed && [401,403,409].includes(response.status)) syncVisuals();
         if (response.status === 401 || response.status === 403) {
           // Unpaired guest tablets do not need to retry every two seconds.
           retryAfter = Date.now() + 30_000;
@@ -142,6 +153,8 @@ export function NuboGuestConfigRuntime({ wakeEnabled = false }: { wakeEnabled?: 
         retryAfter = 0;
         const config = await response.json() as NuboGuestRuntimeConfig;
         if (!disposed) {
+          // A visual update must not reload an active call or change the room profile.
+          syncVisuals(config.x1Avatar);
           if (Number.isFinite(config.revision) &&
               config.revision !== getNuboGuestConfigSnapshot().revision &&
               syncGuestConfig(config)) {

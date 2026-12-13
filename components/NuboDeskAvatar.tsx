@@ -6,6 +6,8 @@ import { DeskLipClock, type DeskAvatarFeed } from "@/lib/nubo-v5-timing";
 import type { DeskAvatarSettings } from "@/lib/nubo-desk-avatar";
 
 type Props = {
+  x1?: boolean;
+  legacyAudio?: boolean;
   onChecking: (value:boolean) => void;
   preferences: RefObject<DeskAvatarSettings>;
   player: RefObject<HTMLAudioElement | null>;
@@ -13,7 +15,7 @@ type Props = {
   children: ReactNode;
 };
 
-export function NuboDeskAvatar({ player, feed, children, preferences, onChecking }: Props) {
+export function NuboDeskAvatar({ player, feed, children, preferences, onChecking, x1 = false, legacyAudio = false }: Props) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [state,setState] = useState<"init"|"loading"|"ready"|"fallback">("init");
   useEffect(() => {
@@ -27,6 +29,7 @@ export function NuboDeskAvatar({ player, feed, children, preferences, onChecking
     const iframe = frame.current;
     if (!iframe || typeof MessageChannel !== "function") { setState("fallback"); return; }
     const {port1,port2} = new MessageChannel();
+    const url = x1 ? "/api/desk-avatar/v5?surface=x1" : "/api/desk-avatar/v5";
     const clock = new DeskLipClock();
     let raf = 0, closed = false, lastFrame = -Infinity, lastMeter = -Infinity, level = 0;
     let context: AudioContext | null = null;
@@ -94,10 +97,23 @@ export function NuboDeskAvatar({ player, feed, children, preferences, onChecking
       }
       return now - lastMeter < 175 ? level : 0;
     }
+    // On the legacy PCM path only the assistant's output meter drives the lips.
+    // A room never needs a camera, a second player, or microphone access for V5.
+    const output = (event: Event) => {
+      const detail = (event as CustomEvent).detail;
+      if (detail?.source !== "output" || !Number.isFinite(detail.level)) return;
+      level = detail.level / 4.6;
+      lastMeter = performance.now();
+    };
+    const stopLegacy = (event: Event) => {
+      const phase = (event as CustomEvent).detail?.phase;
+      if (phase === "idle" || phase === "error") reset();
+    };
     function update(now: number) {
       if (closed) return;
       try {
-        const audio = player.current;
+        const audio = player.current ?? (legacyAudio ?
+          document.querySelector<HTMLAudioElement>('audio[data-nubo-voice-output="true"]') : null);
         const stream = audio?.srcObject;
         const playing = !!audio && !audio.paused && !audio.muted && audio.volume > 0 &&
           stream instanceof MediaStream && stream.active && audio.readyState >= 2 && !document.hidden;
@@ -105,7 +121,8 @@ export function NuboDeskAvatar({ player, feed, children, preferences, onChecking
           lastFrame = now;
           const rms = playing ? readRemote(stream,now) : 0;
           if (!stream && remote) release();
-          post(now,rms,playing);
+          const pcm = legacyAudio && !stream && !document.hidden && now-lastMeter<175 && level>0;
+          post(now,pcm ? level : rms,playing || pcm);
         }
         raf = requestAnimationFrame(update);
       } catch { fallback(); }
@@ -125,14 +142,18 @@ export function NuboDeskAvatar({ player, feed, children, preferences, onChecking
       } else if (data === "failed") fallback();
     };
     const connect = () => {
-      if (closed || iframe.getAttribute("src") !== "/api/desk-avatar/v5") return;
+      if (closed || iframe.getAttribute("src") !== url) return;
       try { iframe.contentWindow?.postMessage("desk-v5-bind","*",[port2]); }
       catch { fallback(); }
     };
     // Use a new document for every mount. No guest audio, identity or session
     // credentials cross the channel to this isolated renderer.
     iframe.addEventListener("load",connect,{once:true});
-    iframe.src = "/api/desk-avatar/v5";
+    iframe.src = url;
+    if (legacyAudio) {
+      window.addEventListener("nubo:voice-level", output);
+      window.addEventListener("nubo-voice-phase", stopLegacy);
+    }
     window.addEventListener("nubo:nearby-results",nearby);
     window.addEventListener("pagehide",reset);
     return () => {
@@ -141,11 +162,13 @@ export function NuboDeskAvatar({ player, feed, children, preferences, onChecking
       if (checking) onChecking(false);
       window.removeEventListener("nubo:nearby-results",nearby);
       window.removeEventListener("pagehide",reset);
+      window.removeEventListener("nubo:voice-level",output);
+      window.removeEventListener("nubo-voice-phase",stopLegacy);
       iframe.removeEventListener("load",connect);
       clearTimeout(timeout); cancelAnimationFrame(raf);
       port1.close(); port2.close(); release();
     };
-  },[active,feed,player,preferences,onChecking]);
+  },[active,feed,player,preferences,onChecking,x1,legacyAudio]);
   return <>
     {state !== "ready" && children}
     {active && <iframe title="NUBO Avatar V5" ref={frame} sandbox="allow-scripts"
