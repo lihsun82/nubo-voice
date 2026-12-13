@@ -1,7 +1,9 @@
 "use client";
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { DeskCallPresence, FaceWakeGate, type FacePresence } from "@/lib/nubo-face-wake-gate";
+import { isDeskAvatarSettings, type DeskAvatarSettings } from "@/lib/nubo-desk-avatar";
 type Props = {
+  preferences?: React.RefObject<DeskAvatarSettings>;
   enabled: boolean;
   busy: boolean;
   onLeave: () => void;
@@ -17,7 +19,7 @@ type Runtime = {
   inFlight: boolean;
   lastVideoTime: number;
 };
-export function NuboDeskFaceWake({ enabled, busy, onWake, onLeave }: Props) {
+export function NuboDeskFaceWake({ enabled, busy, onWake, onLeave, preferences }: Props) {
   const video = useRef<HTMLVideoElement>(null);
   const attempt = useRef(0);
   const arming = useRef(false);
@@ -202,6 +204,7 @@ export function NuboDeskFaceWake({ enabled, busy, onWake, onLeave }: Props) {
         const data = response.ok ? await response.json() : null;
         if (seq !== revision || document.hidden) return;
         if (!data?.pairedDesk || data.enabled !== true) return pause();
+        if (preferences && isDeskAvatarSettings(data.avatar)) preferences.current = data.avatar;
         seconds.current = Number.isInteger(data.absenceSeconds) && data.absenceSeconds >= 3 && data.absenceSeconds <= 15
           ? data.absenceSeconds : 6;
         await arm();
@@ -224,7 +227,7 @@ export function NuboDeskFaceWake({ enabled, busy, onWake, onLeave }: Props) {
       window.removeEventListener("nubo:stop-auto-wake", pause);
       pause();
     };
-  }, [enabled, arm, stop]);
+  }, [enabled, arm, stop, preferences]);
   return enabled ? <video ref={video} muted playsInline autoPlay aria-hidden="true"
     style={{ position: "fixed", width: 1, height: 1, opacity: 0, pointerEvents: "none", left: -10, top: -10 }} /> : null;
 }

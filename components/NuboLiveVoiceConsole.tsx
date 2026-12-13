@@ -7,6 +7,7 @@ import { executeNuboBrowserTool } from "@/lib/browser-nubo-tools-line";
 import { getNuboGuestConfigSnapshot } from "@/lib/nubo-guest-features";
 import { readGuestGuide } from "@/lib/nubo-kiosk-session";
 import { getNuboKioskLanguage, reportNuboKioskSpeech, type NuboKioskLanguage } from "@/lib/nubo-kiosk-language";
+import { deskAvatarDefaults } from "@/lib/nubo-desk-avatar";
 import type { DeskAvatarFeed } from "@/lib/nubo-v5-timing";
 import { NuboDeskFaceWake } from "@/components/NuboDeskFaceWake";
 import { liveDisplayLanguage, liveReplyLanguage } from "@/lib/nubo-live-language";
@@ -40,6 +41,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
   const [photo, setPhoto] = useState<RoomPhotoRequest | null>(null);
   const audio = useRef<HTMLAudioElement>(null);
   const avatar = useRef<DeskAvatarFeed | null>(null);
+  const preferences = useRef(deskAvatarDefaults);
   const isDesk = deskFaceAutoWakeEnabled && room === null;
   const active = useRef<(() => void) | null>(null);
   const liveCall = useRef<ReturnType<typeof startLiveCall> | null>(null);
@@ -165,7 +167,10 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
         }
         if (name === "end_voice_call") return { ok: await farewell.confirm(args.utterance) };
         if (name === "search_nearby") return showNearby(args.query, args.location);
-        if (name === "get_guest_guide") return readGuestGuide(args.topic);
+        if (name === "get_guest_guide") {
+          const finish = avatar.current?.beginLookup(name);
+          try { return readGuestGuide(args.topic); } finally { finish?.(); }
+        }
         if (name === "show_room_photos") {
           const floor = handoff.roomPhotoFloor(args.roomCode);
           setPhoto({ floor });
@@ -189,7 +194,10 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
         if (purpose === "stay" && !stay) return { ok: false, inventoryConfirmed: false,
           message: "請只確認缺少或互相矛盾的入住日、住幾晚或退房日及每房成人數，不可猜測。" };
         if (stay) args = stay.args;
-        const result = await executeNuboBrowserTool({ id, name, args });
+        const finish = avatar.current?.beginLookup(name);
+        let result;
+        try { result = await executeNuboBrowserTool({ id, name, args }); }
+        finally { finish?.(); }
         if (stopping) return { ok: false };
         if (result && typeof result === "object") {
           if (name === "pms_lookup_reservation") handoff.rememberReservation(revision, result);
@@ -236,8 +244,8 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
   }
 
   return <div data-nubo-web-call="live" style={{ display: "contents" }}>
-    {deskFaceAutoWakeEnabled && room === null && <NuboDeskFaceWake enabled busy={state !== "idle" && state !== "error"} onLeave={() => active.current?.()} onWake={() => toggle(getNuboKioskLanguage().voiceLanguage, true)} />}
-    <NuboConciergeKiosk deskAvatar={isDesk ? {player:audio,feed:avatar} : undefined} state={state} transcript={transcript} guestCaption={guestCaption} callError={error} canCancelDial
+    {deskFaceAutoWakeEnabled && room === null && <NuboDeskFaceWake enabled preferences={preferences} busy={state !== "idle" && state !== "error"} onLeave={() => active.current?.()} onWake={() => toggle(getNuboKioskLanguage().voiceLanguage, true)} />}
+    <NuboConciergeKiosk deskAvatar={isDesk ? {player:audio,feed:avatar,preferences} : undefined} state={state} transcript={transcript} guestCaption={guestCaption} callError={error} canCancelDial
       onLanguageChange={choice => liveCall.current?.chooseLanguage(choice) ?? Promise.resolve(false)}
       onToggleCall={toggle} roomPhotoRequest={photo} onPhotoBrowsingChange={browse}
       blockedBookingUrl={link.blocked ? link.url : undefined} onBookingClick={url => handoff.manual(url)}

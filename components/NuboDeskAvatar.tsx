@@ -3,13 +3,17 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { DeskLipClock, type DeskAvatarFeed } from "@/lib/nubo-v5-timing";
 
+import type { DeskAvatarSettings } from "@/lib/nubo-desk-avatar";
+
 type Props = {
+  onChecking: (value:boolean) => void;
+  preferences: RefObject<DeskAvatarSettings>;
   player: RefObject<HTMLAudioElement | null>;
   feed: RefObject<DeskAvatarFeed | null>;
   children: ReactNode;
 };
 
-export function NuboDeskAvatar({ player, feed, children }: Props) {
+export function NuboDeskAvatar({ player, feed, children, preferences, onChecking }: Props) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [state,setState] = useState<"init"|"loading"|"ready"|"fallback">("init");
   useEffect(() => {
@@ -38,10 +42,28 @@ export function NuboDeskAvatar({ player, feed, children }: Props) {
       source = analyser = context = remote = null;
       receivedAudio = false;
     };
+    let checking = false;
+    let endNearby: (() => void) | undefined;
+    // Both the voice tool and the touch shortcut publish the same map events.
+    const nearby = (event: Event) => {
+      endNearby?.();
+      endNearby = (event as CustomEvent).detail?.state === "loading"
+        ? clock.beginLookup("search_nearby") : undefined;
+    };
+    const post = (now: number, rms: number, playing: boolean) => {
+      const prefs = preferences.current;
+      const pose = clock.sample(now,rms,playing,prefs.laptop);
+      if (checking !== (pose.mode === "check")) {
+        checking = pose.mode === "check";
+        onChecking(checking);
+      }
+      port1.postMessage({...pose,mouthSpeed:prefs.mouthSpeed,mouthAmount:prefs.mouthAmount,gestures:prefs.gestures});
+    };
     const reset = () => {
+      endNearby = undefined;
       clock.reset(); level = 0; lastMeter = -Infinity;
       release();
-      if (!closed) port1.postMessage(clock.sample(performance.now(),0,false));
+      if (!closed) post(performance.now(),0,false);
     };
     const fallback = () => { if (!closed) setState("fallback"); };
     const timeout = window.setTimeout(fallback, 15000);
@@ -81,12 +103,13 @@ export function NuboDeskAvatar({ player, feed, children }: Props) {
           lastFrame = now;
           const rms = playing ? readRemote(stream,now) : 0;
           if (!stream && remote) release();
-          port1.postMessage(clock.sample(now,rms,playing));
+          post(now,rms,playing);
         }
         raf = requestAnimationFrame(update);
       } catch { fallback(); }
     }
     feed.current = {
+      beginLookup: name => clock.beginLookup(name),
       segment: (text,start,end) => clock.caption(text,start,end,performance.now()),
       guest: () => clock.guest(),
       level: (value,playable) => { lastMeter = performance.now(); level = playable ? value ?? 0 : 0; },
@@ -108,16 +131,19 @@ export function NuboDeskAvatar({ player, feed, children }: Props) {
     // credentials cross the channel to this isolated renderer.
     iframe.addEventListener("load",connect,{once:true});
     iframe.src = "/api/desk-avatar/v5";
+    window.addEventListener("nubo:nearby-results",nearby);
     window.addEventListener("pagehide",reset);
     return () => {
       closed = true;
       feed.current = null;
+      if (checking) onChecking(false);
+      window.removeEventListener("nubo:nearby-results",nearby);
       window.removeEventListener("pagehide",reset);
       iframe.removeEventListener("load",connect);
       clearTimeout(timeout); cancelAnimationFrame(raf);
       port1.close(); port2.close(); release();
     };
-  },[active,feed,player]);
+  },[active,feed,player,preferences,onChecking]);
   return <>
     {state !== "ready" && children}
     {active && <iframe title="NUBO Avatar V5" ref={frame} sandbox="allow-scripts"

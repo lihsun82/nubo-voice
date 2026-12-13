@@ -159,7 +159,7 @@ function Icon({ name }: { name: keyof typeof ICONS }) {
 }
 
 type Props = {
-  deskAvatar?: Omit<React.ComponentProps<typeof NuboDeskAvatar>, "children">;
+  deskAvatar?: Omit<React.ComponentProps<typeof NuboDeskAvatar>, "children" | "onChecking">;
   state: CallState;
   transcript?: string;
   guestCaption?: boolean;
@@ -219,6 +219,7 @@ export function NuboConciergeKiosk({
   }
   const wasConnected = useRef(false);
   const [clock, setClock] = useState<Date | null>(null);
+  const [checking,setChecking] = useState(false);
   const [voicePhase, setVoicePhase] = useState<NuboVoicePhase>("idle");
   const [photos, setPhotos] = useState<RoomPhotoRequest | null>(null);
   const [localContactAt, setLocalContactAt] = useState<number | null>(null);
@@ -241,7 +242,7 @@ export function NuboConciergeKiosk({
   useEffect(() => {
     if (roomPhotoRequest) setPhotos(roomPhotoRequest);
   }, [roomPhotoRequest]);
-  const phase = state === "connected" ? (
+  const phase = checking && (state === "idle" || state === "connected") ? "thinking" : state === "connected" ? (
     sleeping ? "idle" : voicePhase === "speaking" || voicePhase === "thinking" ? voicePhase : "listening"
   ) : state === "ringing" || state === "connecting" ? "connecting" : state;
   const status = state === "ringing" ? copy.ring
@@ -366,7 +367,7 @@ export function NuboConciergeKiosk({
             <div className="nubo-kiosk-status" role="status"><span aria-hidden="true" />{status}</div>
             <div className="nubo-kiosk-orb-action" aria-hidden="true" style={{position:"relative"}}>
               {deskAvatar && !roomIdentity
-                ? <NuboDeskAvatar {...deskAvatar}><NuboKioskOrb phase={phase} /></NuboDeskAvatar>
+                ? <NuboDeskAvatar {...deskAvatar} onChecking={setChecking}><NuboKioskOrb phase={phase} /></NuboDeskAvatar>
                 : <NuboKioskOrb phase={phase} />}
             </div>
           </section>

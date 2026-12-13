@@ -6,7 +6,35 @@ export type V5Pose = {
   mode: "listen" | "smile" | "speak" | "check";
   level: number; id: number; text: string; duration: number; elapsed: number;
 };
+const queries = new Set([
+  "search_nearby","research_now","get_weather","travel_plan","get_guest_guide","get_guest_kiosk_buttons",
+  "get_jinxin_room_rates","pms_check_availability","pms_check_rest_availability","pms_lookup_reservation",
+  "pms_group_inquiry","get_current_time",
+]);
+
 export class DeskLipClock {
+  private lookups = new Map<symbol,number>();
+  private waitingUntil = -Infinity;
+
+  // Tie each completion to a single request. A late result from a previous
+  // guest cannot re-open the desk shot after a hangup or interruption.
+  beginLookup(name: string, now = performance.now()) {
+    if (!queries.has(name)) return;
+    const key = Symbol();
+    this.lookups.set(key,now);
+    return (end = performance.now()) => {
+      if (this.lookups.delete(key) && !this.lookups.size && end - now < 30000) {
+        // Bridge the short gap between tool output and audible answer.
+        this.waitingUntil = end + 1600;
+      }
+    };
+  }
+
+  private clearLookup() {
+    this.lookups.clear();
+    this.waitingUntil = -Infinity;
+  }
+
   private queue: Fragment[] = [];
   private serial = 0;
   private offset: number | null = null;
@@ -19,6 +47,7 @@ export class DeskLipClock {
   private greeting = true;
 
   reset() {
+    this.clearLookup();
     this.queue.length = 0;
     this.offset = null;
     this.lastAudio = this.firstAudio = this.lastCaption = this.lastInput = this.lastEnd = -Infinity;
@@ -26,6 +55,7 @@ export class DeskLipClock {
   }
 
   guest() {
+    this.clearLookup();
     this.queue.length = 0;
     this.offset = null;
     this.lastCaption = this.lastEnd = this.firstAudio = -Infinity;
@@ -63,10 +93,12 @@ export class DeskLipClock {
     }
   }
 
-  sample(now: number, strength: number, playable: boolean): V5Pose {
+  sample(now: number, strength: number, playable: boolean, laptop = true): V5Pose {
+    for (const [key,start] of this.lookups) if (now - start >= 30000) this.lookups.delete(key);
     const level = playable && Number.isFinite(strength) && strength > .002
       ? Math.min(1,Math.sqrt((strength-.002)*5)) : 0;
     if (level > 0) {
+      this.waitingUntil = -Infinity;
       if (now-this.lastAudio > 360) {
         this.firstAudio = now;
         this.greeting = this.first;
@@ -77,8 +109,9 @@ export class DeskLipClock {
       this.queue.length = 0;
       this.offset = null;
     }
+    const checking = laptop && (this.lookups.size > 0 || now < this.waitingUntil);
     const pose: V5Pose = {
-      mode: playable && now-this.lastAudio < 300 ? (this.greeting ? "smile" : "speak") : "listen",
+      mode: playable && now-this.lastAudio < 300 ? (this.greeting ? "smile" : "speak") : checking ? "check" : "listen",
       level, text:"", elapsed:0, duration:0, id:0,
     };
     const head = this.queue[0];
@@ -103,6 +136,7 @@ export class DeskLipClock {
 }
 
 export type DeskAvatarFeed = {
+  beginLookup: (name:string) => (() => void) | undefined;
   segment: (delta: string, start?: number, end?: number) => void;
   guest: () => void;
   level: (remote: number | undefined, playable: boolean) => void;

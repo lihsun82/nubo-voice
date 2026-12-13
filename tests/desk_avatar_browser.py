@@ -3,7 +3,7 @@ WebRTC peer, deterministic face results and the production V5 renderer."""
 import os, tempfile, subprocess, time, socket, json
 from pathlib import Path
 from playwright.sync_api import sync_playwright
-from room_voice_browser import BASE, SECRET, PORT, login, ROOM_PROFILE
+from room_voice_browser import BASE, SECRET, PORT, login, ROOM_PROFILE, EMAIL, HEADERS, page_for
 from web_voice_browser import ANSWER
 
 INIT = """
@@ -104,6 +104,48 @@ def test_desk(b):
     if os.getenv("DESK_CAPTURE"):
         page.screenshot(path=os.getenv("DESK_CAPTURE"))
     print("PASS paired-only, V5 WebGL frame, call button present, mic closed")
+    admin_url=BASE+"/api/admin/desk-avatar"
+    staff_browser=b.browser_type.launch(executable_path=os.getenv("CHROMIUM_PATH"),args=["--disable-dev-shm-usage"])
+    owner=page_for(staff_browser,owner=True)
+    owner.set_default_timeout(20000)
+    defaults={"mouthSpeed":80,"mouthAmount":100,"laptop":True,"gestures":True}
+    assert page.request.get(admin_url).status==401
+    assert page.request.put(admin_url,headers=HEADERS,data=defaults).status==401
+    assert owner.request.get(admin_url).json()==defaults
+    assert owner.request.put(admin_url,data=defaults).status==403
+    assert owner.request.put(admin_url,headers=HEADERS,data={**defaults,"mouthSpeed":150}).status==400
+    owner.set_viewport_size({"width":390,"height":844})
+    owner.goto(BASE+"/admin#desk-avatar",wait_until="domcontentloaded")
+    card=owner.locator("#desk-avatar")
+    speed=card.get_by_role("slider",name="嘴型開合速度")
+    speed.wait_for()
+    owner.wait_for_function("!!document.querySelector('#desk-avatar input:not(:disabled)')",polling=100)
+    assert speed.input_value()=="80"
+    card.evaluate("node=>node.scrollIntoView()")
+    if os.getenv("DESK_ADMIN_CAPTURE"): owner.screenshot(path=os.getenv("DESK_ADMIN_CAPTURE"))
+    speed.press("ArrowLeft")
+    card.get_by_role("slider",name="張嘴幅度").press("ArrowLeft")
+    card.get_by_role("checkbox",name="查詢時坐下使用筆電").uncheck(force=True)
+    card.get_by_role("checkbox",name="迎賓與解說時搭配手勢").uncheck(force=True)
+    card.get_by_role("button",name="儲存人形設定").click()
+    card.get_by_text("已儲存，執行新版",exact=False).wait_for()
+    assert owner.request.get(admin_url).json()=={"mouthSpeed":75,"mouthAmount":95,"gestures":False,"laptop":False}
+    page.wait_for_function("events.at(-1).mouthSpeed===75 && events.at(-1).mouthAmount===95 && !events.at(-1).gestures")
+    page.route("**/api/places/search",lambda r:r.fulfill(json={"ok":True,"results":[]}))
+    page.locator(".nubo-kiosk-dock a").last.click()
+    page.wait_for_timeout(500)
+    assert not page.evaluate("events.some(x=>x.mode==='check')")
+    card.get_by_role("button",name="還原預設值").click()
+    card.get_by_role("button",name="儲存人形設定").click()
+    card.get_by_text("已儲存，執行新版",exact=False).wait_for()
+    page.wait_for_function("events.at(-1).mouthSpeed===80 && events.at(-1).gestures")
+    assert owner.request.get(admin_url).json()==defaults
+    staff_browser.close()
+    print("PASS admin-only validation, mobile settings UI, saved values, live sync, laptop disabled and reset")
+    page.locator(".nubo-kiosk-dock a").last.click()
+    renderer.locator('canvas[data-mode="check"]').wait_for()
+    assert page.evaluate("micCount===0")
+    renderer.locator('canvas[data-mode="listen"]').wait_for()
     page.evaluate("faces=true")
     page.wait_for_function("opened===1 && micCount===1")
     page.evaluate("say('output','新寶智慧酒店歡迎您',1200,3500)")
@@ -113,11 +155,33 @@ def test_desk(b):
     peer.evaluate("other.getSenders()[0].track.enabled=false")
     page.evaluate("say('input','我要入住',3600,4400)")
     page.wait_for_function("events.at(-1).mode==='listen' && events.at(-1).level===0")
+    def invoke(name,args):
+        page.evaluate("""item=>chan.onmessage({data:JSON.stringify({type:'response.event',
+          event:{type:'response.output_item.done',item}})})""",
+          {"type":"function_call","call_id":"lookup-"+name,"name":name,"arguments":json.dumps(args)})
+    pending=[]
+    page.route("**/api/places/search",lambda r:pending.append(r))
+    invoke("search_nearby",{"query":"一中商圈美食"})
+    renderer.locator('canvas[data-mode="check"]').wait_for()
+    assert page.locator(".nubo-kiosk-stage").get_attribute("data-phase")=="thinking"
+    assert len(pending)==1
+    page.wait_for_timeout(400)
+    if os.getenv("DESK_CHECK_CAPTURE"):
+        page.screenshot(path=os.getenv("DESK_CHECK_CAPTURE"),clip=page.locator(".nubo-kiosk-stage").bounding_box())
+    pending[0].fulfill(json={"ok":True,"results":[{"name":"測試餐廳","distanceMeters":200}]})
+    page.locator(".nubo-nearby-results li").first.wait_for()
     page.evaluate("say('output','請稍等',4600,5510)")
     peer.evaluate("other.getSenders()[0].track.enabled=true")
     page.wait_for_function("events.some(x=>x.mode==='speak'&&x.level>0&&x.text==='請稍等')")
     peer.evaluate("other.getSenders()[0].track.enabled=false")
-    print("PASS face wake, local WebRTC, greeting, listening, timed reply")
+    renderer.locator('canvas[data-mode="speak"]').wait_for()
+    renderer.locator('canvas[data-mode="listen"]').wait_for()
+    invoke("get_guest_guide",{"topic":"technology"})
+    renderer.locator('canvas[data-mode="check"]').wait_for()
+    page.evaluate("say('input','我再想一下',6000,6900)")
+    renderer.locator('canvas[data-mode="listen"]').wait_for()
+    assert page.evaluate("opened===1 && micCount===1")
+    print("PASS face wake, local WebRTC, map and touch lookup, desk shot, speech priority and interruption")
     page.evaluate("faces=false")
     page.wait_for_timeout(1200)
     page.evaluate("faces=true")
@@ -143,7 +207,8 @@ if __name__=="__main__":
     with tempfile.TemporaryDirectory() as tmp:
         root=Path(tmp)
         (root/"nubo-room-profiles.json").write_text(json.dumps({"rooms":[ROOM_PROFILE]}))
-        env={**os.environ,"NUBO_PUBLIC_URL":BASE,"NUBO_DATA_DIR":tmp,"NUBO_ADMIN_SESSION_SECRET":SECRET,
+        env={**os.environ,"NUBO_PUBLIC_URL":BASE,"NUBO_DATA_DIR":tmp,"NUBO_ADMIN_SESSION_SECRET":SECRET,"NUBO_ADMIN_GOOGLE_EMAIL":EMAIL,
+             "GOOGLE_CLIENT_ID":"offline","GOOGLE_CLIENT_SECRET":"offline",
              "NUBO_DESK_V5_ROLLOUT":"1.82V","PORT":str(PORT),"NUBO_BIND_HOST":"127.0.0.1"}
         server=subprocess.Popen(["node","scripts/start-next.cjs"],env=env)
         try:

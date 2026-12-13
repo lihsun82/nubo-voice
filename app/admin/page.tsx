@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import DeskAvatarControls from "./DeskAvatarControls";
 import AdminTools from "./AdminTools";
 import WebVoice from "./WebVoice";
 import DeskFaceSwitch from "./DeskFaceSwitch";
@@ -115,8 +116,8 @@ export default function AdminPage() {
   }, [session?.authenticated]);
 
   useEffect(() => {
-    if (!config || !["#web-voice", "#voice", "#desk-face"].includes(window.location.hash)) return;
-    const id = window.location.hash === "#desk-face" ? "desk-face" : "web-voice";
+    if (!config || !["#web-voice", "#voice", "#desk-face", "#desk-avatar"].includes(window.location.hash)) return;
+    const id = window.location.hash === "#desk-avatar" ? "desk-avatar" : window.location.hash === "#desk-face" ? "desk-face" : "web-voice";
     const frame = requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView());
     return () => cancelAnimationFrame(frame);
   }, [Boolean(config)]);
@@ -208,9 +209,13 @@ export default function AdminPage() {
             <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
               <a style={{ ...button, color: "#a7f3e8", background: "#153849", textDecoration: "none" }} href="#web-voice">X1 與網頁語音設定</a>
               <a style={{ ...button, textDecoration: "none" }} href="#desk-face">智慧迎賓設定</a>
+              <a style={{ ...button, textDecoration: "none" }} href="#desk-avatar">人形動態設定</a>
               <a style={{ ...button, textDecoration: "none" }} href="/">開啟 NUBO 首頁</a>
             </div>
             <AdminTools />
+            <section id="desk-avatar" style={{ ...card, scrollMarginTop: 12 }}>
+              <DeskAvatarControls buttonStyle={button} />
+            </section>
             <section id="desk-face" style={{ ...card, scrollMarginTop: 12 }}>
               <DeskFaceAutoWakeSwitch />
               <div style={{ height: 1, background: "#32496e", margin: "8px 0" }} />

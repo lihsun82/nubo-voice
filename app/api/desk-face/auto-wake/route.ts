@@ -2,16 +2,26 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAdminSession, getGuestDeviceSession, isSameOriginAdminWrite } from "@/lib/nubo-admin-auth";
 import { readAbsenceSeconds, saveAbsenceSeconds, validAbsenceSeconds, readDeskFaceAutoWakeEnabled, setDeskFaceAutoWakeEnabled } from "@/lib/nubo-desk-face-settings";
 
+import { readDeskAvatarSettings } from "@/lib/nubo-desk-avatar-settings";
+import type { DeskAvatarSettings } from "@/lib/nubo-desk-avatar";
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "private, no-store", Vary: "Cookie" };
-const reply = (enabled: boolean, status = 200, error?: string, pairedDesk = false, absenceSeconds = 6) =>
-  NextResponse.json({ enabled, pairedDesk, absenceSeconds, ...(error ? { error } : {}) }, { status, headers });
+const reply = (enabled: boolean, status = 200, error?: string, pairedDesk = false, absenceSeconds = 6, avatar?: DeskAvatarSettings) =>
+  NextResponse.json({ enabled, pairedDesk, absenceSeconds, avatar, ...(error ? { error } : {}) }, { status, headers });
 
 export async function GET(request: NextRequest) {
   const [device, admin] = await Promise.all([getGuestDeviceSession(request), getAdminSession(request)]);
   if (!admin && (!device || device.room !== null)) return reply(false, 403);
-  try { return reply(await readDeskFaceAutoWakeEnabled(), 200, undefined, device?.room === null, await readAbsenceSeconds()); }
+  try {
+    // A missing or damaged animation preference must never disable face detection.
+    const [enabled,seconds,avatar] = await Promise.all([
+      readDeskFaceAutoWakeEnabled(), readAbsenceSeconds(),
+      device?.room === null ? readDeskAvatarSettings().catch(() => undefined) : undefined,
+    ]);
+    return reply(enabled,200,undefined,device?.room === null,seconds,avatar);
+  }
   catch { return reply(false, 503, "無法讀取自動迎賓設定。"); }
 }
 

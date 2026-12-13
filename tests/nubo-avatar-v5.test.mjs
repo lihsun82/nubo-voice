@@ -60,3 +60,92 @@ test("activation requires a valid key and preserves subsequent staff overrides",
   unlinkSync(marker);writeFileSync(delay,"9");
   assert.match(run(process.env.NUBO_DESK_V5_KEY),/wake=false absence=9s/);
 });
+
+import {runInNewContext} from "node:vm";
+import {deskRenderer} from "../lib/nubo-desk-renderer.ts";
+import {deskAvatarDefaults,isDeskAvatarSettings} from "../lib/nubo-desk-avatar.ts";
+import {readDeskAvatarSettings,saveDeskAvatarSettings} from "../lib/nubo-desk-avatar-settings.ts";
+
+test("only genuine queries use the laptop, with speech, guest and hangup taking precedence",()=>{
+  const c=new DeskLipClock();
+  for(const action of ["guest_service_alert","end_voice_call","open_mobile_app","google_home_light","unknown"])
+    assert.equal(c.beginLookup(action,0),undefined);
+  const map=c.beginLookup("search_nearby",10);
+  assert.equal(c.sample(50,0,false).mode,"check");
+  assert.equal(c.sample(55,0,true,false).mode,"listen");
+  const stock=c.beginLookup("pms_check_availability",65);
+  map(80);
+  assert.equal(c.sample(1800,0,true).mode,"check");
+  stock(2000);
+  assert.equal(c.sample(2100,0,true).mode,"check");
+  assert.equal(c.sample(2130,.1,true).mode,"smile");
+  assert.equal(c.sample(2530,0,true).mode,"listen");
+  const news=c.beginLookup("research_now",2600);
+  c.guest();
+  news(3000);
+  assert.equal(c.sample(3100,0,true).mode,"listen");
+  const weather=c.beginLookup("get_weather",3200);
+  c.reset();
+  weather(3300);
+  assert.equal(c.sample(3400,0,false).mode,"listen");
+  c.beginLookup("get_guest_guide",3500)(3510);
+  assert.equal(c.sample(3800,0,false).mode,"check");
+  assert.equal(c.sample(5120,0,false).mode,"listen");
+  const stalled=c.beginLookup("travel_plan",5200);
+  assert.equal(c.sample(35200,0,true).mode,"listen");
+  stalled(35300);
+  assert.equal(c.sample(35400,0,true).mode,"listen");
+});
+
+test("only complete bounded visual preferences persist, no changes to face settings",async t=>{
+  const dir=mkdtempSync(join(tmpdir(),"avatar-settings-"));
+  const prior=process.env.NUBO_DATA_DIR;
+  process.env.NUBO_DATA_DIR=dir;
+  t.after(()=>{
+    if(prior===undefined) delete process.env.NUBO_DATA_DIR;
+    else process.env.NUBO_DATA_DIR=prior;
+    rmSync(dir,{recursive:true,force:true});
+  });
+  const d=await readDeskAvatarSettings();
+  assert.deepEqual(d,deskAvatarDefaults);
+  for(const invalid of [{mouthSpeed:0},{mouthSpeed:"80"},{mouthAmount:66},{laptop:1},{gestures:null},{enabled:true}]){
+    assert.equal(isDeskAvatarSettings({...d,...invalid}),false);
+    await assert.rejects(()=>saveDeskAvatarSettings({...d,...invalid}));
+  }
+  const updated={...d,mouthSpeed:65,mouthAmount:110,laptop:false,gestures:false};
+  await saveDeskAvatarSettings(updated);
+  assert.deepEqual(await readDeskAvatarSettings(),updated);
+  assert.equal(existsSync(join(dir,"nubo-desk-absence-seconds.json")),false);
+});
+
+test("renderer softens short pulses, retains timestamped closures and closes at stop",async()=>{
+  let tick,bind,ms=0,pose;
+  const parent={},port={postMessage(){}};
+  const ctx={
+    performance:{now:()=>ms},parent,requestAnimationFrame:fn=>{tick=fn},
+    canvas:{dataset:{},addEventListener(){}},addEventListener:(_,fn)=>{bind=fn},removeEventListener(){},
+    loadRenderer:async()=>p=>{pose=p},gesture:()=>[.1,5,3,1],ease:()=>1,blend:(_,p)=>p,
+    frame:(mode,t,c,l)=>({E:[0,0,0,l],T:[1,0,0,1],M:[.6,0,0,l],V:[0,0,0,0]}),
+    score:()=>0,trajectory:()=>({units:[{}],duration:1}),talkingPose:p=>{p.E[3]=0},
+  };
+  runInNewContext(deskRenderer,ctx);
+  bind({source:parent,data:"desk-v5-bind",ports:[port]});
+  await new Promise(r=>setImmediate(r));
+  const sample=(mode,level,speed,extra={})=>{
+    ms+=50;
+    port.onmessage({data:{mode,level,id:0,mouthSpeed:speed,...extra}});
+    tick(ms);
+    return pose.E[3];
+  };
+  const peaks=[100,80,60].map(speed=>{
+    assert.equal(sample("listen",0,speed),0);
+    const peak=sample("speak",.8,speed,{gestures:false});
+    assert.equal(pose.T[0],1);
+    assert.equal(sample("speak",.8,speed,{id:1,text:"媽",duration:500,elapsed:0}),0);
+    return peak;
+  });
+  assert.equal(peaks[0],.8);
+  assert.ok(peaks[0]>peaks[1]&&peaks[1]>peaks[2]);
+  assert.equal(sample("speak",.8,100,{mouthAmount:75}).toFixed(2),"0.60");
+  assert.equal(sample("listen",0,60),0);
+});

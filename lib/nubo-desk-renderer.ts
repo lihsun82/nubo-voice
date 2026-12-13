@@ -28,19 +28,47 @@ export const deskRenderer = String.raw`
         const level = fresh ? state.level : 0;
         const wanted = !fresh && state.mode !== "listen" ? "listen" : state.mode;
         if (ms-last < (wanted === "listen" ? 48 : 29)) return requestAnimationFrame(tick);
+        const dt = Math.min(80, Math.max(1,ms-last));
         last = ms;
         try {
-          if (mode !== wanted) { mode = wanted; prior = current; since = t; }
+          if (mode !== wanted) {
+            if (mode && (mode === "check" || wanted === "check") && canvas.animate) {
+              canvas.animate([{opacity:.58},{opacity:1}],{duration:150,easing:"ease-out"});
+            }
+            mode = wanted; prior = current; since = t;
+            canvas.dataset.mode = mode;
+          }
           const age = t-since;
           const pose = frame(mode, age, t, level, 0);
           if (mode === "speak" && age < 3.2) pose.T = gesture(age, 10);
-          if (level > 0 && plan && (mode === "smile" || mode === "speak")) {
+          const speaking = mode === "smile" || mode === "speak";
+          let contact = false;
+          if (level > 0 && plan && speaking) {
             const pos = (state.elapsed + Math.max(0,ms-updateAt))/1000;
-            if (pos <= plan.duration) talkingPose(pose,plan,pos,Math.min(1,.5+level*.8));
+            if (pos <= plan.duration) {
+              talkingPose(pose,plan,pos,Math.min(1,.5+level*.8));
+              contact = pose.E[3] === 0;
+            }
           }
+          if (speaking && state.gestures === false) pose.T = [1,0,0,pose.T[3]];
+          const previous = current;
           current = prior && age < .26 ? blend(prior,pose,ease(0,.26,age)) : pose;
-          current.E[3] = level > 0 ? pose.E[3] : 0;
           current.M = pose.M.slice(); current.V = pose.V.slice();
+          // Smooth aperture and articulation in real time. Never stretch the
+          // audio clock, replay an old phoneme or soften a planned lip seal.
+          const gain = (state.mouthAmount ?? 100)/100;
+          const tau = (100 - (state.mouthSpeed ?? 80))*2;
+          const move = tau > 0 && speaking && previous ? 1-Math.exp(-dt/(level ? tau : Math.min(tau,35))) : 1;
+          const approach = (from,to) => from + (to-from)*move;
+          const gap = level > 0 ? Math.min(.95,pose.E[3]*gain) : 0;
+          current.E[3] = contact ? 0 : approach(previous?.E[3] ?? 0, gap);
+          if (current.E[3] < .012) current.E[3] = 0;
+          if (speaking) {
+            current.M[3] = approach(previous?.M[3] ?? 0, Math.min(1,pose.M[3]*gain));
+            current.M[1] = approach(previous?.M[1] ?? 0, pose.M[1]);
+            current.M[0] = approach(previous?.M[0] ?? pose.M[0],pose.M[0]);
+            current.V = pose.V.map((v,i) => approach(previous?.V[i] ?? 0,v));
+          }
           render(current);
           if (!canvas.dataset.ready) { canvas.dataset.ready = "1"; port.postMessage("ready"); }
         } catch { return fail(); }
