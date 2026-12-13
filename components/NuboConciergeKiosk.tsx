@@ -250,6 +250,9 @@ export function NuboConciergeKiosk({
     };
     window.addEventListener("nubo:guest-config", changed);
     changed();
+    // Start the isolated renderer while the first settings poll is in flight.
+    // The server has already checked the signed cookie and enabled profile.
+    if (document.querySelector('main[data-paired-room="true"]')) setX1Visible(true);
     return () => window.removeEventListener("nubo:guest-config", changed);
   }, []);
 

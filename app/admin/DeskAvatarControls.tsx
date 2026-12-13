@@ -61,7 +61,7 @@ export default function DeskAvatarControls({buttonStyle}:{buttonStyle: CSSProper
   return <>
     <h3 style={{margin:0}}>NUBO Avatar V5 人形動態</h3>
     <p style={{margin:0,color:"#c6d7ec",lineHeight:1.65}}>
-      適用於智慧迎賓櫃檯與已配對的 X1 App（含客房）。只調整人形動作，客房不啟動鏡頭，聲線和語速維持原設定。
+      適用於智慧迎賓櫃檯、已配對的 X1 App 與已配對的客房瀏覽器。只調整人形動作，客房不啟動鏡頭，聲線和語速維持原設定。
     </p>
     <div style={{display:"grid",gap:18,gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,240px),1fr))"}}>
       {sliders.map(([key,label,max,minLabel,maxLabel])=>

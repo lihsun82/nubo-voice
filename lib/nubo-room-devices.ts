@@ -16,6 +16,7 @@ type SavedRoomDevice = {
   lastSeenAt: string;
   nativeVersion: string;
   runtimeVersion: string;
+  avatar?: "webgl" | "canvas" | "loading" | "retry" | "pending";
 };
 
 export type NuboRoomDeviceStatus = Omit<SavedRoomDevice, "id"> & {
@@ -33,6 +34,7 @@ export async function recordRoomDeviceHeartbeat(input: {
   roomNumber: string;
   userAgent: string;
   runtimeVersion: string;
+  avatar?: string | null;
 }) {
   const now = Date.now();
   const previous = lastWrites.get(input.id) || 0;
@@ -40,13 +42,24 @@ export async function recordRoomDeviceHeartbeat(input: {
   lastWrites.set(input.id, now);
   writeQueue = writeQueue.catch(() => undefined).then(async () => {
     const saved = await readJson<SavedRoomDevice[]>(FILE, []);
+    // Only store the display acknowledgement, never speech or camera data.
+    const a = input.avatar;
+    const avatar = a === "webgl" || a === "canvas" || a === "loading" || a === "retry" || a === "pending"
+      ? a : undefined;
     const next: SavedRoomDevice = {
+      avatar,
       id: input.id,
       roomNumber: input.roomNumber,
       lastSeenAt: new Date(now).toISOString(),
       nativeVersion: nativeVersion(input.userAgent),
       runtimeVersion: input.runtimeVersion,
     };
+    const previousDevice = saved.find(item => item.id === input.id);
+    if (!previousDevice || previousDevice.avatar !== avatar ||
+        previousDevice.runtimeVersion !== input.runtimeVersion ||
+        now - Date.parse(previousDevice.lastSeenAt) > ONLINE_MS) {
+      console.info("[room-avatar] room=%s display=%s", input.roomNumber, avatar ?? "unreported");
+    }
     await writeJson(FILE, [
       ...saved.filter((item) => item.id !== input.id),
       next,

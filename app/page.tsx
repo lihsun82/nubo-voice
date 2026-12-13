@@ -35,7 +35,7 @@ export default async function HomePage() {
   const profile = resolveNuboVoiceProfile(Boolean(room?.enabled), config?.voiceProfile ?? null);
   const voiceRoom = room?.enabled && profile.engine === "openai" ? room.roomNumber : undefined;
   return (
-    <main className="shell nubo-guest-shell nubo-concierge-shell">
+    <main className="shell nubo-guest-shell nubo-concierge-shell" data-paired-room={room?.enabled || undefined}>
       <NuboGuestConfigRuntime wakeEnabled={Boolean(deskFaceAutoWakeEnabled && liveTarget)} />
       <NuboSmartNoiseRuntime />
       <NuboAudioPrimeGuard />

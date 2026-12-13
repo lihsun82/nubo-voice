@@ -32,7 +32,9 @@ export async function GET(request: NextRequest) {
   const [config, shared, wake, x1Avatar] = await Promise.all([
     readGuestConfig(), !device || device.room ? readWebVoice() : null,
     device?.room === null ? readDeskFaceAutoWakeEnabled().then(async allowed => allowed && (await readWebVoice()).settings.enabled).catch(() => null) : false,
-    device && request.headers.get("x-nubo-surface") === "x1"
+    // The signed room pairing also covers Chrome, PWA and older X1 shells.
+    // The room below must be enabled before we return anything to the client.
+    device && (device.room || request.headers.get("x-nubo-surface") === "x1")
       ? readDeskAvatarSettings().catch(() => deskAvatarDefaults) : undefined,
   ]);
   const sharedRevision = shared?.revision ?? 0;
@@ -54,6 +56,7 @@ export async function GET(request: NextRequest) {
       id: device.id,
       roomNumber: room.roomNumber,
       userAgent: request.headers.get("user-agent") || "",
+      avatar: request.headers.get("x-nubo-avatar"),
       runtimeVersion,
     });
   } catch (error) {

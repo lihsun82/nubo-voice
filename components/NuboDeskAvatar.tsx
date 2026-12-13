@@ -17,15 +17,35 @@ type Props = {
 
 export function NuboDeskAvatar({ player, feed, children, preferences, onChecking, x1 = false, legacyAudio = false }: Props) {
   const frame = useRef<HTMLIFrameElement>(null);
+  const failures = useRef(0);
   const [state,setState] = useState<"init"|"loading"|"ready"|"fallback">("init");
   useEffect(() => {
-    const preferOrb = new URLSearchParams(location.search).get("avatar") === "orb";
+    // The desk has an explicit rollback URL. A paired room always requests V5.
+    const preferOrb = !x1 && new URLSearchParams(location.search).get("avatar") === "orb";
     setState(preferOrb ? "fallback" : "loading");
-  }, []);
+    return () => { if (x1) delete document.documentElement.dataset.nuboAvatar; };
+  }, [x1]);
+
+  useEffect(() => {
+    if (!x1 || state !== "fallback") return;
+    document.documentElement.dataset.nuboAvatar = "retry";
+    const retry = () => {
+      if (!document.hidden && navigator.onLine !== false) setState("loading");
+    };
+    const timer = window.setInterval(retry, Math.min(60000, 3000 * 2 ** Math.min(failures.current++,5)));
+    window.addEventListener("online",retry);
+    document.addEventListener("visibilitychange",retry);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("online",retry);
+      document.removeEventListener("visibilitychange",retry);
+    };
+  }, [state,x1]);
 
   const active = state === "ready" || state === "loading";
   useEffect(() => {
     if (!active) return;
+    if (x1) document.documentElement.dataset.nuboAvatar = "loading";
     const iframe = frame.current;
     if (!iframe || typeof MessageChannel !== "function") { setState("fallback"); return; }
     const {port1,port2} = new MessageChannel();
@@ -136,7 +156,9 @@ export function NuboDeskAvatar({ player, feed, children, preferences, onChecking
     };
     port1.onmessage = ({data}) => {
       if (closed) return;
-      if (data === "ready" && !raf) {
+      if ((data === "ready" || data === "canvas-ready") && !raf) {
+        if (x1) document.documentElement.dataset.nuboAvatar = data === "ready" ? "webgl" : "canvas";
+        failures.current = 0;
         clearTimeout(timeout); setState("ready");
         raf = requestAnimationFrame(update);
       } else if (data === "failed") fallback();
@@ -170,7 +192,11 @@ export function NuboDeskAvatar({ player, feed, children, preferences, onChecking
     };
   },[active,feed,player,preferences,onChecking,x1,legacyAudio]);
   return <>
-    {state !== "ready" && children}
+    {state !== "ready" && (x1
+      ? <span style={{display:"grid",placeItems:"center",height:"100%",color:"#c3cfde",fontSize:15}}>
+          {state === "fallback" ? "人形重新連線中，語音仍可使用" : "NUBO 載入中…"}
+        </span>
+      : children)}
     {active && <iframe title="NUBO Avatar V5" ref={frame} sandbox="allow-scripts"
       tabIndex={-1} data-avatar={state} referrerPolicy="no-referrer"
       style={{display:"block",position:"absolute",inset:0,width:"100%",height:"100%",

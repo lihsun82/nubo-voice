@@ -115,7 +115,9 @@ export function NuboGuestConfigRuntime({ wakeEnabled = false }: { wakeEnabled?: 
 
     const syncVisuals = (x1Avatar?: NuboGuestRuntimeConfig["x1Avatar"]) => {
       const current = getNuboGuestConfigSnapshot();
-      if (JSON.stringify(current.x1Avatar) === JSON.stringify(x1Avatar)) return;
+      const paired = document.querySelector("main[data-paired-room]");
+      if (!x1Avatar && paired) paired.removeAttribute("data-paired-room");
+      else if (JSON.stringify(current.x1Avatar) === JSON.stringify(x1Avatar)) return;
       setNuboGuestConfigSnapshot({ ...current, x1Avatar });
       window.dispatchEvent(new Event("nubo:guest-config"));
     };
@@ -127,7 +129,10 @@ export function NuboGuestConfigRuntime({ wakeEnabled = false }: { wakeEnabled?: 
           (/Android\b[^)]*;\s*wv\)/i.test(navigator.userAgent) &&
             /^android-v\d+$/i.test(new URLSearchParams(location.search).get("native") ?? ""));
         const response = await fetch("/api/guest-config", {
-          headers: x1 ? { "X-Nubo-Surface": "x1" } : undefined,
+          headers: {
+            ...(x1 ? { "X-Nubo-Surface": "x1" } : {}),
+            "X-Nubo-Avatar": document.documentElement.dataset.nuboAvatar ?? "pending",
+          },
           cache: "no-store",
           credentials: "same-origin",
         });

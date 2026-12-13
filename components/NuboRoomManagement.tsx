@@ -11,6 +11,7 @@ type RoomDeviceStatus = {
   lastSeenAt: string;
   nativeVersion: string;
   runtimeVersion: string;
+  avatar?: "webgl" | "canvas" | "loading" | "retry" | "pending";
   online: boolean;
 };
 const blank = (roomNumber = ""): Draft => ({
@@ -70,7 +71,11 @@ export default function NuboRoomManagement() {
   function deviceLabel(device?: RoomDeviceStatus) {
     if (!device) return "尚未偵測到房內 X1";
     const label = device.nativeVersion.startsWith("NUBO-") ? "X1" : "Web 裝置";
-    if (device.online) return `${label} 已連線 · ${device.nativeVersion}`;
+    const display = device.avatar === "webgl" ? "V5 人形已載入"
+      : device.avatar === "canvas" ? "V5 人形已載入（相容模式）"
+      : device.avatar === "retry" ? "人形載入失敗，重試中"
+      : device.avatar === "loading" ? "人形載入中" : "尚未回報畫面";
+    if (device.online) return `${label} 已連線 · ${device.nativeVersion} · ${display}`;
     const last = new Date(device.lastSeenAt);
     return `${label} 離線 · 最後上線 ${Number.isFinite(last.getTime()) ? last.toLocaleString("zh-TW", { hour12: false }) : "時間未知"}`;
   }

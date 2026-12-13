@@ -61,7 +61,9 @@ def login(context, name, claims, lifetime=300):
 
 
 def page_for(browser, room=None, owner=False):
-    page = browser.new_page(viewport={"width": 390, "height": 844}, locale="zh-TW", service_workers="block")
+    # Block off-origin requests below. Playwright's service_workers="block"
+    # injects a navigator.serviceWorker read into sandboxed avatar frames.
+    page = browser.new_page(viewport={"width": 390, "height": 844}, locale="zh-TW")
     page.set_default_timeout(10000)
     if room is not None:
         login(page.context, "nubo_guest_device", {"id": "local-device", "room": room})
@@ -106,7 +108,7 @@ def run(browser, folder):
     cfg = tablet.request.get(BASE + "/api/guest-config").json()
     assert cfg["room"]["roomNumber"] == "201" and cfg["voiceProfile"]["voice"] == "cedar"
     tablet.add_init_script(f"""
-      if (!sessionStorage.getItem('nubo_guest_config_seen_v1')) {{
+      if (window.top === window && !sessionStorage.getItem('nubo_guest_config_seen_v1')) {{
         sessionStorage.setItem('nubo_openai_voice_access_v1', 'discard-this-old-trial-value');
         sessionStorage.setItem('nubo_guest_config_seen_v1', '{cfg["revision"]}');
         localStorage.setItem('nubo_voice_profile_v2', JSON.stringify({{engine:'gemini', voice:'Leda'}}));
@@ -158,6 +160,7 @@ def run(browser, folder):
         }""")
     front.add_init_script("WebSocket.prototype.send = function(s){window.testSetup = JSON.parse(s)}")
     front.reload(wait_until="networkidle")
+    front.wait_for_function("document.documentElement.dataset.nuboRoom === 'front-desk'")
     assert gemini_voice(front) == "Leda"
     print("PASS front desk ignores room query and keeps Gemini Leda", flush=True)
 

@@ -2,7 +2,14 @@
 // loadRenderer, frame, blend, trajectory, score, talkingPose and gesture.
 export const deskRenderer = String.raw`
 (() => {
-  const renderer = loadRenderer().catch(() => null);
+  let surface=canvas;
+  const renderer = loadRenderer().catch(async () => {
+    if (typeof loadV5Canvas !== "function") return null;
+    // Browsers cannot reuse a partially created GL canvas as a 2D one.
+    surface=canvas.cloneNode(false);
+    canvas.replaceWith(surface);
+    return loadV5Canvas(surface);
+  }).catch(() => null);
   function bind(event) {
     if (event.source !== parent || event.data !== "desk-v5-bind" || !event.ports[0]) return;
     removeEventListener("message", bind);
@@ -10,7 +17,7 @@ export const deskRenderer = String.raw`
     let failed = false, current = null, prior = null, mode = "", since = 0, deskUntil = 0;
     let plan = null, planId = -1, last = 0, updateAt = 0, state = {mode:"listen",level:0};
     const fail = () => { if (!failed) port.postMessage("failed"); failed = true; };
-    canvas.addEventListener("webglcontextlost", fail);
+    canvas.addEventListener("webglcontextlost", () => { if (surface === canvas) fail(); });
     port.onmessage = ({data}) => {
       state = data;
       updateAt = performance.now();
@@ -39,12 +46,12 @@ export const deskRenderer = String.raw`
         last = ms;
         try {
           if (mode !== wanted) {
-            if (mode && (mode === "check" || wanted === "check") && canvas.animate) {
-              canvas.animate([{opacity:.58},{opacity:1}],{duration:150,easing:"ease-out"});
+            if (mode && (mode === "check" || wanted === "check") && surface.animate) {
+              surface.animate([{opacity:.58},{opacity:1}],{duration:150,easing:"ease-out"});
             }
             mode = wanted; prior = current; since = t;
             deskUntil = mode === "check" ? performance.now() + (state.laptopMs || 0) : 0;
-            canvas.dataset.mode = mode;
+            surface.dataset.mode = mode;
           }
           const age = t-since;
           const pose = frame(mode, age, t, level, 0);
@@ -87,7 +94,11 @@ export const deskRenderer = String.raw`
             current.V = pose.V.map((v,i) => approach(previous?.V[i] ?? 0,v));
           }
           render(current);
-          if (!canvas.dataset.ready) { canvas.dataset.ready = "1"; port.postMessage("ready"); }
+          if (!surface.dataset.ready) {
+            surface.dataset.ready = "1";
+            surface.dataset.renderer = surface === canvas ? "webgl" : "canvas";
+            port.postMessage(surface === canvas ? "ready" : "canvas-ready");
+          }
         } catch { return fail(); }
         requestAnimationFrame(tick);
       }

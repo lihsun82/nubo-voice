@@ -321,7 +321,7 @@ def run(browser, directory):
     button = page.locator("[data-nubo-web-call] .nubo-kiosk-dock .nubo-phone-button")
     button.wait_for()
     def tap_orb(client):
-        box = client.locator(".nubo-kiosk-orb").bounding_box()
+        box = client.locator(".nubo-kiosk-orb-action").bounding_box()
         client.mouse.click(box["x"] + box["width"]/2, box["y"] + box["height"]/2)
     tap_orb(page)
     page.wait_for_timeout(650)
@@ -329,7 +329,7 @@ def run(browser, directory):
     assert not page.evaluate("!!window.localMic")
     assert not (directory/"settings").exists()
     for client in (page, guest):
-        assert "1.73V" in client.locator(".nubo-release-entry").inner_text()
+        assert "1.87V" in client.locator(".nubo-release-entry").inner_text()
     def pick(client,code):
         client.locator(".nubo-kiosk-language > button").click()
         menu=client.locator("#nubo-kiosk-language-options")
