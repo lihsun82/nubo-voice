@@ -16,7 +16,8 @@ import { NuboDeskFaceWake } from "@/components/NuboDeskFaceWake";
 import { liveDisplayLanguage, liveReplyLanguage } from "@/lib/nubo-live-language";
 import { createLiveFarewellGate } from "@/lib/nubo-live-farewell";
 import { startLiveCall } from "@/lib/nubo-live-connection";
-import { roomYouTube } from "@/lib/nubo-room-youtube";
+import { roomHasMusic, roomYouTube } from "@/lib/nubo-room-youtube";
+import { roomMusicTurn } from "@/lib/nubo-room-music-turn";
 import { webVoiceTools } from "@/lib/nubo-live-tools";
 import { notifyNuboVoicePhase, syncNuboLivePlaybackPhase } from "@/lib/nubo-voice-phase";
 import { loadGuestBookingLink, useGuestBookingPage } from "@/lib/use-guest-booking-page";
@@ -105,6 +106,8 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
       if (!stopping) active.current?.();
     });
 
+    const music=roomMusicTurn(()=>roomHasMusic(room) && !stopping,
+      ({name,args})=>roomYouTube(name,args));
     const bookingLink = loadGuestBookingLink();
     const recentAlerts = new Map<string, number>();
 
@@ -163,12 +166,14 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
         setGuestCaption(speaker === "guest");
         setTranscript(words);
         if (speaker === "guest") {
+          if(room) music.input(delta);
           farewell.input(delta);
           // Update on clear fragments. Keep the question/history flush timer independent.
           const reply = liveReplyLanguage(words);
           if (reply) reportNuboKioskSpeech(words, undefined, liveDisplayLanguage(reply));
           handoff.guestTranscript(words);
         } else {
+          if(room) music.reply();
           handoff.replyTranscript(delta);
           if (!player.paused) handoff.spoken();
         }
@@ -184,7 +189,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
             Object.keys(args).some(key => !Object.hasOwn(definition.parameters.properties, key))) {
           return { ok: false, error: "tool_unavailable" };
         }
-        if (name === "open_youtube" || name === "control_youtube") return roomYouTube(name, args);
+        if (name === "open_youtube" || name === "control_youtube") return music.execute(name, args);
         if (name === "end_voice_call") return { ok: await farewell.confirm(args.utterance) };
         if (name === "search_nearby") return showNearby(args.query, args.location);
         if (name === "get_guest_guide") {
@@ -233,6 +238,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
       },
       finished(message, useBackup) {
         stopping = true;
+        music.dispose();
         farewell.dispose();
         clearTimeout(flushTimer);
         avatar.current?.reset();
@@ -256,6 +262,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
     liveCall.current = stop;
     active.current = () => {
       stopping = true;
+      music.dispose();
       avatar.current?.reset();
       farewell.dispose();
       clearTimeout(flushTimer);

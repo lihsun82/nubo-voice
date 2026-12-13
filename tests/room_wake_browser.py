@@ -138,12 +138,28 @@ def run(b,root):
                 change(toggle)
                 wait("busy")
                 assert p.evaluate("mic.readyState==='live' && tracks.every(t=>t.readyState==='ended')")
-            phone.click()
+            # The guest can ask a hotel question before giving the command.
+            p.evaluate("""cmd=>{
+              const sayPart=(role,delta)=>chan.onmessage({data:JSON.stringify({
+                type:"session."+role+"_transcript.delta",delta})});
+              sayPart("input","退房時間是幾點？");
+              sayPart("output","上午十一點。");
+              sayPart("input",cmd);
+            }""","音樂繼續播放" if k==1 else "換歌曲")
+            if k==1:
+                p.wait_for_timeout(1550)
+            else:
+                yt.get_by_text("Track 22222222222").wait_for()
+            peer.evaluate("other.getSenders()[0].track.enabled=true")
+            p.locator('.nubo-kiosk-stage[data-phase=speaking]').wait_for(timeout=6000)
+            p.wait_for_timeout(650)
+            peer.evaluate("other.getSenders()[0].track.enabled=false")
             wait("ready")
             assert p.evaluate("mic.readyState==='ended' && tracks.at(-1).readyState==='live'")
             yt.get_by_text("播放中",exact=True).wait_for()
             assert p.evaluate("!openAtPlay.includes(true)")
-            print("PASS spoken keyword while playing, pause, one call, hangup and automatic re-arm",k)
+            assert p.evaluate("started.at(-1)[0]")==("11111111111" if k==1 else "22222222222")
+            print("PASS wake during playback, question and transcript command, mic off before music, re-arm",k)
     admin.locator("select").select_option(label="有人嗎")
     change(admin.get_by_text("儲存待機與喚醒詞",exact=True))
     # Real calls renew the device cookie as Secure. Use the browser's localhost

@@ -53,11 +53,18 @@ export function NuboRoomYouTube({room,language,inCall,hangUp}:Props) {
   const [query,setQuery] = useState("");
   const [track,setTrack] = useState<Track|null>(null);
   const [status,setStatus] = useState<Status>("idle");
+  const [miss,setMiss] = useState(false);
   const host = useRef<HTMLDivElement>(null);
   const copy = labels[language];
 
   useEffect(() => {
     let job: AbortController|undefined, player: Player|undefined;
+    let pending: AbortController|undefined, channel="";
+    let recent: Track[]=[];
+    function cancelSearch() {
+      pending?.abort();
+      pending=undefined;
+    }
     let talking=call.current.inCall, playWhenIdle=false, title="";
     const intro=roomIntro(()=>{
       if(talking && playWhenIdle && job) call.current.hangUp?.();
@@ -73,6 +80,9 @@ export function NuboRoomYouTube({room,language,inCall,hangUp}:Props) {
       setStatus(value);
     };
     function clear() {
+      cancelSearch();
+      setMiss(false);
+      recent=[]; channel="";
       job?.abort(); job=undefined;
       window.clearTimeout(watchdog);
       ready=false; pauseRequested=false; title="";
@@ -108,9 +118,9 @@ export function NuboRoomYouTube({room,language,inCall,hangUp}:Props) {
       if(talking) return;
       talking=true;
       // A search from a previous call must not hang up this new one.
-      if (job && !player && (state==="searching" || state==="loading")) {
-        clear();
-        return;
+      if (pending) {
+        cancelSearch();
+        if (!player) { clear();return; }
       }
       if (job && !pauseRequested && (state==="playing" || state==="loading")) {
         playWhenIdle=true;
@@ -132,11 +142,13 @@ export function NuboRoomYouTube({room,language,inCall,hangUp}:Props) {
     window.addEventListener("nubo-voice-phase",phase);
     async function receive(cmd:MediaCommand,byVoice=false):Promise<MediaResult> {
       if(cmd.action==="stop"){
-        const active=!!job;
+        const active=!!(job || pending);
         clear(); setQuery("");
         return {ok:active,status:active?"stopped":"inactive"};
       }
-      if(cmd.action!=="play"){
+      if(cmd.action!=="play" && cmd.action!=="next"){
+        cancelSearch();
+        setMiss(false);
         if(!job || state==="failed" || state==="notFound") return {ok:false,status:"inactive"};
         pauseRequested=cmd.action==="pause";
         try {
@@ -146,33 +158,55 @@ export function NuboRoomYouTube({room,language,inCall,hangUp}:Props) {
             if (ready && player) player.pauseVideo();
           } else if (player) schedule(byVoice);
         } catch { return {ok:false,status:"unavailable"}; }
-        return {ok:true,status:pauseRequested?"pause_requested":"resume_requested"};
+        return {ok:true,status:pauseRequested?"pause_requested":"resume_requested",title};
       }
-      if (lastQuery===cmd.query && Date.now()-started<2200 && (state==="searching" || state==="loading" || state==="playing")) {
+      const next=cmd.action==="next";
+      if(next && !recent.length) return {ok:false,status:"inactive"};
+      const query=cmd.action==="play" ? cmd.query :
+        ((channel.replace(/\s*-\s*Topic$/i,"").trim() || lastQuery) + " 熱門歌曲").slice(0,160);
+      if (!next && lastQuery===query && Date.now()-started<2200 &&
+          (state==="searching" || state==="loading" || state==="playing")) {
         return {ok:true,status:state,...(title ? {title} : {})};
       }
-      clear();
-      const current=job=new AbortController();
+      // Keep the paused iframe and its exact position until a replacement is available.
+      cancelSearch();
+      setMiss(false);
+      intro.cancel();
+      const previous=next ? recent : undefined;
+      const current=pending=new AbortController();
       const {signal}=current;
-      lastQuery=cmd.query; started=Date.now();
-      show("searching");
-      const timeout=window.setTimeout(()=>{ if(!signal.aborted) { clear(); show("notFound"); } },26000);
+      if(!player) {lastQuery=query;started=Date.now();show("searching");}
+      function missed(){
+        if (pending!==current) return;
+        cancelSearch();
+        if(player) setMiss(true);
+        else show("notFound");
+      }
+      const timeout=window.setTimeout(missed,26000);
       signal.addEventListener("abort",()=>window.clearTimeout(timeout),{once:true});
       try {
         const response=await fetch("/api/room-youtube",{
           method:"POST",cache:"no-store",credentials:"same-origin",signal,
           headers:{"Content-Type":"application/json","X-Nubo-Voice-Room":room},
-          body:JSON.stringify({query:cmd.query}),
+          body:JSON.stringify({query,previous}),
         });
         const item=await response.json();
         if (!response.ok || !item.ok || !/^[\w-]{11}$/.test(item.videoId)) throw Error();
-        window.clearTimeout(timeout);
         if(signal.aborted) return {ok:false,status:"cancelled"};
-        title=String(item.title || cmd.query).slice(0,180);
-        setTrack({videoId:item.videoId,title});
-        show("loading");
         const yt=await youtubeAPI(signal);
         if(signal.aborted || !host.current) return {ok:false,status:"cancelled"};
+        if(!yt?.Player && player) throw Error("player_unavailable");
+        window.clearTimeout(timeout);
+        pending=undefined;
+        clear();
+        job=current;
+        lastQuery=query; started=Date.now();
+        title=String(item.title || query).slice(0,180);
+        channel=String(item.channel||"").slice(0,100);
+        const picked={videoId:item.videoId,title};
+        recent=[picked,...(previous??[])].slice(0,8);
+        setTrack(picked);
+        show("loading");
         if(!yt?.Player) { show("failed");return {ok:false,status:"use_video_link"}; }
         const node=document.createElement("div");
         host.current.replaceChildren(node);
@@ -224,12 +258,13 @@ export function NuboRoomYouTube({room,language,inCall,hangUp}:Props) {
       } catch {
         if(signal.aborted) return {ok:false,status:"cancelled"};
         window.clearTimeout(timeout);
-        show(ready || host.current?.childElementCount ? "failed":"notFound");
+        if(pending===current) missed();
+        else show("failed");
         return {ok:false,status:"unavailable"};
       }
     }
-    const unbind=bindRoomYouTube(room,receive);
-    const hidden=()=>{if(document.hidden && job) void receive({action:"pause"});};
+    const unbind=bindRoomYouTube(room,receive,()=>!!player && !!job && state!=="failed" && state!=="ended");
+    const hidden=()=>{if(document.hidden) { if(job) void receive({action:"pause"}); else if(pending) clear(); }};
     document.addEventListener("visibilitychange",hidden);
     window.addEventListener("pagehide",clear);
     return ()=>{
@@ -257,6 +292,7 @@ export function NuboRoomYouTube({room,language,inCall,hangUp}:Props) {
         onChange={e=>setQuery(e.target.value)}/>
       <button type="submit" disabled={!query.trim()}>{copy[1]}</button>
     </form>
+    {miss && <span role="status">{copy[messages.notFound]}</span>}
     {track && <strong dir="auto">{track.title}</strong>}
     <div ref={host} hidden={!track} className={styles.video} />
     {status!=="idle" && <div className={styles.controls}>

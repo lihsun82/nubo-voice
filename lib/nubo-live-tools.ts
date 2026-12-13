@@ -55,10 +55,10 @@ export function webVoiceTools(room: { lightEnabled: boolean; weatherEnabled: boo
     }, ["intent", "transcript"]),
     ...(!room || room.weatherEnabled ? [tool("get_weather", "查天氣。", { location: text })] : []),
     ...(room?.musicEnabled ? [
-      tool("open_youtube", "旅客明確要求播放或換歌時，在本房播放 YouTube。query 只傳歌名、歌手、曲風或影片名稱，不傳個資。沒有指定內容時先問想聽什麼。",
+      tool("open_youtube", "只用於指定歌曲、歌手、曲風或影片的點播或換歌。query 不傳個資。續播或未指定曲目的換歌用 control_youtube。",
         { query: text }, ["query"]),
-      tool("control_youtube", "控制本房 YouTube。暫停用 pause，繼續用 resume，停止或關閉影片用 stop。繼續播放成功後僅簡短確認，交由裝置結束通話。",
-        { action: { type: "string", enum: ["pause", "resume", "stop"] } }, ["action"]),
+      tool("control_youtube", "控制本房 YouTube。繼續播放音樂、接著播用 resume（原曲原位置）。換一首、換歌、下一首用 next。暫停用 pause，停止用 stop。續播或換歌成功後簡短確認。",
+        { action: { type: "string", enum: ["pause", "resume", "next", "stop"] } }, ["action"]),
     ] : []),
     ...(room?.lightEnabled ? [tool("google_home_light", "僅控制本房已綁定的燈。", {
       action: { type: "string", enum: ["on", "off"] },

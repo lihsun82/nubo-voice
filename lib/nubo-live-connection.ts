@@ -1,6 +1,7 @@
 import { monitorLivePlayback, type VoiceGap } from "./nubo-live-playback";
 import { playLiveDial } from "./nubo-call-tones";
 import type { NuboKioskLanguage, LanguagePreference } from "./nubo-kiosk-language";
+import { roomHasMusic } from "./nubo-room-youtube";
 import { getNuboGuestConfigSnapshot } from "./nubo-guest-features";
 
 function gatherIce(peer: RTCPeerConnection, signal: AbortSignal) {
@@ -236,7 +237,7 @@ export function startLiveCall(call: LiveCall) {
       method: "POST", cache: "no-store", redirect: "error", signal: abort.signal,
       headers: { "Content-Type": "application/json", "X-Nubo-Web-App": "1",
         ...(room ? { "X-Nubo-Voice-Room": room } : {}) },
-      body: JSON.stringify({ sdp: pc.localDescription?.sdp, language }),
+      body: JSON.stringify({ sdp: pc.localDescription?.sdp, language, ...(roomHasMusic(room) ? {hasRoomTrack:true} : {}) }),
     });
     if (!response.ok) {
       if ([401, 403].includes(response.status)) return finish("請重新登入或確認客房配對。");

@@ -15,11 +15,17 @@ global.fetch=async (input, init)=>{
  if(url.hostname==="api.openai.com" && url.pathname==="/v1/live/sessions"){
    const {session}=JSON.parse(init.body);
    fs.writeFileSync(dir+"/tools",JSON.stringify(session.delegation.responses.tools.map(x=>x.name)));
+   fs.writeFileSync(dir+"/track",String(session.instructions.includes("本房播放器仍保留上一首歌曲")));
    return Response.json({session:{},transport:{type:"webrtc",sdp:fs.readFileSync(dir+"/answer","utf8")}});
  }
  if(url.hostname!=="www.googleapis.com")throw Error("offline");
  const q=url.searchParams.get("q"), name=q||url.searchParams.get('id');
  if(q==="slow") await new Promise(r=>setTimeout(r,2200));
+ if(q==="missing")return Response.json({items:[]});
+ if(q?.startsWith("Test 熱門") || name.includes(",")){
+  const ids=q?["22222222222","55555555555","66666666666"]:name.split(",");
+  return Response.json({items:ids.map(id=>({id:q?{videoId:id}:id,snippet:{title:"Track "+id,channelTitle:"Test"},status:{embeddable:true}}))});
+ }
  const id=q?({first:"11111111111",second:"22222222222",blocked:"33333333333",refused:"44444444444"}[q]||"55555555555"):name;
  const snippet={title:"Track "+id,channelTitle:"Test"};
  return Response.json({items:[{id:q?{videoId:id}:id,snippet,status:{embeddable:true}}]});
@@ -28,7 +34,7 @@ global.fetch=async (input, init)=>{
 PLAYER = """
 window.started=[]; window.openAtPlay=[];window.ytDestroyed=[]; window.YT={Player:class {
  constructor(node,opts){
-  this.opts=opts;this.id=opts.videoId;this.sound=false;
+  this.opts=opts;this.id=opts.videoId;this.sound=false;window.testPlayer=this;
   this.f=document.createElement('iframe');this.f.title="Test player";node.replaceWith(this.f);
   setTimeout(()=>opts.events.onReady({target:this}),15);
  }
@@ -114,13 +120,17 @@ def run(b,root):
     call("open_youtube",{"query":"second"},"late")
     p.wait_for_timeout(450)
     assert p.evaluate("started.length===1 && closes===1")
+    p.evaluate("testPlayer.position=67")
     connect(2)
+    assert (root/'track').read_text()=="true"
     panel.get_by_text("已暫停",exact=True).wait_for()
-    p.evaluate("say('input','請問退房時間？')")
-    phone.click()
+    p.evaluate("say('input','請問退房時間？'); say('output','上午十一點。');say('input','音樂繼續');say('input','撥放。')")
+    p.wait_for_timeout(1520)
+    intro(2)
+    assert p.evaluate("testPlayer.position===67 && !ytDestroyed.length")
     panel.get_by_text("播放中",exact=True).wait_for()
     assert p.evaluate("mic.readyState==='ended' && closes===2 && started.length===2")
-    print("PASS stale commands ignored, tap-to-talk pauses music, hangup resumes it")
+    print("PASS after a question, exact spoken resume uses the same iframe at 67s even without a tool event")
     connect(3)
     call("control_youtube",{"action":"pause"},"t2")
     panel.get_by_text("已暫停",exact=True).wait_for()
@@ -128,10 +138,12 @@ def run(b,root):
     p.wait_for_function("closes===3 && mic.readyState==='ended'")
     assert p.evaluate("started.length===2")
     connect(4)
+    p.evaluate("say('input','繼續播放音樂')")
     call("control_youtube",{"action":"resume"},"t3")
     intro(4)
     panel.get_by_text("播放中",exact=True).wait_for()
     connect(5)
+    p.evaluate("say('input','請問附近有超商嗎？');say('output','有的。');say('input','換成第二首')")
     call("open_youtube",{"query":"second"},"t4")
     panel.get_by_text("Track 22222222222").wait_for()
     panel.locator("iframe").wait_for()
@@ -139,9 +151,21 @@ def run(b,root):
     panel.get_by_text("播放中",exact=True).wait_for()
     assert p.evaluate("ytDestroyed.includes('11111111111') && started.at(-1)[0]==='22222222222'")
     connect(6)
-    call("control_youtube",{"action":"stop"},"t5")
+    p.evaluate("say('input','下一首。')")
+    call("control_youtube",{"action":"next"},"t5")
+    call("open_youtube",{"query":"下一首"},"duplicate")
+    panel.get_by_text("Track 55555555555").wait_for()
+    intro(6)
+    panel.get_by_text("播放中",exact=True).wait_for()
+    assert p.evaluate("started.length===5 && started.at(-1)[0]==='55555555555'")
+    connect(7)
+    call("open_youtube",{"query":"missing"},"missing")
+    panel.get_by_text("找不到可播放的影片，請換個名稱",exact=True).wait_for()
+    assert p.evaluate("mic.readyState==='live' && testPlayer.id==='55555555555' && !ytDestroyed.includes(testPlayer.id)")
+    print("PASS unspecified next skips original and duplicate commands, failed replacement keeps paused track")
+    call("control_youtube",{"action":"stop"},"t6")
     panel.locator('iframe').wait_for(state="detached")
-    assert p.evaluate("mic.readyState==='live' && closes===5 && cameraCalls===0 && !openAtPlay.includes(true)")
+    assert p.evaluate("mic.readyState==='live' && closes===6 && cameraCalls===0 && !openAtPlay.includes(true)")
     print("PASS pause stays paused, resume and replacement auto-close calls, stop cancels playback")
     def type_title(q):
         panel.locator("input").fill(q)
@@ -165,7 +189,7 @@ def run(b,root):
     p.wait_for_timeout(2500)
     assert not panel.locator("iframe").count()
     assert p.evaluate("cameraCalls===0 && started.at(-1)[0]==='33333333333'")
-    assert p.evaluate("mic.readyState==='ended' && closes===6 && !openAtPlay.includes(true)")
+    assert p.evaluate("mic.readyState==='ended' && closes===7 && !openAtPlay.includes(true)")
     print("PASS manual playback from an active call also releases microphone")
     type_title("first")
     panel.get_by_text("播放中",exact=True).wait_for()

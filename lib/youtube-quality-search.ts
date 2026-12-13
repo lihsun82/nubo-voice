@@ -219,9 +219,11 @@ function uniqueApiKeys() {
   );
 }
 
+type OmitTrack = (id:string, title:string)=>boolean;
 async function searchWithYouTubeDataApi(
   query: string,
   apiKey: string,
+  omit?: OmitTrack,
 ): Promise<YouTubeSearchResult> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 8_000);
@@ -292,6 +294,7 @@ async function searchWithYouTubeDataApi(
     }
 
     const selected = candidates
+      .filter(item=>!omit?.(item.id ?? "",item.snippet?.title ?? ""))
       .map((item, index) => ({
         item,
         score: scoreVideo(query, item) - index * 0.8,
@@ -397,6 +400,7 @@ async function validateWithOEmbed(
 
 async function searchWithGeminiGrounding(
   query: string,
+  omit?: OmitTrack,
 ): Promise<YouTubeSearchResult> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
@@ -479,6 +483,7 @@ async function searchWithGeminiGrounding(
     ).filter((item): item is YouTubeSearchResult => Boolean(item));
 
     const selected = validated
+      .filter(item=>!omit?.(item.videoId,item.title))
       .map((item, index) => ({
         item,
         score:
@@ -516,15 +521,16 @@ async function searchWithGeminiGrounding(
 
 export async function searchHighQualityYouTubeVideo(
   query: string,
+  omit?: OmitTrack,
 ): Promise<YouTubeSearchResult> {
   const cached = readCache(query);
-  if (cached) return cached;
+  if (cached && !omit?.(cached.videoId,cached.title)) return cached;
 
   let lastError: unknown = null;
   for (const apiKey of uniqueApiKeys()) {
     try {
-      const result = await searchWithYouTubeDataApi(query, apiKey);
-      writeCache(query, result);
+      const result = await searchWithYouTubeDataApi(query, apiKey, omit);
+      if(!omit) writeCache(query, result);
       return result;
     } catch (error) {
       lastError = error;
@@ -532,8 +538,8 @@ export async function searchHighQualityYouTubeVideo(
   }
 
   try {
-    const result = await searchWithGeminiGrounding(query);
-    writeCache(query, result);
+    const result = await searchWithGeminiGrounding(query,omit);
+    if(!omit) writeCache(query, result);
     return result;
   } catch (error) {
     lastError = error;
