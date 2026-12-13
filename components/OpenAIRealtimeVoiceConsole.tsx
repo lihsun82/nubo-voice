@@ -719,6 +719,7 @@ export function OpenAIRealtimeVoiceConsole({
       blockedBookingUrl={bookingPage.blocked ? bookingPage.url : undefined}
       onBookingClick={(url) => bookingHandoff.manual(url)}
       sleeping={ecoMode === "sleeping"}
+      onMusicHangup={() => disconnect()}
       onToggleCall={(language) => void (state === "connected" ? disconnect() : startWithCallTones(language))}
     >
       <NuboQuestionHistory />

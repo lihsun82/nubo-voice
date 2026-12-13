@@ -270,6 +270,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
       x1Live={room !== null ? {player:audio,feed:avatar} : undefined}
       deskAvatar={isDesk ? {player:audio,feed:avatar,preferences} : undefined} state={state} transcript={transcript} guestCaption={guestCaption} callError={error} canCancelDial
       onLanguageChange={choice => liveCall.current?.chooseLanguage(choice) ?? Promise.resolve(false)}
+      onMusicHangup={() => active.current?.()}
       onRoomWake={room ? () => toggle(getNuboKioskLanguage().voiceLanguage,true,[],true) : undefined}
       onToggleCall={toggle} roomPhotoRequest={photo} onPhotoBrowsingChange={browse}
       blockedBookingUrl={link.blocked ? link.url : undefined} onBookingClick={url => handoff.manual(url)}

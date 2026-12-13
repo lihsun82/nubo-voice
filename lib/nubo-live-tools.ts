@@ -57,7 +57,7 @@ export function webVoiceTools(room: { lightEnabled: boolean; weatherEnabled: boo
     ...(room?.musicEnabled ? [
       tool("open_youtube", "旅客明確要求播放或換歌時，在本房播放 YouTube。query 只傳歌名、歌手、曲風或影片名稱，不傳個資。沒有指定內容時先問想聽什麼。",
         { query: text }, ["query"]),
-      tool("control_youtube", "控制本房 YouTube。暫停用 pause，繼續用 resume，停止或關閉影片用 stop。不要因此結束語音通話。",
+      tool("control_youtube", "控制本房 YouTube。暫停用 pause，繼續用 resume，停止或關閉影片用 stop。繼續播放成功後僅簡短確認，交由裝置結束通話。",
         { action: { type: "string", enum: ["pause", "resume", "stop"] } }, ["action"]),
     ] : []),
     ...(room?.lightEnabled ? [tool("google_home_light", "僅控制本房已綁定的燈。", {

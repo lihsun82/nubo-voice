@@ -26,7 +26,7 @@ global.fetch=async (input, init)=>{
 };
 """
 PLAYER = """
-window.started=[]; window.ytDestroyed=[]; window.YT={Player:class {
+window.started=[]; window.openAtPlay=[];window.ytDestroyed=[]; window.YT={Player:class {
  constructor(node,opts){
   this.opts=opts;this.id=opts.videoId;this.sound=false;
   this.f=document.createElement('iframe');this.f.title="Test player";node.replaceWith(this.f);
@@ -38,7 +38,7 @@ window.started=[]; window.ytDestroyed=[]; window.YT={Player:class {
  playVideo(){
   if(this.id==="33333333333"&&!this.retry){this.retry=true;this.opts.events.onAutoplayBlocked({target:this});return}
   if(this.id==="44444444444"){this.opts.events.onError({target:this,data:101});return}
-  started.push([this.id,this.sound]);this.opts.events.onStateChange({data:1,target:this})
+  openAtPlay.push(window.mic?.readyState==="live");started.push([this.id,this.sound]);this.opts.events.onStateChange({data:1,target:this})
  }
  pauseVideo(){this.opts.events.onStateChange({data:2,target:this})}
  destroy(){ytDestroyed.push(this.id);this.f.remove()}
@@ -83,8 +83,24 @@ def run(b,root):
     def call(name,args,tag):
         item={"type":"function_call","name":name,"arguments":json.dumps(args),"call_id":tag}
         p.evaluate("item=>chan.onmessage({data:JSON.stringify({type:'response.event',event:{type:'response.output_item.done',item}})})",item)
+    phone=p.locator(".nubo-phone-button")
+    def connect(n):
+        phone.click()
+        p.wait_for_function("n=>opened===n && micCount===n && mic.readyState==='live'",arg=n)
+    def intro(n):
+        peer.evaluate("other.getSenders()[0].track.enabled=true")
+        p.locator('.nubo-kiosk-stage[data-phase=speaking]').wait_for(timeout=6500)
+        p.evaluate("say('output','接下來為您播放這首歌。')")
+        p.wait_for_timeout(800)
+        assert p.evaluate("n=>mic.readyState==='live' && closes===n-1 && !openAtPlay.includes(true)",n)
+        assert not panel.get_by_text("播放中",exact=True).count()
+        peer.evaluate("other.getSenders()[0].track.enabled=false")
+        p.wait_for_function("n=>mic.readyState==='ended' && closes===n",arg=n,timeout=4200)
     call("open_youtube",{"query":"first"},"t1")
     call("open_youtube",{"query":"first"},"t1")
+    panel.locator("iframe").wait_for()
+    assert p.evaluate("started.length===0")
+    intro(1)
     panel.get_by_text("播放中",exact=True).wait_for()
     assert p.evaluate("started")==[["11111111111",True]]
     assert panel.locator("iframe").count()==1
@@ -94,18 +110,39 @@ def run(b,root):
         assert size["width"]>=200 and size["height"]>=200 and size["x"]+size["width"]<=w+1,size
         if os.getenv("YT_CAPTURE") and w>1000:p.screenshot(path="../yt-wide.png")
     print("PASS paired 202 Live session offers playback, repeated call id plays once, unmute requested, mobile and landscape")
+    print("PASS voiced introduction plays completely, cloud track and session stop before sound")
+    call("open_youtube",{"query":"second"},"late")
+    p.wait_for_timeout(450)
+    assert p.evaluate("started.length===1 && closes===1")
+    connect(2)
+    panel.get_by_text("已暫停",exact=True).wait_for()
+    p.evaluate("say('input','請問退房時間？')")
+    phone.click()
+    panel.get_by_text("播放中",exact=True).wait_for()
+    assert p.evaluate("mic.readyState==='ended' && closes===2 && started.length===2")
+    print("PASS stale commands ignored, tap-to-talk pauses music, hangup resumes it")
+    connect(3)
     call("control_youtube",{"action":"pause"},"t2")
     panel.get_by_text("已暫停",exact=True).wait_for()
+    phone.click()
+    p.wait_for_function("closes===3 && mic.readyState==='ended'")
+    assert p.evaluate("started.length===2")
+    connect(4)
     call("control_youtube",{"action":"resume"},"t3")
+    intro(4)
     panel.get_by_text("播放中",exact=True).wait_for()
+    connect(5)
     call("open_youtube",{"query":"second"},"t4")
     panel.get_by_text("Track 22222222222").wait_for()
+    panel.locator("iframe").wait_for()
+    intro(5)
     panel.get_by_text("播放中",exact=True).wait_for()
     assert p.evaluate("ytDestroyed.includes('11111111111') && started.at(-1)[0]==='22222222222'")
+    connect(6)
     call("control_youtube",{"action":"stop"},"t5")
     panel.locator('iframe').wait_for(state="detached")
-    assert p.evaluate("mic.readyState==='live' && closes===0 && cameraCalls===0")
-    print("PASS voice pause, resume, replacement and stop without call loss")
+    assert p.evaluate("mic.readyState==='live' && closes===5 && cameraCalls===0 && !openAtPlay.includes(true)")
+    print("PASS pause stays paused, resume and replacement auto-close calls, stop cancels playback")
     def type_title(q):
         panel.locator("input").fill(q)
         panel.locator("form button").click()
@@ -128,8 +165,8 @@ def run(b,root):
     p.wait_for_timeout(2500)
     assert not panel.locator("iframe").count()
     assert p.evaluate("cameraCalls===0 && started.at(-1)[0]==='33333333333'")
-    p.locator(".nubo-phone-button").click()
-    p.wait_for_function("mic.readyState==='ended' && closes===1")
+    assert p.evaluate("mic.readyState==='ended' && closes===6 && !openAtPlay.includes(true)")
+    print("PASS manual playback from an active call also releases microphone")
     type_title("first")
     panel.get_by_text("播放中",exact=True).wait_for()
     p.wait_for_function("!!document.querySelector('[data-room-youtube]')")

@@ -1,5 +1,5 @@
 // A visible paired room owns one short-lived, local-only wake session.
-export type WakeState = "off"|"loading"|"ready"|"busy"|"media"|"denied"|"unsupported"|"failed"|"invalid";
+export type WakeState = "off"|"loading"|"ready"|"busy"|"denied"|"unsupported"|"failed"|"invalid";
 const root="/room-wake-v1/";
 type Options = { room:string; phrase:string; update:(state:WakeState)=>void; hit:()=>void };
 export function startRoomWake(options:Options) {
@@ -10,8 +10,8 @@ export function startRoomWake(options:Options) {
   let capture:AudioWorkletNode|undefined;
   let source:MediaStreamAudioSourceNode|undefined;
   let pending=0, generation=0, timer=0, watchdog=0, lastBlock=0;
-  let ready=false, busy=false, media=false, disposed=false;
-  const enabled=()=> !disposed && !document.hidden && !busy && !media;
+  let ready=false, busy=false, disposed=false;
+  const enabled=()=> !disposed && !document.hidden && !busy;
   function release() {
     generation++;
     clearTimeout(timer);
@@ -105,7 +105,7 @@ export function startRoomWake(options:Options) {
   function refresh() {
     if(disposed) return;
     release();
-    if(!enabled()) return options.update(media?"media":"busy");
+    if(!enabled()) return options.update("busy");
     options.update("loading");
     if(ready) {
       const id=generation;
@@ -146,6 +146,5 @@ export function startRoomWake(options:Options) {
   return {
     stop,
     setBusy(value:boolean){if(value!==busy){busy=value; refresh();}},
-    setMedia(value:boolean){if(value!==media){media=value; refresh();}},
   };
 }

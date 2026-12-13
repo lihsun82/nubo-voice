@@ -165,6 +165,7 @@ function Icon({ name }: { name: keyof typeof ICONS }) {
 type Props = {
   deskMic?: ReactNode;
   onRoomWake?: () => void;
+  onMusicHangup?: () => void;
   x1Live?: Pick<React.ComponentProps<typeof NuboDeskAvatar>, "player" | "feed">;
   deskAvatar?: Omit<React.ComponentProps<typeof NuboDeskAvatar>, "children" | "onChecking">;
   state: CallState;
@@ -187,7 +188,7 @@ type Props = {
 
 export function NuboConciergeKiosk({
   state, transcript, guestCaption, error, callError, sleeping, canCancelDial, onToggleCall, onLanguageChange, blockedBookingUrl,
-  onBookingClick, contact, roomPhotoRequest, getRoomPhotoFloor, onPhotoBrowsingChange, children, deskAvatar, deskMic, x1Live, onRoomWake,
+  onBookingClick, contact, roomPhotoRequest, getRoomPhotoFloor, onPhotoBrowsingChange, children, deskAvatar, deskMic, x1Live, onRoomWake, onMusicHangup,
 }: Props) {
   const { language, voiceLanguage, preference } = useNuboKioskLanguage();
   const openDuringCall = (event: MouseEvent<HTMLAnchorElement>) => {
@@ -421,7 +422,8 @@ export function NuboConciergeKiosk({
             </p>
           </section>
 
-          {roomIdentity && roomMusic && <NuboRoomYouTube key={roomIdentity.roomNumber} room={roomIdentity.roomNumber} language={language} />}
+          {roomIdentity && roomMusic && <NuboRoomYouTube key={roomIdentity.roomNumber} room={roomIdentity.roomNumber} language={language}
+            inCall={state==="connected" || dialing} hangUp={onMusicHangup} />}
           <NuboNearbyResults onMap={openDuringCall} />
           <nav aria-labelledby="nubo-kiosk-services-title" className="nubo-kiosk-services">
             <h2 id="nubo-kiosk-services-title">{copy.services}</h2>

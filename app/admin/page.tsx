@@ -290,7 +290,7 @@ export default function AdminPage() {
                     {roomWakeEnabled:true,roomWakePhrase:phrase,wakeWords:wakeOptions})}>
                   {config.roomWakeEnabled?"關閉語音喚醒":"開啟語音喚醒"}
                 </button>
-                <small>啟用後，客房麥克風在前景待命時只在本機比對指定詞，接通後才送出通話聲音。掛斷後恢復待命，切到背景或播放 YouTube 時暫停。請確認已向住客清楚告知。</small>
+                <small>啟用後，客房麥克風在前景待命時只在本機比對指定詞，接通後才送出通話聲音。掛斷後恢復待命，播放 YouTube 時也可喚醒。切到背景即停止辨識。請確認已向住客清楚告知。</small>
                 {wakeNotice && <span role="status" style={{color:"#ffe1a2"}}>{wakeNotice}</span>}
               </div>
               <label>無對話後待機秒數

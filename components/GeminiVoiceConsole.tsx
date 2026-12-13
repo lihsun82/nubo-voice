@@ -1866,6 +1866,7 @@ void runLocalVoiceCommand(trimmedUserText)              .then((command) => {
         open: () => setContactCard(performance.now()),
         close: () => setContactCard(null),
       }}
+      onMusicHangup={() => void disconnect()}
       onToggleCall={(language) => void (state === "connected" || callActiveRef.current ? disconnect() : startWithCallTones(language))}
     >
       {getNuboGuestConfigSnapshot().musicEnabled && mobileYoutube ? (
