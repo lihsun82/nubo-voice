@@ -24,9 +24,12 @@ export const deskRenderer = String.raw`
       if (!render) return fail();
       function tick(ms) {
         if (failed) return;
-        const t = ms/1000, fresh = ms - updateAt < 190;
+        // A slow frame must not turn a map request into a new listening turn.
+        // Expire lip energy quickly, but give the pose its own watchdog. An
+        // explicit change (speech, interruption, hangup) always wins immediately.
+        const t = ms/1000, lag = ms - updateAt, fresh = lag < 190;
         const level = fresh ? state.level : 0;
-        const wanted = !fresh && state.mode !== "listen" ? "listen" : state.mode;
+        const wanted = lag < (state.mode === "check" ? 2200 : 800) ? state.mode : "listen";
         if (ms-last < (wanted === "listen" ? 48 : 29)) return requestAnimationFrame(tick);
         const dt = Math.min(80, Math.max(1,ms-last));
         last = ms;
@@ -58,7 +61,7 @@ export const deskRenderer = String.raw`
           // audio clock, replay an old phoneme or soften a planned lip seal.
           const gain = (state.mouthAmount ?? 100)/100;
           const tau = (100 - (state.mouthSpeed ?? 80))*2;
-          const move = tau > 0 && speaking && previous ? 1-Math.exp(-dt/(level ? tau : Math.min(tau,35))) : 1;
+          const move = tau > 0 && fresh && speaking && previous ? 1-Math.exp(-dt/(level ? tau : Math.min(tau,35))) : 1;
           const approach = (from,to) => from + (to-from)*move;
           const gap = level > 0 ? Math.min(.95,pose.E[3]*gain) : 0;
           current.E[3] = contact ? 0 : approach(previous?.E[3] ?? 0, gap);

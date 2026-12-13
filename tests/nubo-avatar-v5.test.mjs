@@ -147,5 +147,16 @@ test("renderer softens short pulses, retains timestamped closures and closes at 
   assert.equal(peaks[0],.8);
   assert.ok(peaks[0]>peaks[1]&&peaks[1]>peaks[2]);
   assert.equal(sample("speak",.8,100,{mouthAmount:75}).toFixed(2),"0.60");
+  ms+=320; tick(ms);
+  assert.equal(pose.E[3],0);
+  assert.equal(ctx.canvas.dataset.mode,"speak");
   assert.equal(sample("listen",0,60),0);
+  sample("check",0,80);
+  ms+=650; tick(ms);
+  assert.equal(ctx.canvas.dataset.mode,"check");
+  assert.equal(sample("speak",.5,100),.5);
+  assert.equal(ctx.canvas.dataset.mode,"speak");
+  sample("check",0,80);
+  ms+=2300; tick(ms);
+  assert.equal(ctx.canvas.dataset.mode,"listen");
 });
