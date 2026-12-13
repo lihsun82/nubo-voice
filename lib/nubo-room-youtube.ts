@@ -4,6 +4,13 @@ export type MediaCommand = { action: "play"; query: string } | { action: "pause"
 export type MediaResult = { ok: boolean; status: string };
 type Receiver = (cmd: MediaCommand) => Promise<MediaResult>;
 let active: { room: string; receive: Receiver } | undefined;
+let mediaActive = false;
+export const roomMediaActive = () => mediaActive;
+export function setRoomMediaActive(next:boolean) {
+  if (next === mediaActive) return;
+  mediaActive = next;
+  window.dispatchEvent(new Event("nubo:room-media"));
+}
 
 // One player per kiosk. An unmounted or re-paired page cannot receive late commands.
 export function bindRoomYouTube(room: string, receive: Receiver) {

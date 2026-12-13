@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { bindRoomYouTube, roomYouTube, type MediaCommand, type MediaResult } from "@/lib/nubo-room-youtube";
+import { bindRoomYouTube, roomYouTube, setRoomMediaActive, type MediaCommand, type MediaResult } from "@/lib/nubo-room-youtube";
 import type { NuboTextLanguage } from "@/lib/nubo-kiosk-language";
 import styles from "./NuboRoomYouTube.module.css";
 
@@ -51,7 +51,11 @@ export function NuboRoomYouTube({room,language}:{room:string; language:NuboTextL
     let job: AbortController|undefined, player: Player|undefined;
     let watchdog = 0, ready = false, pauseRequested = false;
     let state: Status = "idle", lastQuery = "", started = 0;
-    const show = (value:Status) => { state=value; setStatus(value); };
+    const show = (value:Status) => {
+      state=value;
+      setRoomMediaActive(["searching","loading","playing","tap","stalled"].includes(value));
+      setStatus(value);
+    };
     function clear() {
       job?.abort(); job=undefined;
       window.clearTimeout(watchdog);

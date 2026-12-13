@@ -20,6 +20,7 @@ const releases = [
   "2026-12-13 已配對的 X1 App 顯示 V5 人形，客房保留原聲線與智慧家庭功能",
   "2026-12-13 所有已配對客房顯示 V5 人形，加入相容顯示與客房畫面狀態",
   "2026-12-13 客房 NUBO 支援 YouTube 點播、換歌、暫停、繼續和停止",
+  "2026-12-13 客房可自行啟用裝置端喚醒，使用後台喚醒詞，離開前景停止辨識",
 ] as const;
 
 export const NUBO_WEB_VERSION = ((baseVersion + releases.length - 2) / 100).toFixed(2) + "V";

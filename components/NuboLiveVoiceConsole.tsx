@@ -67,8 +67,11 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
     };
   }, []);
 
-  function toggle(language: NuboKioskLanguage, autoWake = false, faces:DeskFace[] = []) {
-    if (autoWake && (active.current || document.hidden || room !== null || !deskFaceAutoWakeEnabled)) return;
+  function toggle(language: NuboKioskLanguage, autoWake = false, faces:DeskFace[] = [], roomWake = false) {
+    if (roomWake) {
+      const config=getNuboGuestConfigSnapshot();
+      if (!room || config.room?.roomNumber!==room || !config.roomWakeEnabled || document.hidden || active.current) return;
+    } else if (autoWake && (active.current || document.hidden || room !== null || !deskFaceAutoWakeEnabled)) return;
     if (active.current) return active.current();
     const player = audio.current;
     if (!player) return;
@@ -267,6 +270,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
       x1Live={room !== null ? {player:audio,feed:avatar} : undefined}
       deskAvatar={isDesk ? {player:audio,feed:avatar,preferences} : undefined} state={state} transcript={transcript} guestCaption={guestCaption} callError={error} canCancelDial
       onLanguageChange={choice => liveCall.current?.chooseLanguage(choice) ?? Promise.resolve(false)}
+      onRoomWake={room ? () => toggle(getNuboKioskLanguage().voiceLanguage,true,[],true) : undefined}
       onToggleCall={toggle} roomPhotoRequest={photo} onPhotoBrowsingChange={browse}
       blockedBookingUrl={link.blocked ? link.url : undefined} onBookingClick={url => handoff.manual(url)}
       getRoomPhotoFloor={() => handoff.roomPhotoFloor()}>

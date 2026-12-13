@@ -16,6 +16,7 @@ type SavedRoomDevice = {
   lastSeenAt: string;
   nativeVersion: string;
   runtimeVersion: string;
+  wakePanel?: "ready" | "pending" | "disabled";
   youtubePanel?: "ready" | "pending" | "disabled";
   avatar?: "webgl" | "canvas" | "loading" | "retry" | "pending";
 };
@@ -36,6 +37,7 @@ export async function recordRoomDeviceHeartbeat(input: {
   userAgent: string;
   runtimeVersion: string;
   avatar?: string | null;
+  wakePanel?: SavedRoomDevice["wakePanel"];
   youtubePanel?: SavedRoomDevice["youtubePanel"];
 }) {
   const now = Date.now();
@@ -50,6 +52,7 @@ export async function recordRoomDeviceHeartbeat(input: {
       ? a : undefined;
     const next: SavedRoomDevice = {
       avatar,
+      wakePanel: input.wakePanel,
       youtubePanel: input.youtubePanel,
       id: input.id,
       roomNumber: input.roomNumber,
@@ -59,9 +62,9 @@ export async function recordRoomDeviceHeartbeat(input: {
     };
     const previousDevice = saved.find(item => item.id === input.id);
     if (!previousDevice || previousDevice.avatar !== avatar || previousDevice.youtubePanel !== next.youtubePanel ||
-        previousDevice.runtimeVersion !== input.runtimeVersion ||
+        previousDevice.wakePanel !== next.wakePanel || previousDevice.runtimeVersion !== input.runtimeVersion ||
         now - Date.parse(previousDevice.lastSeenAt) > ONLINE_MS) {
-      console.info("[room-avatar] room=%s display=%s youtube=%s", input.roomNumber, avatar ?? "unreported", next.youtubePanel ?? "unknown");
+      console.info("[room-avatar] room=%s display=%s youtube=%s wakePanel=%s", input.roomNumber, avatar ?? "unreported", next.youtubePanel ?? "unknown", next.wakePanel ?? "unknown");
     }
     await writeJson(FILE, [
       ...saved.filter((item) => item.id !== input.id),

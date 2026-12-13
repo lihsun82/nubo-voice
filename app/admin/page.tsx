@@ -116,8 +116,8 @@ export default function AdminPage() {
   }, [session?.authenticated]);
 
   useEffect(() => {
-    if (!config || !["#web-voice", "#voice", "#desk-face", "#desk-avatar"].includes(window.location.hash)) return;
-    const id = window.location.hash === "#desk-avatar" ? "desk-avatar" : window.location.hash === "#desk-face" ? "desk-face" : "web-voice";
+    if (!config || !["#web-voice", "#voice", "#desk-face", "#desk-avatar", "#wake"].includes(window.location.hash)) return;
+    const id = window.location.hash === "#wake" ? "wake" : window.location.hash === "#desk-avatar" ? "desk-avatar" : window.location.hash === "#desk-face" ? "desk-face" : "web-voice";
     const frame = requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView());
     return () => cancelAnimationFrame(frame);
   }, [Boolean(config)]);
@@ -254,6 +254,10 @@ export default function AdminPage() {
             </section>
             <section id="wake" style={card}>
               <h2>待機與喚醒詞</h2>
+              <label><input type="checkbox" checked={Boolean(config.roomWakeEnabled)} disabled={busy}
+                onChange={e=>void save({roomWakeEnabled:e.target.checked})} /> 允許已配對客房使用語音喚醒</label>
+              <small>使用共用即時語音的客房會顯示開關。住客須自行開啟，待機時麥克風只在裝置上比對選定的詞，喚醒後才接通雲端語音。離開畫面、重新整理或關閉開關即停止待機收音。</small>
+              <small>建議第一句設「嗨 NUBO」，可加中文詞或常見英文詞供住客選擇。通話結束後恢復待機，播放 YouTube 時暫停喚醒。下方秒數控制通話閒置多久後掛斷。</small>
               <label>無對話後待機秒數
                 <input style={input} type="number" min={10} max={300} value={idle}
                   onChange={(event) => setIdle(Number(event.target.value))} />

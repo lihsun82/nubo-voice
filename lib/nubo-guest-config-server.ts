@@ -36,6 +36,7 @@ const voiceTuningSchema = z.object({
 
 export const guestConfigPatchSchema = z.object({
   musicEnabled: z.boolean().optional(),
+  roomWakeEnabled: z.boolean().optional(),
   idleSeconds: z.number().int().min(10).max(300).optional(),
   wakeWords: z.array(z.string().trim().min(2).max(30)).min(1).max(12).optional(),
   voiceProfile: voiceProfileSchema.nullable().optional(),
@@ -46,6 +47,7 @@ export type NuboGuestConfig = {
   revision: number;
   updatedAt: string;
   musicEnabled: boolean;
+  roomWakeEnabled: boolean;
   idleSeconds: number;
   wakeWords: string[];
   voiceProfile: NuboVoiceProfile | null;
@@ -57,6 +59,7 @@ export const DEFAULT_GUEST_CONFIG: NuboGuestConfig = {
   revision: 1,
   updatedAt: "",
   musicEnabled: false,
+  roomWakeEnabled: true, // Availability only. The guest must opt in on this page.
   idleSeconds: 30,
   wakeWords: DEFAULT_WAKE_WORDS,
   voiceProfile: null,
@@ -70,6 +73,7 @@ export async function readGuestConfig(): Promise<NuboGuestConfig> {
   const record = saved as Record<string, unknown>;
   const parsed = guestConfigPatchSchema.safeParse({
     musicEnabled: record.musicEnabled,
+    ...(typeof record.roomWakeEnabled === "boolean" ? { roomWakeEnabled: record.roomWakeEnabled } : {}),
     idleSeconds: record.idleSeconds,
     wakeWords: record.wakeWords,
     voiceProfile: record.voiceProfile,

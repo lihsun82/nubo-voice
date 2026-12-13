@@ -6,6 +6,7 @@ import { tryNativeAndroidLaunch } from "../lib/mobile-direct-app-v4";
 import type { MouseEvent } from "react";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { NuboRoomWake } from "@/components/NuboRoomWake";
 import { NuboRoomYouTube } from "@/components/NuboRoomYouTube";
 import { NuboNearbyResults } from "@/components/NuboNearbyResults";
 import { showNearby } from "@/lib/nubo-live-nearby";
@@ -163,6 +164,7 @@ function Icon({ name }: { name: keyof typeof ICONS }) {
 
 type Props = {
   deskMic?: ReactNode;
+  onRoomWake?: () => void;
   x1Live?: Pick<React.ComponentProps<typeof NuboDeskAvatar>, "player" | "feed">;
   deskAvatar?: Omit<React.ComponentProps<typeof NuboDeskAvatar>, "children" | "onChecking">;
   state: CallState;
@@ -185,7 +187,7 @@ type Props = {
 
 export function NuboConciergeKiosk({
   state, transcript, guestCaption, error, callError, sleeping, canCancelDial, onToggleCall, onLanguageChange, blockedBookingUrl,
-  onBookingClick, contact, roomPhotoRequest, getRoomPhotoFloor, onPhotoBrowsingChange, children, deskAvatar, deskMic, x1Live,
+  onBookingClick, contact, roomPhotoRequest, getRoomPhotoFloor, onPhotoBrowsingChange, children, deskAvatar, deskMic, x1Live, onRoomWake,
 }: Props) {
   const { language, voiceLanguage, preference } = useNuboKioskLanguage();
   const openDuringCall = (event: MouseEvent<HTMLAnchorElement>) => {
@@ -232,6 +234,7 @@ export function NuboConciergeKiosk({
   const x1Player = useRef<HTMLAudioElement|null>(null);
   const x1Feed = useRef<DeskAvatarFeed|null>(null);
   const [x1Visible, setX1Visible] = useState(false);
+  const [wakeWords,setWakeWords] = useState<string[]>([]);
   const [roomMusic, setRoomMusic] = useState(false);
   const [roomIdentity, setRoomIdentity] = useState(() => getNuboGuestConfigSnapshot().room);
   const copy = COPY[language];
@@ -244,7 +247,8 @@ export function NuboConciergeKiosk({
 
   useEffect(() => {
     const changed = () => {
-      const {room,x1Avatar,musicEnabled} = getNuboGuestConfigSnapshot();
+      const {room,x1Avatar,musicEnabled,roomWakeEnabled,wakeWords} = getNuboGuestConfigSnapshot();
+      setWakeWords(room && roomWakeEnabled ? wakeWords : []);
       setRoomMusic(Boolean(room && musicEnabled));
       setRoomIdentity(room);
       const visible = isDeskAvatarSettings(x1Avatar);
@@ -405,6 +409,9 @@ export function NuboConciergeKiosk({
 
         <div className="nubo-kiosk-details">
           {deskMic}
+          {roomIdentity && onRoomWake && wakeWords.length>0 && <NuboRoomWake
+            key={JSON.stringify([roomIdentity.roomNumber,wakeWords])} room={roomIdentity.roomNumber} words={wakeWords}
+            language={language} busy={inCall || dialing || browsingPhotos} onWake={onRoomWake} />}
           <section className="nubo-kiosk-response" aria-labelledby="nubo-kiosk-response-title">
             <h2 id="nubo-kiosk-response-title"><Icon name="sparkle" />{guestCaption && transcript && !failure ? copy.guest : copy.response}</h2>
             <p className="voice-transcript" role={failure ? "alert" : undefined}>

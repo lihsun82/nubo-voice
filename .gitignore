@@ -22,3 +22,6 @@ tsconfig.tsbuildinfo
 
 data/nubo-owner-line-user.json
 data/inbox.json
+
+# Generated from the pinned on-device wake runtime
+public/room-wake-v1/runtime/

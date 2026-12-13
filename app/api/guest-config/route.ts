@@ -40,7 +40,7 @@ export async function GET(request: NextRequest) {
   const sharedRevision = shared?.revision ?? 0;
   const liveVoice = shared?.settings.enabled ? { model: LIVE_MODEL, ...shared.settings } : null;
   if (!device?.room) return NextResponse.json({
-    ...config, runtimeVersion, liveVoice, x1Avatar, room: null, revision: Math.max(config.revision, sharedRevision),
+    ...config, roomWakeEnabled: false, runtimeVersion, liveVoice, x1Avatar, room: null, revision: Math.max(config.revision, sharedRevision),
     voiceProfile: config.voiceProfile && resolveNuboVoiceProfile(false, config.voiceProfile),
   }, {
     headers: wake === null ? headers : { ...headers, "X-Nubo-Auto-Wake": wake ? "1" : "0" },
@@ -57,6 +57,8 @@ export async function GET(request: NextRequest) {
       roomNumber: room.roomNumber,
       userAgent: request.headers.get("user-agent") || "",
       avatar: request.headers.get("x-nubo-avatar"),
+      // Report only that the UI loaded. No microphone state, trigger events or words.
+      wakePanel: !config.roomWakeEnabled || !liveVoice ? "disabled" : request.headers.get("x-nubo-wake-panel")==="ready" ? "ready" : "pending",
       youtubePanel: !room.musicEnabled ? "disabled" : request.headers.get("x-nubo-youtube") === "ready" ? "ready" : "pending",
       runtimeVersion,
     });
@@ -71,6 +73,7 @@ export async function GET(request: NextRequest) {
     x1Avatar,
     revision: Math.max(config.revision, room.revision, sharedRevision),
     musicEnabled: room.musicEnabled,
+    roomWakeEnabled: config.roomWakeEnabled && Boolean(liveVoice),
     room: {
       roomNumber: room.roomNumber,
       assistantName: room.assistantName,
