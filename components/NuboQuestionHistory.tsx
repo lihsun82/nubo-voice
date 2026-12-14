@@ -1,4 +1,5 @@
 "use client";
+import { startStaffSession, trackStaffTurn } from "@/lib/nubo-staff-client";
 
 import {classifyQuestion,type Measure} from "@/lib/nubo-usage";
 
@@ -53,10 +54,13 @@ let last="",lastAt=0;
 let partial="";
 let timer:number|undefined;
 export function recordNuboConnection() {
+  startStaffSession();
+  window.clearTimeout(timer);partial="";
   last="";lastAt=0;awaitingSpeech=true;
   report("call");
 }
 export function recordNuboQuestion(input:string) {
+  trackStaffTurn(input,false);
   const normalized=input.slice(0,1600).normalize("NFKC").toLowerCase().replace(/[\s\p{P}\p{S}]/gu,"");
   if(normalized && awaitingSpeech){awaitingSpeech=false;report("heard");}
   const metric=classifyQuestion(input);
@@ -74,6 +78,7 @@ export function recordNuboPartial(input:string) {
   if(value.startsWith(partial)) partial=value;
   else if(!partial.endsWith(value)) partial=(partial+" "+value).slice(-1600);
   window.clearTimeout(timer);
+  trackStaffTurn(partial);
   timer=window.setTimeout(flushNuboPartial,1100);
 }
 export function flushNuboPartial(){

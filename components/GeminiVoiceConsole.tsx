@@ -1,4 +1,5 @@
 "use client";
+import { staffTool } from "@/lib/nubo-staff-client";
 
 import { roomYouTube } from "@/lib/nubo-room-youtube";
 
@@ -253,6 +254,10 @@ export function GeminiVoiceConsole() {
   const guestKeywordNoticeRef = useRef<Promise<{ ok: boolean; sent: boolean; duplicate?: boolean }> | null>(null);
 
   function notifyGuestKeywords(issue: string, originalSpeech?: string) {
+    if (!issue.startsWith("疑似")) {
+      issue=issue.split("／").filter(k=>k==="退房"||k==="休息").join("／");
+      if (!issue) return;
+    }
     if (!guestKeywordNoticeRef.current) {
       guestKeywordNoticeRef.current = fetch("/api/notify/guest-service", {
         method: "POST",
@@ -1377,9 +1382,7 @@ void runLocalVoiceCommand(trimmedUserText)              .then((command) => {
                     }
                   : call.name === "notify_arrival_intent"
                     ? (() => {
-                        const intent = call.args?.intent === "booking" || call.args?.intent === "lodging" ? call.args.intent : "checkin";
-                        const speech = typeof call.args?.transcript === "string" ? call.args.transcript : undefined;
-                        void notifyGuestKeywords(ARRIVAL_KEYWORDS[intent], speech);
+                        void staffTool("notify_arrival_intent",call.args ?? {});
                         return { ok: true, notificationStatus: "pending", sent: false };
                       })()
                     : await executeVoiceTool(call);

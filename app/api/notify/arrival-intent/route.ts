@@ -1,3 +1,4 @@
+import { recentStaffResults, sendStaffRequest } from "@/lib/nubo-staff-server";
 import { NextRequest, NextResponse } from "next/server";
 import { formatNuboGuestLanguage } from "@/lib/nubo-guest-language";
 import { classifyNuboArrivalIntent, isNuboArrivalCancellation, type NuboArrivalIntent } from "@/lib/nubo-arrival-intent";
@@ -59,6 +60,7 @@ export async function GET(request: NextRequest) {
   }
   return NextResponse.json({
     ...lastDelivery,
+    staff: recentStaffResults(),
     retryAfterSeconds: Math.max(0, Math.ceil((quotaRetryAfter - Date.now()) / 1000)),
     deliveryMode: getHotelLineStatus().deliveryMode,
   }, { headers: { "Cache-Control": "no-store" } });
@@ -71,6 +73,7 @@ export async function POST(request: NextRequest) {
   }
 
   const body = await request.json().catch(() => ({}));
+  if (body?.source === "staff_request_v1") return sendStaffRequest(request,body,"arrival");
   const transcript = String(body.transcript ?? "").trim().slice(0, 500);
   const source = body.source === "model" ? "model" : "transcript";
   const modelIntent: NuboArrivalIntent | null =

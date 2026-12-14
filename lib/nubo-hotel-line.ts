@@ -110,7 +110,8 @@ async function pushViaRelay(text: string) {
   for (let index = 0; index < attempts.length; index += 1) {
     try {
       const { response, payload } = await sendRelayAttempt(text, attempts[index]);
-      if (response.ok && payload?.ok === true) {
+      if (response.ok && payload?.ok === true && (payload.duplicate === true ||
+          (payload.sent !== false && payload.succeeded !== 0))) {
         return {
           targetCount: 1,
           succeeded: 1,

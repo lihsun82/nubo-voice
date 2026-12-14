@@ -24,7 +24,6 @@ import {
 } from "@/lib/browser-nubo-tools-line";
 import { getNuboGuestConfigSnapshot } from "@/lib/nubo-guest-features";
 import { isKioskTool, KIOSK_MAP_TOOL } from "@/lib/nubo-kiosk-session";
-import { queueNuboArrivalTranscript } from "@/lib/nubo-arrival-alert-client";
 import { sendTranscriptToNameAlert } from "@/lib/nubo-name-alert-client";
 import { NuboRealtimeEcoGate, type NuboEcoMode } from "@/lib/nubo-realtime-eco";
 import { notifyNuboVoicePhase } from "@/lib/nubo-voice-phase";
@@ -354,7 +353,6 @@ export function OpenAIRealtimeVoiceConsole({
       reportNuboKioskSpeech(text, event.language);
       recordNuboQuestion(text);
       setTranscript(text);
-      queueNuboArrivalTranscript(text);
       void sendTranscriptToNameAlert(text);
       return;
     }

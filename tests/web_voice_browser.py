@@ -329,7 +329,7 @@ def run(browser, directory):
     assert not page.evaluate("!!window.localMic")
     assert not (directory/"settings").exists()
     for client in (page, guest):
-        assert "1.95V" in client.locator(".nubo-release-entry").inner_text()
+        assert "1.96V" in client.locator(".nubo-release-entry").inner_text()
     def pick(client,code):
         client.locator(".nubo-kiosk-language > button").click()
         menu=client.locator("#nubo-kiosk-language-options")
@@ -498,6 +498,39 @@ def run(browser, directory):
     assert "溫柔度 更柔和" in card.inner_text() and "回答詳細程度 更詳細" in card.inner_text()
     page.wait_for_timeout(2400)
     assert page.evaluate("window.localMic?.readyState==='live' && window.channel?.readyState==='open'")
+    def check_staff_voice(client):
+        seen=[]
+        def local_receipt(route):
+            seen.append(route.request.post_data_json)
+            route.fulfill(json={"ok":True,"sent":True})
+        client.route("**/api/notify/*",local_receipt)
+        def turn(parts):
+            client.evaluate("""parts=>{
+              for(const delta of parts)emit({type:'session.input_transcript.delta',delta});
+              emit({type:'session.output_transcript.delta',delta:'收到'});
+            }""",parts)
+        turn(["請問幾點可以入住"])
+        turn(["我要訂房，","不用了"])
+        turn(["我要訂","房"])
+        turn(["請幫我送兩條毛巾"])
+        turn(["我要 check in"])
+        for _ in range(50):
+            if len(seen)>=3:break
+            client.wait_for_timeout(50)
+        assert sorted(n["kind"] for n in seen)==["amenity","booking","checkin"],seen
+        assert next(n for n in seen if n["kind"]=="amenity")["items"]==[{"name":"毛巾","amount":2}]
+        assert len(set(n["callId"] for n in seen))==1
+        assert all(n["via"]=="voice" and "transcript" not in n and "issue" not in n for n in seen)
+        # The model's late tool call must reuse the finished turn's receipt.
+        client.evaluate("""()=>emit({type:'response.event',event:{
+          type:'response.output_item.done',item:{type:'function_call',name:'notify_arrival_intent',call_id:'staffcheck',
+          arguments:JSON.stringify({intent:'checkin',transcript:'我要 check in'})}}})""")
+        client.wait_for_function("commands.some(c=>c.item?.call_id==='staffcheck')",timeout=4500)
+        assert client.evaluate("JSON.parse(commands.find(c=>c.item?.call_id==='staffcheck').item.output).sent")
+        assert len(seen)==3,seen
+        client.unroute("**/api/notify/*",local_receipt)
+    check_staff_voice(page)
+    print("PASS X1 completed guest turns trigger three staff requests without a model tool",flush=True)
     page.evaluate("window.micBefore = localMic")
     button.click()
     page.wait_for_function("!window.micBefore || (window.micBefore.readyState==='ended' && window.command==='session.close')")
@@ -526,6 +559,8 @@ def run(browser, directory):
     switch_language(guest,["你好"],"zh-Hant-TW")
     follow_taigi(guest)
     assert guest.evaluate("commands.length===0 && dialEvents.length===3")
+    check_staff_voice(guest)
+    print("PASS Web completed guest turns and cancellations",flush=True)
     print("PASS Web English first turn and mid-call switches without a new offer or extra reply",flush=True)
     concierge_checks(guest)
     guest.evaluate("""() => {
@@ -561,7 +596,8 @@ def run(browser, directory):
     assert "private provider" not in page.content() and page.evaluate("localMic.readyState==='ended'")
     page.get_by_text("切換至原有聲線",exact=True).click()
     page.locator("[data-nubo-web-call]").wait_for(state="detached")
-    assert not [w for w in writes if "/notify/" in w or "/admin/" in w],writes
+    assert not [w for w in writes if "/admin/" in w],writes
+    assert sum("/notify/" in w for w in writes)==3,writes
     (directory/"denied").unlink()
     owner.goto(BASE + "/",wait_until="load")
     owner.locator("[data-nubo-web-call]").wait_for()

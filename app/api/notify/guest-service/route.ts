@@ -1,3 +1,4 @@
+import { sendStaffRequest } from "@/lib/nubo-staff-server";
 import { NextRequest, NextResponse } from "next/server";
 import { sendGmailMessage } from "@/lib/gmail";
 import { pushHotelLineText } from "@/lib/nubo-hotel-line";
@@ -91,6 +92,7 @@ function wasRecentlyDelivered(key: string, now: number) {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}));
+    if (body?.source === "staff_request_v1") return sendStaffRequest(req,body,"amenity");
     const surname = clean(body.surname);
     const roomNumber = clean(body.roomNumber ?? body.room);
     const contact = clean(body.contact);

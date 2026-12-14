@@ -1,3 +1,5 @@
+import { sendStaffRequest } from "@/lib/nubo-staff-server";
+import { supplyItems, withdrawn, isInformation, amenityProblem } from "@/lib/nubo-staff-intent";
 import { NextRequest, NextResponse } from "next/server";
 import { normalizeNuboGuestLanguage } from "@/lib/nubo-guest-language";
 
@@ -254,6 +256,16 @@ export async function POST(req: NextRequest) {
     const issue = decision.issue || "旅客提出需要現場人員處理的客務需求，請現場確認。";
     const port = clean(process.env.PORT) || "10000";
     const forwardUrl = `http://127.0.0.1:${port}/api/notify/guest-service`;
+    // A second transcription of the same supply request must share the first receipt.
+    const items = supplyItems(issue);
+    if (items.length && decision.urgency !== "critical" && !amenityProblem.test(issue)) {
+      if (withdrawn(issue) || isInformation(issue)) return NextResponse.json({ok:true,analyzed:true,sent:false});
+      const receipt = await sendStaffRequest(req, {
+        via:"audio", callId:"secondary-audio", kind:"amenity", items,
+        room:decision.roomNumber || undefined, guestLanguage:decision.guestLanguage ?? guestLanguage
+      }, "amenity");
+      return NextResponse.json({analyzed:true, ...await receipt.json()}, {status:receipt.status});
+    }
     const forwarded = await fetchWithTransientRetry(
       forwardUrl,
       {

@@ -10,7 +10,7 @@ import {
 } from "@/lib/browser-nubo-tools";
 import { controlGoogleHome } from "@/lib/google-home-native";
 import { runVoiceResearchWithTimeout } from "@/lib/nubo-voice-tool-guard";
-import { sendNuboArrivalIntent } from "@/lib/nubo-arrival-alert-client";
+import { staffTool } from "@/lib/nubo-staff-client";
 import { getNuboGuestConfigSnapshot } from "@/lib/nubo-guest-features";
 import { getNuboGuestSpeechLanguage } from "@/lib/nubo-kiosk-language";
 import {
@@ -257,16 +257,10 @@ export async function executeNuboBrowserTool(call: FunctionCall) {
     return delegatedWorkStatus(call.args ?? {});
   }
 
+  const staffReceipt = staffTool(call.name ?? "", call.args ?? {});
+  if (staffReceipt) return staffReceipt;
   if (call.name === "guest_service_alert") {
     return sendGuestServiceAlert(call.args ?? {});
-  }
-
-  if (call.name === "notify_arrival_intent") {
-    const args = call.args ?? {};
-    const intent = args.intent === "booking" || args.intent === "lodging"
-      ? args.intent
-      : "checkin";
-    return sendNuboArrivalIntent(String(args.transcript ?? ""), intent, "model");
   }
 
   if (call.name === "hotel_market_report") {

@@ -25,6 +25,7 @@ import type { NuboGuestRuntimeConfig } from "@/lib/nubo-guest-features";
 type AdminConfig = NuboGuestRuntimeConfig & { updatedAt: string };
 type AdminSession = { authenticated: boolean; email: string | null; clientId: string | null; configured: boolean };
 type LineStatus = {
+  staff?: {kind:string;label:string;at?:string;state?:"pending"|"accepted"|"failed"|"partial"|"limited"}[];
   state: "ready" | "delivered" | "quota_exhausted" | "failed";
   at: string | null;
   retryAfterSeconds: number;
@@ -125,8 +126,8 @@ export default function AdminPage() {
   }, [session?.authenticated]);
 
   useEffect(() => {
-    if (!config || !["#web-voice", "#voice", "#desk-face", "#desk-avatar", "#wake"].includes(window.location.hash)) return;
-    const id = window.location.hash === "#wake" ? "wake" : window.location.hash === "#desk-avatar" ? "desk-avatar" : window.location.hash === "#desk-face" ? "desk-face" : "web-voice";
+    if (!config || !["#notifications", "#web-voice", "#voice", "#desk-face", "#desk-avatar", "#wake"].includes(window.location.hash)) return;
+    const id = window.location.hash === "#notifications" ? "notifications" : window.location.hash === "#wake" ? "wake" : window.location.hash === "#desk-avatar" ? "desk-avatar" : window.location.hash === "#desk-face" ? "desk-face" : "web-voice";
     const frame = requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView());
     return () => cancelAnimationFrame(frame);
   }, [Boolean(config)]);
@@ -226,6 +227,7 @@ export default function AdminPage() {
               <a style={{ ...button, color: "#c0fff1", background: "#154448", textDecoration: "none" }} href="/admin/usage">裝置與需求分析</a>
               <a style={{ ...button, color: "#c0fff1", background: "#154448", textDecoration: "none" }} href="/admin/usage/services">語音營運報表</a>
               <a style={{ ...button, color: "#a7f3e8", background: "#153849", textDecoration: "none" }} href="#web-voice">X1 與網頁語音設定</a>
+              <a style={{ ...button, textDecoration: "none" }} href="#notifications">LINE 群組通知</a>
               <a style={{ ...button, textDecoration: "none" }} href="#wake">客房語音喚醒</a>
               <a style={{ ...button, textDecoration: "none" }} href="#desk-face">智慧迎賓設定</a>
               <a style={{ ...button, textDecoration: "none" }} href="#desk-avatar">人形動態設定</a>
@@ -245,14 +247,18 @@ export default function AdminPage() {
             </section>
             <section id="notifications" style={card}>
               <h2>LINE 群組通知</h2>
-              <p>{lineStatus?.state === "quota_exhausted"
-                ? "LINE 已達本月訊息額度；目前入住、訂房通知無法送達。請到 LINE 官方帳號後台提高方案或加購額度。"
-                : lineStatus?.state === "delivered"
-                  ? "最近一次通知已送達 LINE。"
-                  : lineStatus?.state === "failed"
-                    ? "最近一次 LINE 通知失敗，請檢查 LINE 帳號與 Relay。"
-                    : "尚無近期通知結果。"}</p>
-              {lineStatus?.at ? <small>最後結果：{new Date(lineStatus.at).toLocaleString("zh-TW")}</small> : null}
+              <p>旅客提出訂房、備品或入住需求時通知值班群組。以下為本次服務啟動後，各類最近一次的傳送結果。</p>
+              {lineStatus?.staff?.map(row => (
+                <div key={row.kind} style={{display:"flex",justifyContent:"space-between",gap:8,padding:"12px 0",borderBottom:"1px solid #8798ac44"}}>
+                  <strong>{row.label}</strong>
+                  <div style={{textAlign:"right",color:row.state==="failed"||row.state==="limited"||row.state==="partial"?"#ffbb8c":undefined}}>
+                    {row.state ? {pending:"傳送中",accepted:"LINE 通知服務已受理",failed:"傳送失敗，請確認群組",limited:"頻率過高，未發送",partial:"部分群組已受理"}[row.state] : "尚無紀錄"}
+                    {row.at && <div><small>{new Date(row.at).toLocaleString("zh-TW",{timeZone:"Asia/Taipei",hour12:false})}</small></div>}
+                  </div>
+                </div>
+              )) ?? <p>尚未取得通知狀態</p>}
+              <p><small>台灣時間，每 10 秒更新。已受理僅代表通知服務回覆成功，仍需值班人員確認及處理。</small></p>
+              {lineStatus?.at && <small>舊版到店通知最近結果　{lineStatus.state==="delivered"?"已受理":lineStatus.state==="quota_exhausted"?"額度已用完":"未送達"}　{new Date(lineStatus.at).toLocaleString("zh-TW",{timeZone:"Asia/Taipei"})}</small>}
               {lineStatus?.state === "quota_exhausted" && lineStatus.retryAfterSeconds > 0
                 ? <small>為避免重複發送，暫停嘗試 {lineStatus.retryAfterSeconds} 秒。</small> : null}
             </section>

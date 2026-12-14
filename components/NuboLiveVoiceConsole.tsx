@@ -1,4 +1,5 @@
 "use client";
+import { trackStaffTurn, staffTool } from "@/lib/nubo-staff-client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DeskMicrophone } from "@/lib/nubo-desk-microphone";
@@ -176,6 +177,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
           // Update on clear fragments. Keep the question/history flush timer independent.
           const reply = liveReplyLanguage(words);
           if (reply) reportNuboKioskSpeech(words, undefined, liveDisplayLanguage(reply));
+          trackStaffTurn(words);
           handoff.guestTranscript(words);
         } else {
           if(room) music.reply();
@@ -210,6 +212,8 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
         if (name === "google_home_light" && args.action !== "on" && args.action !== "off") return { ok: false };
         if (name === "guest_service_alert" || name === "notify_arrival_intent") {
           if (name === "guest_service_alert" && room) args = { ...args, roomNumber: room };
+          const receipt = staffTool(name, args);
+          if (receipt) return receipt;
           const key = name + String(args.issue ?? args.transcript ?? "").replace(/\s/g, "");
           if (Date.now() - (recentAlerts.get(key) ?? 0) < 30_000) return { ok: false, duplicate: true };
           recentAlerts.set(key, Date.now());

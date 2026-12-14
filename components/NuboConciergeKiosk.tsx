@@ -1,4 +1,5 @@
 "use client";
+import { staffButton } from "@/lib/nubo-staff-client";
 
 import type { RoomPhotoRequest, RoomPhotoFloor } from "@/lib/nubo-room-photos";
 
@@ -201,6 +202,8 @@ export function NuboConciergeKiosk({
     void showNearby("美食餐廳");
   };
   const openBooking = (event: MouseEvent<HTMLAnchorElement>) => {
+    const action = event.currentTarget.dataset.staffRequest;
+    if (event.isTrusted && (action==="checkin" || action==="assistance")) staffButton(action);
     onBookingClick?.(event.currentTarget.href);
     openDuringCall(event);
   };
@@ -407,7 +410,7 @@ export function NuboConciergeKiosk({
             </div>
           </section>
           <div className="nubo-kiosk-dock">
-            <a href={blockedBookingUrl ?? HOTEL_WEBSITE_URL} onClick={openBooking} target="_blank" rel="noopener noreferrer">{blockedBookingUrl ? manualBookingLabel[language] : shortcut(0)}</a>
+            <a data-staff-request={blockedBookingUrl ? undefined : "checkin"} href={blockedBookingUrl ?? HOTEL_WEBSITE_URL} onClick={openBooking} target="_blank" rel="noopener noreferrer">{blockedBookingUrl ? manualBookingLabel[language] : shortcut(0)}</a>
             <NuboPhoneAction state={inCall ? "connected" : state} onClick={() => onToggleCall(voiceLanguage)} kioskLabels={copy.controls} />
             <a href={FOOD_MAP_URL} onClick={listFood} target="_blank" rel="noopener noreferrer">{shortcut(1)}</a>
           </div>
@@ -428,7 +431,7 @@ export function NuboConciergeKiosk({
           <nav aria-labelledby="nubo-kiosk-services-title" className="nubo-kiosk-services">
             <h2 id="nubo-kiosk-services-title">{copy.services}</h2>
             <div className="nubo-kiosk-grid">
-              <a className="nubo-kiosk-tile" href={HOTEL_WEBSITE_URL} onClick={openBooking} target="_blank" rel="noopener noreferrer">{card(0, "key")}</a>
+              <a data-staff-request="assistance" className="nubo-kiosk-tile" href={HOTEL_WEBSITE_URL} onClick={openBooking} target="_blank" rel="noopener noreferrer">{card(0, "key")}</a>
               <button className="nubo-kiosk-tile nubo-kiosk-cyan" type="button" onClick={openContact}
                 aria-expanded={contactVisible} aria-controls="nubo-kiosk-contact">{card(1, "qr")}</button>
               <a className="nubo-kiosk-tile" href={FOOD_MAP_URL} onClick={openDuringCall} target="_blank" rel="noopener noreferrer">{card(2, "map")}</a>
