@@ -47,7 +47,8 @@ export async function POST(request:NextRequest) {
   const event=parseReport(raw);
   if(!event) return reply(400);
   try {
-    await recordMetric(src,event.event,event.metric);
+    const pilot=device?.room==="201" && event.metric==="call" ? request.headers.get("x-nubo-201-connected") : null;
+    await recordMetric(src,event.event,event.metric,Date.now(),pilot);
     return reply(204);
   } catch { return reply(503); }
 }

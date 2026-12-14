@@ -5,7 +5,7 @@ export const topics = {
   service:"房務與備品", control:"設備控制", issue:"異常與客訴", other:"其他需求",
 } as const;
 export type Topic = keyof typeof topics;
-export type Measure = Topic | "call" | "heard" | "offer" | "failedOffer" | "lookup" | "failedLookup";
+export type Measure = Topic | "pilotVoice" | "pilotButton" | "call" | "heard" | "offer" | "failedOffer" | "lookup" | "failedLookup";
 export type Origin = "desk" | "room" | "admin";
 export type Daily = {
   date:string; updated?:number; key:string; room:string; role:Origin;

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { pilotHealth } from "@/lib/nubo-wake-meter";
 import {
   getNuboGuestConfigSnapshot,
   setNuboGuestConfigSnapshot,
@@ -172,7 +173,7 @@ export function NuboGuestConfigRuntime({ wakeEnabled = false, authorized = false
           signal: request.signal,
           headers: {
             ...hints,
-            ...(probe ? {"X-Nubo-Wake-Health":probe.getAttribute("data-wake-201")+"."+probe.dataset.roomWake} : {}),
+            ...(probe ? {"X-Nubo-Wake-Health":pilotHealth(probe.getAttribute("data-wake-201"),probe.dataset.roomWake)} : {}),
             "X-Nubo-Phase":readVisibleVoicePhase(voicePhase),
             ...(x1 ? { "X-Nubo-Surface": "x1" } : {}),
             "X-Nubo-Wake-Panel": document.querySelector("[data-room-wake-panel]") ? "ready" : "pending",

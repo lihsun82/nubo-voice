@@ -15,8 +15,9 @@ async function prepare(data) {
   ]);
   for(const [path,bytes] of files) runtime.FS.writeFile(path,bytes);
   matches=data.matches;
-  detector=createKeywordSpotter(runtime,{model,maxActivePaths:8,keywords:[keywordOptions(matches,data.level)]});
-  self.postMessage({state:"ready"});
+  const maxActivePaths=32;
+  detector=createKeywordSpotter(runtime,{model,maxActivePaths,keywords:[keywordOptions(matches,data.level)]});
+  self.postMessage({state:"ready",paths:maxActivePaths});
 }
 self.onmessage=async ({data})=>{
   try {

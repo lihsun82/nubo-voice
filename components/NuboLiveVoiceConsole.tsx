@@ -132,11 +132,13 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
       if(lastSpeaker==="guest" && words.trim()) recordNuboQuestion(words);
       lastSpeaker=""; words="";
     };
+    const pilot = room==="201" && getNuboGuestConfigSnapshot().room?.roomNumber===room &&
+      getNuboGuestConfigSnapshot().roomWakeEnabled && getNuboGuestConfigSnapshot().wake201;
     const stop = startLiveCall({
       player, room, language, autoWake, deskMic: guard ?? undefined, browsing: () => browsing.current,
       connecting() { setState("connecting"); },
       connected() {
-        recordNuboConnection();
+        recordNuboConnection(pilot ? (roomWake ? "voice" : "button") : undefined);
         setState("connected");
         syncNuboLivePlaybackPhase(false);
       },

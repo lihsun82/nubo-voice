@@ -22,6 +22,8 @@ export function pilotWakeMatches(phrase:string) {
   }
   const suffixes = ["n iǔ b ǎo", "n iú b ǎo", "n iú b ō", "n iǔ b ō", "n ū b ō",
     "n ù b ō", "N UW1 B AO1", "N Y UW1 B OW0"];
+  // Keep the required OK greeting for the common second-tone "奴寶" pronunciation.
+  if (/^ok /.test(word)) suffixes.push("n ú b ǎo");
   const all = new Set(base.map(row=>row.join(" ")));
   for (const prefix of prefixes) {
     for (const suffix of suffixes) {

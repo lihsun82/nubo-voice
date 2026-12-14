@@ -1,5 +1,6 @@
 // A visible paired room owns one short-lived, local-only wake session.
 import { validLevel, type PilotState } from "./nubo-wake-pilot";
+import { startWakeMeter } from "./nubo-wake-meter";
 export type WakeState = PilotState;
 const root="/room-wake-v1/";
 type Options = { level?:number; localGrant?:boolean; room:string; phrase:string; update:(state:WakeState)=>void; hit:()=>void };
@@ -11,11 +12,13 @@ export function startRoomWake(options:Options) {
   let stream:MediaStream|undefined;
   let capture:AudioWorkletNode|undefined;
   let source:MediaStreamAudioSourceNode|undefined;
+  let meter:ReturnType<typeof startWakeMeter>|undefined;
   let pending=0, generation=0, timer=0, watchdog=0, lastBlock=0;
   let ready=false, busy=false, disposed=false;
   const enabled=()=> !disposed && !document.hidden && !busy;
   function release() {
     generation++;
+    meter?.stop(); meter=undefined;
     clearTimeout(timer);
     clearInterval(watchdog);
     if(capture) {
@@ -74,6 +77,7 @@ export function startRoomWake(options:Options) {
       worker.postMessage({reset:true,id});
       const node=new AudioWorkletNode(context,"nubo-room-wake",{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1]});
       capture=node;
+      if(pilot) meter=startWakeMeter();
       const rate=context.sampleRate;
       // Keep short rendering stalls from dropping syllables. Cap queued audio at 1.5 s.
       const maxPending=Math.max(4, Math.floor(rate*1.5/2048));
@@ -84,6 +88,7 @@ export function startRoomWake(options:Options) {
       node.onprocessorerror=()=>{if(id===generation) stop("failed");};
       node.port.onmessage=({data}:{data:Float32Array})=>{
         if(id!==generation || !enabled() || pending>=maxPending) return;
+        meter?.push(data,performance.now());
         if(pilot && data.some(sample=>Math.abs(sample)>0.00003)) lastSignal=performance.now();
         pending++;
         worker?.postMessage({samples:data,rate,id},[data.buffer as ArrayBuffer]);
@@ -155,11 +160,11 @@ export function startRoomWake(options:Options) {
       if(disposed) return;
       if(!response.ok || result.phrase!==options.phrase || !result.matches?.length) return stop("failed");
       if(pilot && result.level!==options.level) return stop("failed");
-      worker=new Worker(root+(pilot ? "detector-201.js" : "detector.js"),{type:"module"});
+      worker=new Worker(root+(pilot ? "detector-201.js?v=21" : "detector.js"),{type:"module"});
       worker.onerror=()=>stop("failed");
       worker.onmessage=({data})=>{
         if(disposed) return;
-        if(data.state!=="ready") return stop("failed");
+        if(data.state!=="ready" || (pilot && data.paths!==32)) return stop("failed");
         clearTimeout(initLimit);
         ready=true;
         refresh();

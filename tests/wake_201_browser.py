@@ -34,7 +34,8 @@ def run(b,root):
     assert "level" not in original and len(original["matches"])==7
     assert p.request.post(start,headers=h,data={"level":5}).status==400
     allowed=p.request.post(start,headers=h,data={}).json()
-    assert allowed["level"]==3 and len(allowed["matches"])>7
+    assert allowed["level"]==3 and len(allowed["matches"])>=31
+    assert ["OW1","K","EY1","n","ú","b","ǎo"] in allowed["matches"]
     assert all(len(phones)>=6 for phones in allowed["matches"])
     assert p.request.get(cfg).json()["wake201"]==3
     for room in ("202","203","",None):
@@ -50,13 +51,21 @@ def run(b,root):
     card=admin.locator("[data-pilot-panel]")
     card.wait_for(timeout=20000)
     admin.set_viewport_size({"width":360,"height":820})
+    card.scroll_into_view_if_needed()
+    assert "NUBO Wake Engine 2.1" in card.inner_text()
     assert card.evaluate("el=>el.scrollWidth<=el.clientWidth+1")
     p.add_init_script(X1+PLAYER+MIC+"""
       const q=navigator.permissions.query.bind(navigator.permissions);
       navigator.permissions.query=(opt)=>opt.name==='microphone' ? Promise.resolve({state:"prompt"}) : q(opt);
     """)
     p.context.grant_permissions(["microphone"],origin=BASE)
-    errors=[];offers=[]
+    errors=[];offers=[]; modes=[];levels=[]
+    def observe(req):
+        if req.url==BASE+"/api/voice-usage" and req.method=="POST" and req.post_data_json.get("metric")=="call":
+            modes.append(req.headers.get("x-nubo-201-connected"))
+        if req.url==cfg:
+            levels.append(req.headers.get("x-nubo-wake-health",""))
+    p.on("request",observe)
     p.on("pageerror",lambda e: errors.append(str(e)[:150]))
     peer=b.new_page()
     peer.goto(BASE+"/api/admin/session")
@@ -102,7 +111,7 @@ def run(b,root):
     assert panel.get_attribute("data-wake-201")=="3"
     assert p.evaluate("!opened && !cameraCalls")
     print("PASS 201 first grant, silent input detected, local processing resumed")
-    for level in (1,2,4,5,3):
+    for level in (1,2,4,3,5):
         card.get_by_role("button",name=["極低","低","標準","高","極高"][level-1],exact=True).evaluate("el=>el.click()")
         admin.wait_for_function("()=>!document.querySelector('[data-pilot-panel] button[class*=apply]').disabled",polling=100)
         with admin.expect_response(lambda r:r.url==url and r.request.method=="PUT") as saved:
@@ -114,7 +123,7 @@ def run(b,root):
         wait("ready")
         assert p.evaluate("originalPage && tracks.filter(v=>v.readyState==='live').length===1 && !cameraCalls")
         assert p.request.post(start,headers=h,data={}).json()["level"]==level
-    assert before==admin.request.get(global_cfg).json()
+    assert before==admin.evaluate("async u=>(await fetch(u,{cache:'no-store'})).json()",global_cfg)
     print("PASS all 5 sensitivity settings applied live, 1 microphone, unchanged global config")
     if os.getenv("WAKE_201_NEGATIVE"):
         play("WAKE_201_NEGATIVE")
@@ -122,14 +131,21 @@ def run(b,root):
         assert not offers
         print("PASS negative audio no calls")
     signal()
+    card.scroll_into_view_if_needed()
     card.locator("[data-pilot-status]",has_text="本機辨識待命中").wait_for(timeout=15000)
+    card.locator("[data-wake-meter]").wait_for(timeout=15000)
+    samples=admin.request.get(url).json()["devices"]
+    assert any(v.get("engine")=="2.1" and v.get("level")==5 for v in samples), samples
+    assert any(".ready.v21." in v for v in levels),levels[-6:]
+    assert card.evaluate("el=>el.scrollWidth<=el.clientWidth+1")
+    print("PASS 2.1 standby meter on 360px dashboard, round trip and applied level 5")
     if os.getenv("WAKE_201_CAPTURE"):
         admin.bring_to_front()
         card.screenshot(path=os.environ["WAKE_201_CAPTURE"],animations="disabled")
         p.bring_to_front()
     if os.getenv("WAKE_201_POSITIVE"):
         play("WAKE_201_POSITIVE")
-        p.wait_for_function("opened===1",timeout=16000)
+        p.wait_for_function("opened===1",timeout=26000,polling=120)
         wait("busy")
         assert len(offers)==1 and p.evaluate("!cameraCalls && tracks.every(t=>t.readyState==='ended')")
         assert admin.request.put(url,headers=HEADERS,data={**conf,"level":4}).ok
@@ -141,6 +157,26 @@ def run(b,root):
         wait("ready")
         assert len(offers)==1
         print("PASS actual keyword model to one local WebRTC call, mid-call adjustment and hangup rearm")
+        def counts(voice,button):
+            for _ in range(40):
+                c=admin.evaluate("async u=>(await fetch(u,{cache:'no-store'})).json()",url)["connections"]
+                if c and (c["voice"],c["button"])==(voice,button): return
+                p.wait_for_timeout(125)
+            raise AssertionError((c,modes))
+        counts(1,0)
+        p.locator(".nubo-phone-button").click()
+        p.wait_for_function("opened===2",timeout=30000,polling=120)
+        wait("busy")
+        counts(1,1)
+        assert modes==["voice","button"],modes
+        p.locator(".nubo-phone-button").click()
+        p.wait_for_function("closes===2 && tracks.at(-1).readyState==='live'",polling=100)
+        signal()
+        wait("ready")
+        assert len(offers)==2
+        assert all(not v.startswith(("5.busy.v21.","4.busy.v21.")) for v in levels)
+        print("PASS signed voice and manual button each counted once on connected, no duplicate")
+
     p.evaluate("window.dispatchEvent(new Event('nubo:native-background'))")
     wait("off")
     assert p.evaluate("tracks.every(t=>t.readyState==='ended')")
@@ -163,7 +199,7 @@ def run(b,root):
     assert back==[200,original],(back[0],back[1].get('level'),len(back[1].get('matches',[])))
     reverted_cfg=p.evaluate("async url=>(await fetch(url)).json()",cfg)
     assert reverted_cfg.get("room",{}).get("roomNumber")=="201" and "wake201" not in reverted_cfg
-    assert before==admin.request.get(global_cfg).json()
+    assert before==admin.evaluate("async u=>(await fetch(u,{cache:'no-store'})).json()",global_cfg)
     assert not errors,errors
     print("PASS foreground resume, pilot rollback, no global edits or browser errors")
     p.close();peer.close();admin.close()

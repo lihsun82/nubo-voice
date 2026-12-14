@@ -151,7 +151,18 @@ export async function readDays(now=Date.now()):Promise<Daily[]>{
     .map(r=>({key:String(r.device),role:r.role as Daily["role"],room:String(r.room),date:String(r.dt),
       counts:JSON.parse(String(r.counts)),hourly:JSON.parse(String(r.hourly)),updated:r.updated?Number(r.updated):undefined}));
 }
-export async function recordMetric(src:UsageSource,event:string,metric:Measure,now=Date.now()){
+export function pilotConnections(now=Date.now()) {
+  const date=taipeiTime(now).date;
+  const counts={date,voice:0,button:0};
+  const rows=database(now).prepare("SELECT counts FROM stats WHERE dt=? AND role='room' AND room='201'").all(date);
+  for(const row of rows){
+    const data=JSON.parse(String(row.counts));
+    counts.voice+=data.pilotVoice||0;
+    counts.button+=data.pilotButton||0;
+  }
+  return counts;
+}
+export async function recordMetric(src:UsageSource,event:string,metric:Measure,now=Date.now(),pilot?:string|null){
   const db=database(now), key=sourceKey(src.id),hash=sourceKey(key+event);
   const {date,hour}=taipeiTime(now);
   return atomic(db,()=>{
@@ -162,6 +173,11 @@ export async function recordMetric(src:UsageSource,event:string,metric:Measure,n
     const counts=saved?JSON.parse(String(saved.counts)):{};
     const hourly=saved?JSON.parse(String(saved.hourly)):Array(24).fill(0);
     counts[metric]=(counts[metric]||0)+1;
+    // Same receipt and transaction as the connection. Retries cannot add a second call.
+    if(metric==="call" && src.role==="room" && src.roomNumber==="201" && (pilot==="button"||pilot==="voice")){
+      const kind=pilot==="voice"?"pilotVoice":"pilotButton";
+      counts[kind]=(counts[kind]||0)+1;
+    }
     if(Object.hasOwn(topics,metric))hourly[hour]++;
     db.prepare("INSERT INTO stats VALUES(?,?,?,?,?,?,?) ON CONFLICT(dt,device) DO UPDATE SET counts=excluded.counts,hourly=excluded.hourly,updated=excluded.updated")
       .run(date,key,src.role,src.roomNumber,JSON.stringify(counts),JSON.stringify(hourly),now);

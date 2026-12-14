@@ -38,6 +38,9 @@ export function noteHealth(room: string, id: string, raw: string | null) {
   const now = Date.now();
   activeReports(now);
   const report = decodeReport(raw, now);
-  if (report) reports.set(id,report);
+  if (report) {
+    if(report.engine && !reports.get(id)?.engine) console.info("[room-wake] 201 client=2.1");
+    reports.set(id,report);
+  }
   else reports.delete(id);
 }

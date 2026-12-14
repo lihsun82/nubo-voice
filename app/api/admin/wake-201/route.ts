@@ -4,6 +4,7 @@ import {activeReports, readPilot, savePilot, pilotSchema} from "@/lib/nubo-wake-
 import {readGuestConfig} from "@/lib/nubo-guest-config-server";
 import {readRoomProfile} from "@/lib/nubo-room-profiles";
 import {readWebVoice} from "@/lib/nubo-web-voice-server";
+import {pilotConnections} from "@/lib/nubo-usage-store";
 import {PILOT_ROOM} from "@/lib/nubo-wake-pilot";
 
 export const runtime = "nodejs";
@@ -20,8 +21,10 @@ export async function GET(request: NextRequest) {
     ]);
     const blocked = !room?.enabled ? "201 房未啟用" : !live.settings.enabled ? "共用即時語音已關閉" :
       !config.roomWakeEnabled ? "全館客房語音喚醒已關閉" : "";
-    return reply({settings, blocked, phrase:config.roomWakePhrase, here:device?.room===PILOT_ROOM,
-      devices: blocked ? [] : activeReports()});
+    let connections=null;
+    try { connections=pilotConnections(); } catch { /* Keep the controls usable if reporting fails. */ }
+    return reply({settings, blocked, connections, phrase:config.roomWakePhrase, here:device?.room===PILOT_ROOM,
+      devices: blocked || !settings.enabled ? [] : activeReports()});
   } catch { return reply({error:"無法讀取 201 房測試設定"},503); }
 }
 
