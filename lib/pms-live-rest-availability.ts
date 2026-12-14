@@ -1,6 +1,6 @@
 import { readInventory } from "./pms-read.ts";
 import { PMS_PROPERTY_ID } from "./pms-snapshot.ts";
-import { isTaipeiArrivalToday, readyRoomPolicy, guestRoomTypeView, PmsLiveError, rejectPmsResponse, roomTypesFrom } from "./pms-live-availability.ts";
+import { isTaipeiArrivalToday, readyRoomPolicy, guestRoomTypeView, PmsLiveError, rejectPmsResponse, liveRoomInventory } from "./pms-live-availability.ts";
 import { guestRoomTypeFloorView, hasPmsFloorScope } from "./pms-facility-floors.ts";
 
 const START_AT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00(?:Z|[+-]\d{2}:\d{2})$/;
@@ -41,6 +41,7 @@ export async function queryLivePmsRestAvailability(
   fetcher: typeof fetch = fetch,
   guestRoomTypes = false,
   floors: readonly number[] = [],
+  includeSellable = false,
 ) {
   const endpoint = configuredEndpoint();
   if (!endpoint) return null;
@@ -103,6 +104,6 @@ export async function queryLivePmsRestAvailability(
     asOf: result.asOf,
   };
   return byRoomType
-    ? { ...interval, inventoryView, roomTypes: roomTypesFrom(result.roomTypes, floors, requireReady), ...(floorQuery ? { floors } : {}) }
+    ? { ...interval, inventoryView, ...liveRoomInventory(result.roomTypes, floors, requireReady, includeSellable), ...(floorQuery ? { floors } : {}) }
     : { ...interval, availableCount: result.availableCount as number };
 }

@@ -40,9 +40,14 @@ export async function POST(request: NextRequest) {
   const requestedAt = Date.now();
   try {
     const byRoomType = request.headers.get("accept") === "application/vnd.nubosci.room-types.v1+json";
+    const includeSellable = byRoomType && request.headers.get("x-nubo-sale-view") === "separate-v1";
     const result = await queryLivePmsRestAvailability(
-      body.startAt as string, body.durationMinutes as number, fetch, byRoomType, floors);
+      body.startAt as string, body.durationMinutes as number, fetch, byRoomType, floors, includeSellable);
     if (!result) throw new PmsLiveError("pms_data_unavailable");
+    if (includeSellable && "sellableRoomTypes" in result && result.sellableRoomTypes?.length) {
+      const { roomTypes, ...sale } = result;
+      return NextResponse.json({ ...sale, source: "live", immediateAccessConfirmed: false }, { headers });
+    }
     if ((kioskRead || floorQuery || byRoomType) && (!("inventoryView" in result) ||
         result.inventoryView !== (floorQuery ? guestRoomTypeFloorView : guestRoomTypeView) ||
         !("roomTypes" in result) || !Array.isArray(result.roomTypes) ||

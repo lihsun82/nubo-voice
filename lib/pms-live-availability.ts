@@ -107,6 +107,28 @@ export function roomTypesFrom(value: unknown, floors: readonly number[] = [], re
   });
 }
 
+// A positive sellable count is evidence of a sale, never of immediate access.
+// Keep legacy clients strict. Only the new voice client understands the two lists.
+export function liveRoomInventory(value: unknown, floors: readonly number[], requireReady: boolean, includeSellable: boolean) {
+  if (!includeSellable || !requireReady || !Array.isArray(value)) {
+    return { roomTypes: roomTypesFrom(value, floors, requireReady) };
+  }
+  const sellable = roomTypesFrom(value, floors);
+  const missing = (i: number) => sellable[i].availableCount > 0 &&
+    value[i].readyAvailableCount == null && value[i].sellableRoomStates == null;
+  if (!sellable.some((_, i) => missing(i))) return { roomTypes: roomTypesFrom(value, floors, true) };
+
+  // Validate every supplied status. Never convert a contradictory count to a sale.
+  const verified = roomTypesFrom(value.filter((_, i) => !missing(i)), floors, true);
+  if (verified.some(row => row.availableCount > 0)) {
+    return { roomTypes: verified, readinessPartial: true };
+  }
+  return {
+    roomTypes: [],
+    sellableRoomTypes: sellable.filter((_, i) => missing(i)).map(({code,name}) => ({code,name})),
+  };
+}
+
 export async function queryLivePmsAvailability(
   checkIn: string,
   checkOut: string,
@@ -114,6 +136,7 @@ export async function queryLivePmsAvailability(
   fetcher: typeof fetch = fetch,
   guestRoomTypes = false,
   floors: readonly number[] = [],
+  includeSellable = false,
 ) {
   const endpoint = configuredEndpoint();
   if (!endpoint) return null;
@@ -168,7 +191,7 @@ export async function queryLivePmsAvailability(
     ready: true as const,
     covered: true as const,
     asOf: result.asOf,
-    roomTypes: roomTypesFrom(result.roomTypes, floors, requireReady),
+    ...liveRoomInventory(result.roomTypes, floors, requireReady, includeSellable),
     source: "live" as const,
     ...(guestRoomTypes || floorQuery ? { inventoryView } : {}),
     ...(floorQuery ? { floors } : {}),
