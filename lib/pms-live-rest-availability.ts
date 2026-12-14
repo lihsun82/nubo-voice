@@ -1,3 +1,4 @@
+import { readInventory } from "./pms-read.ts";
 import { PMS_PROPERTY_ID } from "./pms-snapshot.ts";
 import { isTaipeiArrivalToday, readyRoomPolicy, guestRoomTypeView, PmsLiveError, rejectPmsResponse, roomTypesFrom } from "./pms-live-availability.ts";
 import { guestRoomTypeFloorView, hasPmsFloorScope } from "./pms-facility-floors.ts";
@@ -48,7 +49,7 @@ export async function queryLivePmsRestAvailability(
   const byRoomType = guestRoomTypes || floorQuery;
   const requireReady = byRoomType && isTaipeiArrivalToday(startAt, new Date(requestedAt));
   const inventoryView = floorQuery ? guestRoomTypeFloorView : guestRoomTypeView;
-  const response = await fetcher(endpoint.url, {
+  const response = await readInventory(fetcher, endpoint.url, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${endpoint.token}`,
@@ -60,7 +61,6 @@ export async function queryLivePmsRestAvailability(
     body: JSON.stringify({ propertyId: PMS_PROPERTY_ID, startAt, durationMinutes, ...(floorQuery ? { floors } : {}) }),
     cache: "no-store",
     redirect: "error",
-    signal: AbortSignal.timeout(4_000),
   });
   if (!response.ok) await rejectPmsResponse(response);
   if (Number(response.headers.get("content-length") || 0) > 65_536) {

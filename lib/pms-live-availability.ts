@@ -1,3 +1,4 @@
+import { readInventory } from "./pms-read.ts";
 import { getNuboClockSnapshot } from "./nubo-clock.ts";
 import { pmsPhotoFloor } from "./pms-photo-floor.ts";
 import type { RoomPhotoFloor } from "./nubo-room-photos.ts";
@@ -120,7 +121,7 @@ export async function queryLivePmsAvailability(
   const floorQuery = floors.length > 0;
   const requireReady = (guestRoomTypes || floorQuery) && isTaipeiArrivalToday(checkIn);
   const inventoryView = floorQuery ? guestRoomTypeFloorView : guestRoomTypeView;
-  const response = await fetcher(endpoint.url, {
+  const response = await readInventory(fetcher, endpoint.url, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${endpoint.token}`,
@@ -132,7 +133,6 @@ export async function queryLivePmsAvailability(
     body: JSON.stringify({ propertyId: PMS_PROPERTY_ID, checkIn, checkOut, adults, ...(floorQuery ? { floors } : {}) }),
     cache: "no-store",
     redirect: "error",
-    signal: AbortSignal.timeout(4_000),
   });
   if (!response.ok) await rejectPmsResponse(response);
   if (Number(response.headers.get("content-length") || 0) > 65_536) {

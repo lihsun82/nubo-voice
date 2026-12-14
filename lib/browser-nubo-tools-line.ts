@@ -289,6 +289,7 @@ export async function executeNuboBrowserTool(call: FunctionCall) {
         ? "/api/pms/v1/rest-availability"
         : "/api/pms/v1/reservation";
     const response = await fetch(route, {
+      signal: AbortSignal.timeout(7_000),
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -312,7 +313,9 @@ export async function executeNuboBrowserTool(call: FunctionCall) {
         speechText: (threeHours ? "三小時 890 元。" : "") + "跨日房況請洽櫃檯。" };
     }
     if (result?.error === "room_readiness_unverified") {
-      return { ...fallback, code: result.error, inventoryConfirmed: false };
+      return { ...fallback, code: result.error, inventoryConfirmed: false,
+        speechText: "目前還無法確認房間是否已整理好，請洽櫃檯確認。",
+        speechGuide: "不能說有房或客滿，不開啟訂房頁。" };
     }
     if (result?.error === "floor_inventory_unavailable") {
       return { ...fallback, code: result.error };

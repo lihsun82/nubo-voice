@@ -89,6 +89,11 @@ export function NuboGuestConfigRuntime({ wakeEnabled = false, authorized = false
     let disposed = false;
     let busy = false;
     let retryAfter = 0;
+    // Leave time for a second poll before the 15-second wake lease expires.
+    let failures = 0;
+    const backOff = () => {
+      retryAfter = Date.now() + Math.min(10_000, 1_000 * 2 ** Math.min(failures++, 4));
+    };
     let voicePhase = "idle";
     const hints:Record<string,string>={};
     // Request only the Android product code and OS version for authorized equipment.
@@ -157,7 +162,7 @@ export function NuboGuestConfigRuntime({ wakeEnabled = false, authorized = false
       if (disposed || busy || document.visibilityState !== "visible" || Date.now() < retryAfter) return;
       busy = true;
       const request = new AbortController();
-      const timeout = window.setTimeout(() => request.abort(), 12_000);
+      const timeout = window.setTimeout(() => request.abort(), 4_000);
       try {
         const x1 = "NuboNative" in window || /NUBO-Android\/\d+/i.test(navigator.userAgent) ||
           (/Android\b[^)]*;\s*wv\)/i.test(navigator.userAgent) &&
@@ -193,11 +198,13 @@ export function NuboGuestConfigRuntime({ wakeEnabled = false, authorized = false
           return;
         }
         if (!response.ok) {
-          retryAfter = Date.now() + 10_000;
+          if (response.status >= 500) backOff();
+          else retryAfter = Date.now() + 10_000;
           return;
         }
-        retryAfter = 0;
         const config = await response.json() as NuboGuestRuntimeConfig;
+        failures = 0;
+        retryAfter = 0;
         if (!disposed) {
           if (Number.isFinite(config.revision)) limitWake(config);
           // A visual update must not reload an active call or change the room profile.
@@ -214,7 +221,7 @@ export function NuboGuestConfigRuntime({ wakeEnabled = false, authorized = false
         }
       } catch {
         // Keep the last working settings if the network is briefly unavailable.
-        retryAfter = Date.now() + 10_000;
+        backOff();
       } finally {
         window.clearTimeout(timeout);
         busy = false;

@@ -47,7 +47,8 @@ export function stayAnswer(stay: Stay, handoff: Fields) {
   const summary = { checkIn, checkOut, nights: stay.nights, adults, currency: "TWD",
     priceSource: "hotel_reference_per_room", bookingConfirmed: false };
   const offers = Array.isArray(handoff.bookingOffers) ? handoff.bookingOffers : [];
-  const confirmed = handoff.covered === true && handoff.source === "live" && handoff.ok !== false &&
+  const age = Date.now() - Date.parse(String(handoff.asOf));
+  const confirmed = age >= -60_000 && age <= 300_000 && handoff.covered === true && handoff.source === "live" && handoff.ok !== false &&
     Array.isArray(handoff.roomTypes) && handoff.roomTypes.length > 0;
   const { roomTypes, speechText, ...safe } = handoff;
   if (confirmed && offers.length) {
@@ -60,8 +61,7 @@ export function stayAnswer(stay: Stay, handoff: Fields) {
       preferredRoomAvailable: stay.roomCode ? offers.some(o => o.roomCode === stay.roomCode) : undefined,
       speechGuide: "先報入住、退房、晚數、成人數，再說本次可售房型與每房全程參考總價。指定房型無房要先說明，再提替代。實付依訂房確認。" };
   }
-  const age = Date.now() - Date.parse(String(handoff.asOf));
-  if (confirmed && age >= -60_000 && age <= 300_000 && Array.isArray(roomTypes) && roomTypes.every(r => r.availableCount === 0)) {
+  if (confirmed && Array.isArray(roomTypes) && roomTypes.every(r => r.availableCount === 0)) {
     return { ...safe, stay: summary, inventoryConfirmed: true, bookingOffers: [], handoff: "none",
       speechText: `${period}，目前沒有符合條件的房型。`,
       speechGuide: "說明日期、晚數與人數，這次沒有符合條件的房型，可詢問其他日期。" };
@@ -72,6 +72,12 @@ export function stayAnswer(stay: Stay, handoff: Fields) {
   const fits = adults <= (code === "PS" ? 1 : ["NF","NV"].includes(code) ? 4 : 2);
   const example = rate && fits && !(Array.isArray(floors) && floors.length) ?
     reference(stay, rate.code, rate.name) : null;
+  if (handoff.code === "room_readiness_unverified") {
+    return { ok: false, code: handoff.code, inventoryConfirmed: false, stay: summary,
+      bookingOffers: [], handoff: "none", referenceOnly: example,
+      speechText: `${period}。目前還無法確認房間是否已整理好，請洽櫃檯確認。`,
+      speechGuide: "不推房、不開頁、不說客滿。旅客有問價格才可補充 referenceOnly 參考價。" };
+  }
   return { ok: false, code: handoff.code || "availability_unconfirmed", inventoryConfirmed: false,
     stay: summary, bookingOffers: [], handoff: "none", referenceOnly: example,
     speechText: `${period}。${example ? `以${example.roomName}為例，每房全程參考價為新台幣${example.totalTwd}元。` : ""}實際房況還需館方確認。`,
