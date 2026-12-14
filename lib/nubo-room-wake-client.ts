@@ -1,8 +1,10 @@
 // A visible paired room owns one short-lived, local-only wake session.
-export type WakeState = "off"|"loading"|"ready"|"busy"|"denied"|"unsupported"|"failed"|"invalid";
+import { validLevel, type PilotState } from "./nubo-wake-pilot";
+export type WakeState = PilotState;
 const root="/room-wake-v1/";
-type Options = { room:string; phrase:string; update:(state:WakeState)=>void; hit:()=>void };
+type Options = { level?:number; localGrant?:boolean; room:string; phrase:string; update:(state:WakeState)=>void; hit:()=>void };
 export function startRoomWake(options:Options) {
+  const pilot = options.room==="201" && validLevel(options.level);
   const abort=new AbortController();
   let worker:Worker|undefined;
   let context:AudioContext|undefined;
@@ -53,9 +55,13 @@ export function startRoomWake(options:Options) {
     try {
       timer=window.setTimeout(()=>{if(id===generation) stop("failed");},30000);
       // Permission may have changed while the model was loading or during a call.
-      const permission=await navigator.permissions.query({name:"microphone" as PermissionName});
+      // Some X1 WebViews keep the site in "prompt" even after a successful
+      // explicit local grant. Never request unattended access on first use.
+      const grantedHere = pilot && options.localGrant;
+      const permission=await Promise.resolve().then(()=>navigator.permissions.query({name:"microphone" as PermissionName}))
+        .catch(()=>grantedHere ? null : Promise.reject(new Error("permission")));
       if(id!==generation || !enabled()) return;
-      if(permission.state!=="granted") return stop("denied");
+      if(permission?.state==="denied" || (!grantedHere && permission?.state!=="granted")) return stop("denied");
       const mic=await navigator.mediaDevices.getUserMedia({video:false,audio:{
         channelCount:1, echoCancellation:true, noiseSuppression:true, autoGainControl:true,
       }});
@@ -72,9 +78,13 @@ export function startRoomWake(options:Options) {
       // Keep short rendering stalls from dropping syllables. Cap queued audio at 1.5 s.
       const maxPending=Math.max(4, Math.floor(rate*1.5/2048));
       let initial=true;
+      let lastSignal = performance.now(), silent = false;
+      const started = lastSignal;
+      let suspended = false;
       node.onprocessorerror=()=>{if(id===generation) stop("failed");};
       node.port.onmessage=({data}:{data:Float32Array})=>{
         if(id!==generation || !enabled() || pending>=maxPending) return;
+        if(pilot && data.some(sample=>Math.abs(sample)>0.00003)) lastSignal=performance.now();
         pending++;
         worker?.postMessage({samples:data,rate,id},[data.buffer as ArrayBuffer]);
       };
@@ -92,12 +102,26 @@ export function startRoomWake(options:Options) {
           release();
           options.update("busy");
           options.hit();
-        } else if(initial && data.state==="next") {
-          initial=false;
-          options.update("ready");
+        } else if(data.state==="next" && (initial || pilot)) {
+          const quiet=pilot && lastSignal===started;
+          const lost=pilot && performance.now()-lastSignal>6000;
+          if (initial || suspended || silent!==lost || (quiet && !lost)) {
+            if (quiet && !lost) return;
+            initial=false;
+            suspended=false;
+            silent=lost;
+            options.update(silent ? "silent" : "ready");
+          }
         }
       };
-      watchdog=window.setInterval(()=>{if(performance.now()-lastBlock>8000) stop("failed");},2000);
+      watchdog=window.setInterval(()=>{
+        if(pilot && context?.state==="suspended") {
+          if(!suspended) options.update("suspended");
+          suspended=true;
+          resumeAudio();
+        }
+        if(performance.now()-lastBlock>8000) stop("failed");
+      },2000);
     } catch(error) {
       if(id===generation && !disposed) stop((error as Error)?.name==="NotAllowedError"?"denied":"failed");
     }
@@ -120,7 +144,8 @@ export function startRoomWake(options:Options) {
       catch {context=new AudioContext();}
       const [response]=await Promise.all([
         fetch("/api/room-wake",{method:"POST",cache:"no-store",signal:abort.signal,
-          headers:{"Content-Type":"application/json","X-Nubo-Voice-Room":options.room},
+          headers:{"Content-Type":"application/json","X-Nubo-Voice-Room":options.room,
+            ...(pilot ? {"X-Nubo-Wake-Engine":"2"} : {})},
           body:"{}"}),
         context.audioWorklet.addModule(root+"capture.js"),
       ]);
@@ -129,7 +154,8 @@ export function startRoomWake(options:Options) {
       const result=await response.json();
       if(disposed) return;
       if(!response.ok || result.phrase!==options.phrase || !result.matches?.length) return stop("failed");
-      worker=new Worker(root+"detector.js",{type:"module"});
+      if(pilot && result.level!==options.level) return stop("failed");
+      worker=new Worker(root+(pilot ? "detector-201.js" : "detector.js"),{type:"module"});
       worker.onerror=()=>stop("failed");
       worker.onmessage=({data})=>{
         if(disposed) return;
@@ -138,7 +164,7 @@ export function startRoomWake(options:Options) {
         ready=true;
         refresh();
       };
-      worker.postMessage({matches:result.matches});
+      worker.postMessage({matches:result.matches,...(pilot ? {level:result.level} : {})});
     } catch {stop("failed");}
   }
   options.update("loading");

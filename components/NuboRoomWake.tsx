@@ -11,9 +11,20 @@ const text={
   ko:["기기 마이크 대기 중","음성 호출 준비 중","눌러서 말하세요","호출 후 클라우드 통화 시작"],
   vi:["Mic đang chờ, hãy nói","Đang chuẩn bị","Chạm để nói","Sau khi gọi sẽ kết nối đám mây"],
 };
-type Props={room:string;phrase:string;busy:boolean;language:NuboTextLanguage;onWake:()=>void;status:string};
+const localCopy={
+  zh:["點此授權本機麥克風","未偵測到聲音，請檢查麥克風","點此恢復語音喚醒","請允許 X1 或瀏覽器使用麥克風"],
+  en:["Allow this microphone","No audio. Check microphone","Tap to resume","Allow microphone access for X1 or your browser"],
+  ja:["マイクを許可","マイクを確認してください","タップして再開","X1 またはブラウザのマイクを許可してください"],
+  ko:["마이크 허용","마이크를 확인하세요","눌러서 재개","X1 또는 브라우저에서 마이크를 허용하세요"],
+  vi:["Cho phép micrô","Kiểm tra micrô","Chạm để tiếp tục","Cho phép X1 hoặc trình duyệt dùng micrô"],
+};
+type Props={level?:number;room:string;phrase:string;busy:boolean;language:NuboTextLanguage;onWake:()=>void;status:string};
 
-export function NuboRoomWake({room,phrase,busy,language,onWake,status}:Props) {
+export function NuboRoomWake({room,phrase,busy,language,onWake,status,level}:Props) {
+  const pilot=room==="201" && level!==undefined;
+  const allow=useRef(()=>{});
+  const [blocked,setBlocked]=useState(false);
+  const localGrant=useRef(false);
   const [state,update]=useState<WakeState>("off");
   const latest=useRef({onWake,busy});
   const session=useRef<ReturnType<typeof startRoomWake>|null>(null);
@@ -26,7 +37,9 @@ export function NuboRoomWake({room,phrase,busy,language,onWake,status}:Props) {
   useLayoutEffect(()=>{
     let active=true, foreground=!document.hidden, checking=false;
     let permission:PermissionStatus|undefined;
-    let retry=0;
+    let retry=0, requesting=false, attempts=0;
+    const mayStart=()=>active && foreground && !document.hidden && !latest.current.busy;
+    const retryDelay=()=>pilot ? Math.min(30000,3000*2**Math.min(attempts++,4)) : 15000;
     const stop=()=>{ clearTimeout(retry);session.current?.stop();session.current=null; };
     const reconcile=()=>{
       if(!active) return;
@@ -37,29 +50,64 @@ export function NuboRoomWake({room,phrase,busy,language,onWake,status}:Props) {
         return;
       }
       if(inCall) {update("busy");return;}
-      if(checking) return;
+      if(checking || requesting) return;
       checking=true;
       void (async()=>{
         try {
           // An unattended room may only use an already-granted microphone.
           if(!permission) {
-            permission=await navigator.permissions.query({name:"microphone" as PermissionName});
+            try { permission=await navigator.permissions.query({name:"microphone" as PermissionName}); }
+            catch {
+              if(!pilot) throw Error("permissions");
+            }
             if(!active) return;
-            permission.onchange=()=>{stop();reconcile();};
+            if(permission) permission.onchange=()=>{
+              if(!active) return;
+              localGrant.current=false;
+              if(!requesting) {stop();reconcile();}
+            };
           }
           if(!active || !foreground || document.hidden || latest.current.busy) return;
-          if(permission.state!=="granted") {update("denied");return;}
+          if(permission?.state==="denied" || (permission?.state!=="granted" && !(pilot && localGrant.current))) {
+            setBlocked(permission?.state==="denied");
+            update("denied");
+            return;
+          }
           clearTimeout(retry);
-          session.current=startRoomWake({room,phrase,hit:()=>latest.current.onWake(),update:value=>{
+          let ended=false;
+          const next=startRoomWake({room,phrase,level,localGrant:localGrant.current,hit:()=>{
+            if(mayStart()) latest.current.onWake();
+          },update:value=>{
             if(!active) return;
             update(value);
-            if(!["loading","ready","busy"].includes(value)) {
+            if(value==="ready") attempts=0;
+            if(value==="denied") {localGrant.current=false;setBlocked(true);}
+            if(!["loading","ready","busy","silent","suspended"].includes(value)) {
+              ended=true;
               session.current=null;
-              if(value==="failed") retry=window.setTimeout(reconcile,15000);
+              if(value==="failed") retry=window.setTimeout(reconcile,retryDelay());
             }
           }});
+          if(!ended) session.current=next;
         } catch {if(active) update("unsupported");}
         finally {checking=false;}
+      })();
+    };
+    allow.current=()=>{
+      if(!pilot || !mayStart() || checking || requesting || session.current) return;
+      requesting=true;
+      void (async()=>{
+        try {
+          const test=await navigator.mediaDevices.getUserMedia({audio:true,video:false});
+          test.getTracks().forEach(track=>track.stop());
+          if(!mayStart()) return;
+          localGrant.current=true;
+          setBlocked(false);
+        } catch { if(active) {setBlocked(true);update("denied");} }
+        finally {
+          requesting=false;
+          if(mayStart() && localGrant.current) reconcile();
+        }
       })();
     };
     const hide=()=>{foreground=false;reconcile();};
@@ -79,6 +127,7 @@ export function NuboRoomWake({room,phrase,busy,language,onWake,status}:Props) {
     reconcile();
     return ()=>{
       active=false;
+      allow.current=()=>{};
       refresh.current=()=>{};
       if(permission) permission.onchange=null;
       stop();
@@ -90,12 +139,14 @@ export function NuboRoomWake({room,phrase,busy,language,onWake,status}:Props) {
       window.removeEventListener("pageshow",show);
       document.removeEventListener("visibilitychange",visibility);
     };
-  },[room,phrase]);
-  const copy=text[language];
+  },[room,phrase,level,pilot]);
+  const copy=text[language], local=localCopy[language];
   const word=phrase.replace(/\s*nubo/ig," NUBO").trim();
-  return <div className={styles.note} data-room-wake-panel data-room-wake={state}>
+  return <div className={styles.note} data-room-wake-panel data-room-wake={state} data-wake-201={pilot ? level : undefined}>
     {busy || state==="busy" || state==="off" ? status :
       state==="ready" ? <>{copy[0]}「{word}」<small>{copy[3]}</small></> :
-      state==="loading" ? copy[1] : copy[2]}
+      pilot && state==="denied" ? <><button className={styles.grant} type="button" onClick={()=>allow.current()}>{local[0]}</button>{blocked && <small>{local[3]}</small>}</> :
+      pilot && state==="suspended" ? <button type="button" className={styles.grant} onClick={()=>refresh.current()}>{local[2]}</button> :
+      pilot && state==="silent" ? local[1] : state==="loading" ? copy[1] : copy[2]}
   </div>;
 }

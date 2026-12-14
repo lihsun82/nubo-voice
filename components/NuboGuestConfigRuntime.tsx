@@ -48,10 +48,10 @@ function syncGuestConfig(value: NuboGuestRuntimeConfig) {
   applyLocalOverride(NUBO_VOICE_TUNING_STORAGE_KEY, TUNING_BACKUP_KEY, value.voiceTuning);
   // Wake-only changes can be applied in place, even while a call or YouTube is active.
   const voiceSettings = (config:NuboGuestRuntimeConfig) => {
-    const {revision,roomWakeEnabled,roomWakePhrase,wakeWords,idleSeconds,x1Avatar,...rest}=config;
+    const {revision,wake201,roomWakeEnabled,roomWakePhrase,wakeWords,idleSeconds,x1Avatar,...rest}=config;
     return JSON.stringify(rest,(key,value)=>key==="updatedAt" ? undefined : value);
   };
-  if (prior.room && value.room && (prior.roomWakeEnabled!==value.roomWakeEnabled ||
+  if (prior.room && value.room && (prior.wake201!==value.wake201 || prior.roomWakeEnabled!==value.roomWakeEnabled ||
       prior.roomWakePhrase!==value.roomWakePhrase) && voiceSettings(prior)===voiceSettings(value)) return false;
   // A fresh voice session must receive new speech tools and voice parameters.
   return true;
@@ -167,10 +167,12 @@ export function NuboGuestConfigRuntime({ wakeEnabled = false, authorized = false
         const x1 = "NuboNative" in window || /NUBO-Android\/\d+/i.test(navigator.userAgent) ||
           (/Android\b[^)]*;\s*wv\)/i.test(navigator.userAgent) &&
             /^android-v\d+$/i.test(new URLSearchParams(location.search).get("native") ?? ""));
+        const probe = document.querySelector<HTMLElement>("[data-wake-201]");
         const response = await fetch("/api/guest-config", {
           signal: request.signal,
           headers: {
             ...hints,
+            ...(probe ? {"X-Nubo-Wake-Health":probe.getAttribute("data-wake-201")+"."+probe.dataset.roomWake} : {}),
             "X-Nubo-Phase":readVisibleVoicePhase(voicePhase),
             ...(x1 ? { "X-Nubo-Surface": "x1" } : {}),
             "X-Nubo-Wake-Panel": document.querySelector("[data-room-wake-panel]") ? "ready" : "pending",
@@ -212,6 +214,7 @@ export function NuboGuestConfigRuntime({ wakeEnabled = false, authorized = false
           const current = getNuboGuestConfigSnapshot();
           if (Number.isFinite(config.revision) &&
               (config.revision !== current.revision || config.musicEnabled !== current.musicEnabled ||
+                config.wake201 !== current.wake201 ||
                 config.roomWakeEnabled !== current.roomWakeEnabled || config.roomWakePhrase !== current.roomWakePhrase ||
                 config.room?.roomNumber !== current.room?.roomNumber) &&
               syncGuestConfig(config)) {

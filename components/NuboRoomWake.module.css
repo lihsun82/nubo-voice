@@ -6,3 +6,5 @@
 }
 .note[data-room-wake=ready] {color:#8bf6d9;font-weight:600;}
 .note small {display:block;font-size:11px;color:#cfdaed;font-weight:400;}
+.grant {border:1px solid #86e4d3;border-radius:16px;padding:7px 12px;color:#b6fff0;background:#153645;font:inherit;cursor:pointer;}
+.note[data-wake-201][data-room-wake=silent] {color:#ffe1a2;}

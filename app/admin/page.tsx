@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import DeskAvatarControls from "./DeskAvatarControls";
+import Wake201 from "./Wake201";
 import AdminTools from "./AdminTools";
 import WebVoice from "./WebVoice";
 import DeskFaceSwitch from "./DeskFaceSwitch";
@@ -279,9 +280,10 @@ export default function AdminPage() {
             </section>
             <section id="wake" style={card}>
               <h2>待機與喚醒詞</h2>
+              <Wake201 />
               <div style={{display:"grid",gap:13,padding:16,border:"1px solid #456387",borderRadius:14,background:"#0b162b"}}>
                 <div style={{display:"flex",gap:10,justifyContent:"space-between",alignItems:"center",flexWrap:"wrap"}}>
-                  <strong>客房語音喚醒</strong>
+                  <strong>全館客房語音喚醒</strong>
                   <span style={{color:config.roomWakeEnabled?"#87f3d6":"#c2cfe2"}} data-wake-setting={config.roomWakeEnabled?"on":"off"}>
                     {config.roomWakeEnabled ? "已開啟 · "+wakeLabel(config.roomWakePhrase || "") : "已關閉"}
                   </span>

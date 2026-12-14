@@ -12,6 +12,7 @@ import { deviceInfo } from "@/lib/nubo-device-info";
 import { recordRoomDeviceHeartbeat } from "@/lib/nubo-room-devices";
 import { readDeskAvatarSettings } from "@/lib/nubo-desk-avatar-settings";
 import { deskAvatarDefaults } from "@/lib/nubo-desk-avatar";
+import { levelForRoom, noteHealth } from "@/lib/nubo-wake-pilot-server";
 import { readDeskFaceAutoWakeEnabled } from "@/lib/nubo-desk-face-settings";
 
 export const runtime = "nodejs";
@@ -66,6 +67,8 @@ export async function GET(request: NextRequest) {
       status: 409, headers,
     });
   }
+  const pilot = config.roomWakeEnabled && liveVoice ? await levelForRoom(device.room) : undefined;
+  noteHealth(device.room, headers["X-Nubo-Stats"], pilot ? request.headers.get("x-nubo-wake-health") : null);
   try {
     await recordRoomDeviceHeartbeat({
       ...heartbeat, roomNumber: room.roomNumber,
@@ -79,6 +82,7 @@ export async function GET(request: NextRequest) {
   }
   return NextResponse.json({
     ...config,
+    ...(pilot ? {wake201:pilot} : {}),
     runtimeVersion,
     liveVoice,
     x1Avatar,

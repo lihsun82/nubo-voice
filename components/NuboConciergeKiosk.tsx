@@ -238,6 +238,7 @@ export function NuboConciergeKiosk({
   const x1Player = useRef<HTMLAudioElement|null>(null);
   const x1Feed = useRef<DeskAvatarFeed|null>(null);
   const [x1Visible, setX1Visible] = useState(false);
+  const [wake201,setWake201] = useState<number>();
   const [wakePhrase,setWakePhrase] = useState("");
   const [roomMusic, setRoomMusic] = useState(false);
   const [roomIdentity, setRoomIdentity] = useState(() => getNuboGuestConfigSnapshot().room);
@@ -251,7 +252,8 @@ export function NuboConciergeKiosk({
 
   useEffect(() => {
     const changed = () => {
-      const {room,x1Avatar,musicEnabled,roomWakeEnabled,roomWakePhrase} = getNuboGuestConfigSnapshot();
+      const {room,x1Avatar,musicEnabled,roomWakeEnabled,roomWakePhrase,wake201} = getNuboGuestConfigSnapshot();
+      setWake201(room?.roomNumber === "201" && roomWakeEnabled ? wake201 : undefined);
       setWakePhrase(room && roomWakeEnabled ? roomWakePhrase || "" : "");
       setRoomMusic(Boolean(room && musicEnabled));
       setRoomIdentity(room);
@@ -395,7 +397,7 @@ export function NuboConciergeKiosk({
             <div className="nubo-kiosk-status" role="status">
               <span aria-hidden="true" />
               {roomIdentity && onRoomWake && wakePhrase ? <NuboRoomWake
-                key={JSON.stringify([roomIdentity.roomNumber,wakePhrase])} room={roomIdentity.roomNumber} phrase={wakePhrase}
+                key={JSON.stringify([roomIdentity.roomNumber,wakePhrase])} room={roomIdentity.roomNumber} phrase={wakePhrase} level={wake201}
                 language={language} busy={inCall || dialing || browsingPhotos} onWake={onRoomWake} status={status}/> : status}
             </div>
             <div className="nubo-kiosk-orb-action" aria-hidden="true" style={{position:"relative"}}>

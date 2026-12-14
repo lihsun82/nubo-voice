@@ -6,6 +6,7 @@ export type NuboGuestRuntimeConfig = {
   revision: number;
   runtimeVersion: string;
   musicEnabled: boolean;
+  wake201?: number;
   roomWakeEnabled?: boolean;
   roomWakePhrase?: string;
   idleSeconds: number;
