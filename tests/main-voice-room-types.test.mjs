@@ -56,6 +56,8 @@ for (const [path, query, env] of [
       assert.equal((await POST(input())).status, 503);
     }
     assert.equal(fetchMock.mock.callCount(), 4);
+    upstream = { ...live, roomTypes: [] };
+    assert.equal((await POST(input())).status, 503);
     for (const [requiredAmenities, floors] of [
       [["bidet"], [7, 8]],
       [["bathtub"], [8]],

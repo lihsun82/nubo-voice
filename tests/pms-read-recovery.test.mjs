@@ -43,3 +43,12 @@ test("unverified rooms and expired offers never become confirmed inventory", () 
     assert.equal(answer.handoff,"none");
   }
 });
+
+test("unknown amenity floor directs guests to the hotel without general inventory", () => {
+  const stay = stayRequest({ checkIn:"2027-01-01", nights:1, adults:2, requiredAmenities:["bathtub"] });
+  const answer = stayAnswer(stay, { ok:false, code:"floor_inventory_unavailable" });
+  assert.equal(answer.inventoryConfirmed,false);
+  assert.equal(answer.referenceOnly,null);
+  assert.match(answer.speechText,/04-2223-1157/);
+  assert.deepEqual(answer.bookingOffers,[]);
+});

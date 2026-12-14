@@ -318,7 +318,8 @@ export async function executeNuboBrowserTool(call: FunctionCall) {
         speechGuide: "不能說有房或客滿，不開啟訂房頁。" };
     }
     if (result?.error === "floor_inventory_unavailable") {
-      return { ...fallback, code: result.error };
+      return { ...fallback, code: result.error, inventoryConfirmed: false,
+        speechText: "目前無法確認有指定設備的空房，請掃右上角 LINE QR Code 或致電 04-2223-1157。" };
     }
     if (!result || (!response.ok && (response.status !== 400 || result.error !== "invalid_payload" || call.name !== "pms_check_availability"))) {
       return fallback;

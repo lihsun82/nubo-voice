@@ -43,7 +43,7 @@ export async function POST(request: NextRequest) {
     const result = await queryLivePmsRestAvailability(
       body.startAt as string, body.durationMinutes as number, fetch, byRoomType, floors);
     if (!result) throw new PmsLiveError("pms_data_unavailable");
-    if ((kioskRead || floorQuery) && (!("inventoryView" in result) ||
+    if ((kioskRead || floorQuery || byRoomType) && (!("inventoryView" in result) ||
         result.inventoryView !== (floorQuery ? guestRoomTypeFloorView : guestRoomTypeView) ||
         !("roomTypes" in result) || !Array.isArray(result.roomTypes) ||
         result.roomTypes.length === 0)) {
@@ -51,6 +51,10 @@ export async function POST(request: NextRequest) {
     }
     return NextResponse.json(result, { headers });
   } catch (error) {
+    // Log only fixed categories. Never record request bodies, dates, or inventory.
+    console.warn("[pms/rest]", floorQuery ? "floor" : "general",
+      error instanceof PmsLiveError ? error.code :
+      error instanceof Error && error.name === "TimeoutError" ? "timeout" : "read_failed");
     if (error instanceof PmsLiveError && error.code === "room_readiness_unverified") {
       return NextResponse.json({ error: error.code }, { status: 503, headers });
     }

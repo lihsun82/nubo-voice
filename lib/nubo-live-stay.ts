@@ -72,6 +72,12 @@ export function stayAnswer(stay: Stay, handoff: Fields) {
   const fits = adults <= (code === "PS" ? 1 : ["NF","NV"].includes(code) ? 4 : 2);
   const example = rate && fits && !(Array.isArray(floors) && floors.length) ?
     reference(stay, rate.code, rate.name) : null;
+  if (handoff.code === "floor_inventory_unavailable") {
+    return { ok: false, code: handoff.code, inventoryConfirmed: false, stay: summary,
+      bookingOffers: [], handoff: "none", referenceOnly: null,
+      speechText: "目前無法確認有指定設備的空房，請掃右上角 LINE QR Code 或致電 04-2223-1157。",
+      speechGuide: "不報全館房況、不推房、不開頁、不說客滿。" };
+  }
   if (handoff.code === "room_readiness_unverified") {
     return { ok: false, code: handoff.code, inventoryConfirmed: false, stay: summary,
       bookingOffers: [], handoff: "none", referenceOnly: example,

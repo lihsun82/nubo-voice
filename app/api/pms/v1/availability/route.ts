@@ -54,6 +54,10 @@ async function lookup(request:NextRequest){
   try {
     result = await queryLivePmsAvailability(checkIn as string, checkOut as string, adults as number, fetch, true, floors);
   } catch (error) {
+    // Log only fixed categories. Never record request bodies, dates, or inventory.
+    console.warn("[pms/stay]", floorQuery ? "floor" : "general",
+      error instanceof PmsLiveError ? error.code :
+      error instanceof Error && error.name === "TimeoutError" ? "timeout" : "read_failed");
     if (error instanceof PmsLiveError && error.code === "room_readiness_unverified") {
       return NextResponse.json({ error: error.code }, { status: 503, headers });
     }
@@ -62,7 +66,7 @@ async function lookup(request:NextRequest){
   if (floorQuery && (!result?.covered || !result.roomTypes?.length)) {
     return NextResponse.json({ error: "floor_inventory_unavailable" }, { status: 503, headers });
   }
-  if (request.headers.get("accept") === "application/vnd.nubosci.room-types.v1+json" && !result?.covered) {
+  if (request.headers.get("accept") === "application/vnd.nubosci.room-types.v1+json" && (!result?.covered || !result.roomTypes?.length)) {
     return NextResponse.json({ error: "pms_data_unavailable" }, { status: 503, headers });
   }
   // Never expose snapshot fallback or incomplete inventory to unauthenticated visitors.
