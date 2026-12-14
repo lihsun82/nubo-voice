@@ -91,7 +91,7 @@ for (const [path, query, env] of [
   });
 }
 
-test("today's guest inventory uses only rooms ready for this stay and never guesses from sellable totals", async t => {
+test("same-day sales use PMS availability without querying housekeeping", async t => {
   process.env.NUBO_PMS_AVAILABILITY_URL = "https://demo-pms.example/availability";
   process.env.NUBO_PMS_AVAILABILITY_TOKEN = token;
   process.env.NUBO_PMS_PUSH_TOKEN = token;
@@ -100,7 +100,7 @@ test("today's guest inventory uses only rooms ready for this stay and never gues
   const quad = { code: "NF", name: "星域閣樓四人房", availableCount: 2 };
   let rows = [quad];
   t.mock.method(globalThis, "fetch", async (_url, options) => {
-    assert.equal(options.headers["X-Nubo-Readiness"], "front-desk-ready-v1");
+    assert.equal(options.headers["X-Nubo-Readiness"], undefined);
     return Response.json({ ...query, propertyId, covered: true, inventoryView: view,
       asOf: new Date().toISOString(), roomTypes: rows });
   });
@@ -113,29 +113,17 @@ test("today's guest inventory uses only rooms ready for this stay and never gues
     const result = await POST(req);
     return [result.status, await result.json()];
   }
-  for (const invalid of [undefined, null, -1, .5, 3]) {
-    rows = [{ ...quad, readyAvailableCount: invalid }];
-    assert.deepEqual(await lookup(), [503, { error: "room_readiness_unverified" }]);
-  }
-  for (const ready of [0, 1, 2]) {
-    rows = [{ ...quad, readyAvailableCount: ready }];
+  for (const extra of [{}, {readyAvailableCount:0}, {readyAvailableCount:1},
+      {sellableRoomStates:["dirty","dirty"]}, {readyAvailableCount:null}]) {
+    rows = [{...quad,...extra}];
     const [status, result] = await lookup();
-    assert.equal(status, 200);
-    assert.deepEqual(result.roomTypes, [{ ...quad, availableCount: ready }]);
+    assert.equal(status,200);
+    assert.deepEqual(result.roomTypes,[quad]);
   }
-  for (const state of ["departure", "dirty", "occupied", "blocked", "rest", "arrival"]) {
-    rows = [{ ...quad, sellableRoomStates: [state, "dirty"] }];
-    assert.equal((await lookup())[1].roomTypes[0].availableCount, 0, state);
+  for (const count of [-1, null, 1.2, "2", 1001]) {
+    rows = [{...quad, availableCount:count}];
+    assert.equal((await lookup())[0],503);
   }
-  rows = [{ ...quad, sellableRoomStates: ["dirty", "ready"] }];
-  assert.equal((await lookup())[1].roomTypes[0].availableCount, 1);
-  for (const inconsistent of [
-    { sellableRoomStates: ["ready"] }, { sellableRoomStates: ["ready", "unknown"] },
-    { sellableRoomStates: ["dirty", "occupied"], readyAvailableCount: 2 },
-  ]) {
-    rows = [{ ...quad, ...inconsistent }];
-    assert.deepEqual(await lookup(), [503, { error: "room_readiness_unverified" }]);
-  }
-  rows = [{ ...quad, availableCount: 0 }];
+  rows = [{ ...quad, availableCount: 0, readyAvailableCount: 2 }];
   assert.equal((await lookup())[1].roomTypes[0].availableCount, 0);
 });

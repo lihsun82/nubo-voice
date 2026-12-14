@@ -50,25 +50,15 @@ async function lookup(request:NextRequest){
       !Number.isInteger(adults) || (adults as number) < 1 || (adults as number) > 20) {
     return NextResponse.json({ error: "invalid_payload" }, { status: 400, headers });
   }
-  const includeSellable = request.headers.get("accept") === "application/vnd.nubosci.room-types.v1+json" &&
-    request.headers.get("x-nubo-sale-view") === "separate-v1";
   let result;
   try {
-    result = await queryLivePmsAvailability(checkIn as string, checkOut as string, adults as number, fetch, true, floors, includeSellable);
+    result = await queryLivePmsAvailability(checkIn as string, checkOut as string, adults as number, fetch, true, floors);
   } catch (error) {
     // Log only fixed categories. Never record request bodies, dates, or inventory.
     console.warn("[pms/stay]", floorQuery ? "floor" : "general",
       error instanceof PmsLiveError ? error.code :
       error instanceof Error && error.name === "TimeoutError" ? "timeout" : "read_failed");
-    if (error instanceof PmsLiveError && error.code === "room_readiness_unverified") {
-      return NextResponse.json({ error: error.code }, { status: 503, headers });
-    }
     return NextResponse.json({ error: floorQuery ? "floor_inventory_unavailable" : "pms_data_unavailable" }, { status: 503, headers });
-  }
-  if (includeSellable && result?.covered && result.sellableRoomTypes?.length) {
-    const { roomTypes, ...sale } = result;
-    return NextResponse.json({ propertyId: "ainubo-taichung-jinxin", ...sale, ready: false,
-      immediateAccessConfirmed: false }, { headers });
   }
   if (floorQuery && (!result?.covered || !result.roomTypes?.length)) {
     return NextResponse.json({ error: "floor_inventory_unavailable" }, { status: 503, headers });

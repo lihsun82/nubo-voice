@@ -51,17 +51,6 @@ export function stayAnswer(stay: Stay, handoff: Fields) {
   const confirmed = age >= -60_000 && age <= 300_000 && handoff.covered === true && handoff.source === "live" && handoff.ok !== false &&
     Array.isArray(handoff.roomTypes) && handoff.roomTypes.length > 0;
   const { roomTypes, speechText, ...safe } = handoff;
-  if (handoff.source === "live" && handoff.covered === true && handoff.sellableConfirmed === true &&
-      handoff.immediateAccessConfirmed === false && age >= -60_000 && age <= 300_000 &&
-      Array.isArray(handoff.sellableRoomTypes) && handoff.sellableRoomTypes.length) {
-    const choice = stay.roomCode ? handoff.sellableRoomTypes.find(row => row.code === stay.roomCode)
-      : handoff.sellableRoomTypes[0];
-    const sale = choice ? `系統顯示${choice.name}開放訂房，能否立即入住還需櫃檯確認。`
-      : "指定房型還需櫃檯確認。";
-    return { ...safe, stay: summary, inventoryConfirmed: false, bookingOffers: [], handoff: "none",
-      speechText: period + "。" + sale,
-      speechGuide: "依本次可售資訊回答，不承諾立即入住，不說客滿，不開訂房頁。" };
-  }
   if (confirmed && offers.length) {
     const choice = offers.find(o => o.roomCode === stay.roomCode) ?? offers.find(o => o.referenceTwd != null) ?? offers[0];
     const other = stay.roomCode && !offers.some(o => o.roomCode === stay.roomCode);
@@ -92,7 +81,7 @@ export function stayAnswer(stay: Stay, handoff: Fields) {
   if (handoff.code === "room_readiness_unverified") {
     return { ok: false, code: handoff.code, inventoryConfirmed: false, stay: summary,
       bookingOffers: [], handoff: "none", referenceOnly: example,
-      speechText: `${period}。目前還無法確認房間是否已整理好，請洽櫃檯確認。`,
+      speechText: `${period}。目前無法確認即時房況，請洽櫃檯確認。`,
       speechGuide: "不推房、不開頁、不說客滿。旅客有問價格才可補充 referenceOnly 參考價。" };
   }
   return { ok: false, code: handoff.code || "availability_unconfirmed", inventoryConfirmed: false,

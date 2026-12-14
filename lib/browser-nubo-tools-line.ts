@@ -293,7 +293,7 @@ export async function executeNuboBrowserTool(call: FunctionCall) {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        ...(call.name === "pms_lookup_reservation" ? {} : { Accept: "application/vnd.nubosci.room-types.v1+json", "X-Nubo-Sale-View": "separate-v1" }),
+        ...(call.name === "pms_lookup_reservation" ? {} : { Accept: "application/vnd.nubosci.room-types.v1+json" }),
       },
       body: JSON.stringify(call.name === "pms_check_rest_availability"
         ? { ...pmsArgs, startAt: pmsArgs.startAt ?? "now", durationMinutes: Number(pmsArgs.durationMinutes) }
@@ -312,18 +312,9 @@ export async function executeNuboBrowserTool(call: FunctionCall) {
         ...(threeHours ? { referenceTwd: 890 } : {}),
         speechText: (threeHours ? "三小時 890 元。" : "") + "跨日房況請洽櫃檯。" };
     }
-    if (response.ok && result?.source === "live" && result.immediateAccessConfirmed === false &&
-        Array.isArray(result.sellableRoomTypes) && result.sellableRoomTypes.length) {
-      const age = Date.now() - Date.parse(result.asOf);
-      if (!(age >= -60_000 && age <= 300_000)) return fallback;
-      return { ...result, inventoryConfirmed: false, sellableConfirmed: true,
-        bookingConfirmed: false, bookingOffers: [], handoff: "none",
-        speechText: "系統顯示這個時段有開放銷售的房型，現在能否使用還需櫃檯確認。",
-        speechGuide: "可說明本次可售房型，不保證立即入住或休息，不開訂房頁。" };
-    }
     if (result?.error === "room_readiness_unverified") {
       return { ...fallback, code: result.error, inventoryConfirmed: false,
-        speechText: "目前還無法確認房間是否已整理好，請洽櫃檯確認。",
+        speechText: "目前無法確認即時房況，請洽櫃檯確認。",
         speechGuide: "不能說有房或客滿，不開啟訂房頁。" };
     }
     if (result?.error === "floor_inventory_unavailable") {

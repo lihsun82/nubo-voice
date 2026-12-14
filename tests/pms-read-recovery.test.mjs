@@ -33,7 +33,7 @@ test("do not replay invalid queries, authorization, throttling or unverified rea
 test("unverified rooms and expired offers never become confirmed inventory", () => {
   const stay = stayRequest({checkIn:"2027-01-01",nights:1,adults:2});
   const unknown = stayAnswer(stay,{ok:false,code:"room_readiness_unverified"});
-  assert.match(unknown.speechText,/是否已整理好/);
+  assert.match(unknown.speechText,/無法確認即時房況/);
   assert.doesNotMatch(unknown.speechText,/客滿|有房|新台幣/);
   const expired = stayAnswer(stay,{covered:true,source:"live",asOf:new Date(Date.now()-310000).toISOString(),
     roomTypes:[{availableCount:1}],bookingOffers:[{roomCode:"CD",roomName:"雙人房"}]});

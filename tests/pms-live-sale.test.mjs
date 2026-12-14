@@ -7,7 +7,7 @@ const require = createRequire(import.meta.url);
 const date = days => new Date(Date.now()+28800000+86400000*days).toISOString().slice(0,10);
 for (const rest of [false,true]) {
   const route = rest ? "rest-availability" : "availability";
-  test(route+" exposes fresh sale separately without immediate access or navigation", async t => {
+  test(route+" uses live sellable counts for booking even when readiness is absent", async t => {
     const url = "https://pms.example/"+route;
     process.env.NUBO_PMS_AVAILABILITY_URL = url;
     process.env.NUBO_PMS_REST_AVAILABILITY_URL = url;
@@ -17,7 +17,7 @@ for (const rest of [false,true]) {
     const input = async () => {
       const req = new Request("https://nubo.ainubo.com/api/pms/v1/"+route, {
         method:"POST",body:JSON.stringify(query),headers:{Origin:"https://nubo.ainubo.com",
-        "Content-Type":"application/json",Accept:"application/vnd.nubosci.room-types.v1+json","X-Nubo-Sale-View":"separate-v1"}});
+        "Content-Type":"application/json",Accept:"application/vnd.nubosci.room-types.v1+json"}});
       req.cookies = new Map();
       return POST(req);
     };
@@ -26,32 +26,32 @@ for (const rest of [false,true]) {
     const upstream=t.mock.method(globalThis,"fetch",async (target,opts)=>{
       assert.equal(target,url);
       assert.equal(opts.cache,"no-store");
-      assert.equal(opts.headers["X-Nubo-Readiness"],"front-desk-ready-v1");
+      assert.equal(opts.headers["X-Nubo-Readiness"],undefined);
       return Response.json({...query, ...(rest ? {startAt:new Date().toISOString()} : {}),
         propertyId:"ainubo-taichung-jinxin",inventoryView:"guest-room-types-v1",
         asOf:new Date(Date.now()+offset).toISOString(),roomTypes});
     });
     const sales=await (await input()).json();
-    assert.equal(sales.source,"live");
-    assert.equal(sales.immediateAccessConfirmed,false);
-    assert.deepEqual(sales.sellableRoomTypes,[{code:row.code,name:row.name}]);
-    assert.equal(sales.roomTypes,undefined);
+    assert.deepEqual(sales.roomTypes,[{code:row.code,name:row.name,availableCount:2,photoFloor:"7F"}]);
     const c=new GuestBookingHandoff(()=>assert.fail(),()=>{});
-    const output=c.inventory(c.invalidate(),rest?"rest":"stay",query,{...sales,sellableConfirmed:true});
-    assert.deepEqual(output.bookingOffers,[]);
+    const output=c.inventory(c.invalidate(),rest?"rest":"stay",{...query,navigation:"information_only"},sales);
+    assert.equal(output.bookingOffers[0].roomCode,"CD");
     assert.equal(output.handoff,"none");
-    if(!rest)assert.match(stayAnswer(stayRequest(query),output).speechText,/智享雙人開放訂房，能否立即入住還需櫃檯確認/);
+    if(!rest) {
+      const answer=stayAnswer(stayRequest(query),output);
+      assert.equal(answer.inventoryConfirmed,true);
+      assert.match(answer.speechText,/目前有智享雙人/);
+      assert.doesNotMatch(answer.speechText,/清潔|整理|櫃檯/);
+    }
     offset=-310000;
     assert.equal((await input()).status,503);
     offset=0;
-    roomTypes=[row,{...row,code:"CT",readyAvailableCount:3}];
-    assert.equal((await input()).status,503);
-    roomTypes=[{...row,readyAvailableCount:0}];
+    roomTypes=[{...row,availableCount:0,readyAvailableCount:1}];
     assert.equal((await (await input()).json()).roomTypes[0].availableCount,0);
+    roomTypes=[{...row,readyAvailableCount:0}];
+    assert.equal((await (await input()).json()).roomTypes[0].availableCount,2);
     roomTypes=[row,{...row,code:"CT",readyAvailableCount:1}];
-    const mixed=await (await input()).json();
-    assert.equal(mixed.readinessPartial,true);
-    assert.deepEqual(mixed.roomTypes.map(r=>r.code),["CT"]);
+    assert.deepEqual((await (await input()).json()).roomTypes.map(r=>r.availableCount),[2,2]);
     assert.equal(upstream.mock.callCount(),5);
   });
 }

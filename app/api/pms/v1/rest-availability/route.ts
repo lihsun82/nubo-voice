@@ -40,14 +40,9 @@ export async function POST(request: NextRequest) {
   const requestedAt = Date.now();
   try {
     const byRoomType = request.headers.get("accept") === "application/vnd.nubosci.room-types.v1+json";
-    const includeSellable = byRoomType && request.headers.get("x-nubo-sale-view") === "separate-v1";
     const result = await queryLivePmsRestAvailability(
-      body.startAt as string, body.durationMinutes as number, fetch, byRoomType, floors, includeSellable);
+      body.startAt as string, body.durationMinutes as number, fetch, byRoomType, floors);
     if (!result) throw new PmsLiveError("pms_data_unavailable");
-    if (includeSellable && "sellableRoomTypes" in result && result.sellableRoomTypes?.length) {
-      const { roomTypes, ...sale } = result;
-      return NextResponse.json({ ...sale, source: "live", immediateAccessConfirmed: false }, { headers });
-    }
     if ((kioskRead || floorQuery || byRoomType) && (!("inventoryView" in result) ||
         result.inventoryView !== (floorQuery ? guestRoomTypeFloorView : guestRoomTypeView) ||
         !("roomTypes" in result) || !Array.isArray(result.roomTypes) ||
@@ -60,9 +55,6 @@ export async function POST(request: NextRequest) {
     console.warn("[pms/rest]", floorQuery ? "floor" : "general",
       error instanceof PmsLiveError ? error.code :
       error instanceof Error && error.name === "TimeoutError" ? "timeout" : "read_failed");
-    if (error instanceof PmsLiveError && error.code === "room_readiness_unverified") {
-      return NextResponse.json({ error: error.code }, { status: 503, headers });
-    }
     if (!floorQuery && error instanceof PmsLiveError && error.code === "invalid_query") {
       console.warn("[pms/rest-availability] upstream rejected valid rest query");
       const crossesMidnight = restCrossesTaipeiMidnight(body.startAt as string, body.durationMinutes as number, requestedAt);
