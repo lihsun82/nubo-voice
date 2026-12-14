@@ -162,3 +162,23 @@ test("delay survives toggle and bad values are rejected",async t=>{
   for (const invalid of [0,2,16,3.2,"6",null]) await assert.rejects(()=>saveAbsenceSeconds(invalid));
   assert.equal(await readAbsenceSeconds(),15);
 });
+
+test("manual hang-up permits a stationary guest only after cooldown and fresh stable frames",()=>{
+  const gate=new FaceWakeGate();
+  const wakes=[];
+  for(let t=0;t<=22000;t+=100){
+    if(t===5000 || t===14000) gate.afterManualHangup(t);
+    if(gate.update([near],t,(t>=1200 && t<5000)||(t>=11200 && t<14000)).wake) wakes.push(t);
+  }
+  assert.deepEqual(wakes,[1000,11000,20000]);
+});
+test("no face after manual hangup means no call, automatic closure stays locked",()=>{
+  const gate=new FaceWakeGate();
+  gate.afterManualHangup(0);
+  for(let t=0;t<10000;t+=100) assert.equal(gate.update([],t).wake,false);
+  const wakes=[];
+  for(let t=10000;t<=30000;t+=100) {
+    if(gate.update([near],t,t>=11500 && t<16000).wake) wakes.push(t);
+  }
+  assert.deepEqual(wakes,[11000]);
+});

@@ -68,6 +68,11 @@ export async function recordRoomDeviceHeartbeat(input: {
     };
     updateHardware(key,now,next);
     lastWrites.set(key,now);
+    if (info?.model && next.role === "desk" && (previousDevice?.runtimeVersion !== input.runtimeVersion ||
+        previousDevice?.info?.model !== info.model || previousDevice?.info?.client !== info.client ||
+        now - Date.parse(previousDevice.lastSeenAt) > ONLINE_MS)) {
+      console.info("[desk-runtime] model=%s client=%s version=%s",info.model,info.client,input.runtimeVersion);
+    }
     if(info && (info.model!==previousDevice?.info?.model || info.brand!==previousDevice?.info?.brand || !previousDevice?.role)) {
       console.info("[nubo-equipment] location=%s brand=%s model=%s",input.roomNumber||next.role,info.brand||"unknown",info.model||"unknown");
     }

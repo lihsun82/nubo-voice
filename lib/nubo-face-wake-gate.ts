@@ -29,6 +29,16 @@ function distance(a: FacePresence,b: FacePresence) {
 // Ephemeral geometry only. A call freezes the previous position until idle.
 export class FaceWakeGate {
   private lastWake = -Infinity;
+  private resumeAt = -Infinity;
+
+  // Only a deliberate press on the desk hang-up button permits the same
+  // position to trigger again. Automatic hang-ups keep the departure lock.
+  afterManualHangup(now: number) {
+    this.previous = null;
+    this.pending = null;
+    this.manualBusyAt = null;
+    this.resumeAt = now + 5000;
+  }
   private previous: Track | null = null;
   private pending: (Track & { start: number; n: number }) | null = null;
   private manualBusyAt: number | null = null;
@@ -43,6 +53,7 @@ export class FaceWakeGate {
       else this.manualBusyAt=now;
       return result("busy");
     }
+    if (now < this.resumeAt) return result("clearing");
     if (this.manualBusyAt !== null) {
       if (now-this.manualBusyAt < 3000) {
         if (candidate) {
