@@ -6,7 +6,8 @@ import { DeskMicrophone } from "@/lib/nubo-desk-microphone";
 import { DeskSpeech, type DeskFace, type DeskMicMode, type GateStatus } from "@/lib/nubo-desk-speech";
 import { NuboDeskMicControl } from "@/components/NuboDeskMicControl";
 import { NuboConciergeKiosk } from "@/components/NuboConciergeKiosk";
-import { recordNuboConnection, recordNuboQuestion } from "@/components/NuboQuestionHistory";
+import { recordNuboConnection, recordNuboQuestion, recordDeskQuiet, recordDeskSuppression } from "@/components/NuboQuestionHistory";
+import { FaceWakeGate } from "@/lib/nubo-face-wake-gate";
 import { executeNuboBrowserTool } from "@/lib/browser-nubo-tools-line";
 import { getNuboGuestConfigSnapshot } from "@/lib/nubo-guest-features";
 import { readGuestGuide } from "@/lib/nubo-kiosk-session";
@@ -53,6 +54,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
   const [micStatus, setMicStatus] = useState<GateStatus>("waiting");
   const manualDeskEnd = useRef(false);
   const [deskHangups, setDeskHangups] = useState(0);
+  const [deskGate] = useState(() => new FaceWakeGate());
   const isDesk = deskFaceAutoWakeEnabled && room === null;
   const active = useRef<(() => void) | null>(null);
   const liveCall = useRef<ReturnType<typeof startLiveCall> | null>(null);
@@ -105,6 +107,9 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
     let lastDelta = 0;
     let flushTimer: number | undefined;
     let stopping = false;
+    let connected = false;
+    let heard = false;
+    const faceCall = isDesk && autoWake;
     const farewell = createLiveFarewellGate(() => {
       if (!stopping) active.current?.();
     });
@@ -138,7 +143,9 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
       player, room, language, autoWake, deskMic: guard ?? undefined, browsing: () => browsing.current,
       connecting() { setState("connecting"); },
       connected() {
-        recordNuboConnection(pilot ? (roomWake ? "voice" : "button") : undefined);
+        connected = true;
+        recordNuboConnection(pilot ? (roomWake ? "voice" : "button") : undefined,
+          isDesk ? (faceCall ? "face" : "button") : room ? (roomWake ? "voice" : "button") : undefined);
         setState("connected");
         syncNuboLivePlaybackPhase(false);
       },
@@ -176,6 +183,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
         setGuestCaption(speaker === "guest");
         setTranscript(words);
         if (speaker === "guest") {
+          if (/[\p{L}\p{N}]/u.test(delta)) heard = true;
           if(room) music.input(delta);
           farewell.input(delta);
           // Update on clear fragments. Keep the question/history flush timer independent.
@@ -250,6 +258,10 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
         return result;
       },
       finished(message, useBackup) {
+        if (faceCall || (isDesk && heard)) {
+          deskGate.finishGreeting(performance.now(), heard);
+          if (faceCall && connected && !heard) recordDeskQuiet();
+        }
         flushLastQuestion();
         stopping = true;
         music.dispose();
@@ -291,7 +303,10 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
   }
 
   return <div data-nubo-web-call="live" style={{ display: "contents" }}>
-    {deskFaceAutoWakeEnabled && room === null && <NuboDeskFaceWake enabled manualHangups={deskHangups} preferences={preferences} busy={state !== "idle" && state !== "error"} onLeave={() => active.current?.()} mic={mic} nextMode={nextMode} onWake={faces => toggle(getNuboKioskLanguage().voiceLanguage, true, faces)} />}
+    {deskFaceAutoWakeEnabled && room === null && <NuboDeskFaceWake enabled gate={deskGate}
+      onSuppressed={recordDeskSuppression} manualHangups={deskHangups} preferences={preferences}
+      busy={state !== "idle" && state !== "error"} onLeave={() => active.current?.()} mic={mic} nextMode={nextMode}
+      onWake={faces => toggle(getNuboKioskLanguage().voiceLanguage, true, faces)} />}
     <NuboConciergeKiosk deskMic={state === "connected" && mic.current ? <NuboDeskMicControl input={mic.current} status={micStatus} /> : null}
       x1Live={room !== null ? {player:audio,feed:avatar} : undefined}
       deskAvatar={isDesk ? {player:audio,feed:avatar,preferences} : undefined} state={state} transcript={transcript} guestCaption={guestCaption} callError={error} canCancelDial

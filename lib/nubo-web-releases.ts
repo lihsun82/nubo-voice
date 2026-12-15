@@ -30,6 +30,7 @@ const releases = [
   "2026-12-14 訂房、備品及入住需求自動通知 LINE 客務群組，後台顯示各類最近傳送結果",
   "2026-12-14 NUBO Wake Engine 2.0 僅限 201 房試用，新增五段靈敏度與本機待命狀態",
   "2026-12-14 僅 201 房試用 NUBO Wake Engine 2.1，擴大辨識搜尋並顯示待命收音與接通來源",
+  "2026-12-15 櫃檯迎賓加入本機臉部二次確認與重複撥號保護，後台分列迎賓、喚醒詞、按鍵和攔截次數",
 ] as const;
 
 export const NUBO_WEB_VERSION = ((baseVersion + releases.length - 2) / 100).toFixed(2) + "V";

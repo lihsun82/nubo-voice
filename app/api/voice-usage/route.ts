@@ -46,9 +46,16 @@ export async function POST(request:NextRequest) {
   } catch{return reply(400);}
   const event=parseReport(raw);
   if(!event) return reply(400);
+  if((event.metric==="deskQuiet" || event.metric==="deskBlocked") && src.role!=="desk") return reply(403);
   try {
     const pilot=device?.room==="201" && event.metric==="call" ? request.headers.get("x-nubo-201-connected") : null;
-    await recordMetric(src,event.event,event.metric,Date.now(),pilot);
+    const trigger=event.metric==="call" ? request.headers.get("x-nubo-call-trigger") : null;
+    const saved=await recordMetric(src,event.event,event.metric,Date.now(),pilot,trigger);
+    if (saved==="saved" && src.role==="desk") {
+      if (event.metric==="deskBlocked") console.info("[desk-wake] repeat suppressed");
+      if (event.metric==="deskQuiet") console.info("[desk-wake] greeting ended without recognized speech");
+      if (trigger==="face" || trigger==="button") console.info("[desk-wake] connected",trigger);
+    }
     return reply(204);
   } catch { return reply(503); }
 }

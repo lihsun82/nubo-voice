@@ -11,7 +11,8 @@ import {
 } from "../lib/nubo-desk-face-settings.ts";
 import { DeskCallPresence, FaceWakeGate } from "../lib/nubo-face-wake-gate.ts";
 
-const near = { cx: .5, cy: .48, width: .24, height: .3 };
+const near = { gap: 0, cx: .5, cy: .48, width: .24, height: .3 };
+const moving = (face,t) => ({...face,cy:face.cy+.018*Math.sin(t/260)});
 const far = { cx: .5, cy: .48, width: .08, height: .1 };
 const peripheral = { cx: .96, cy: .5, width: .3, height: .4 };
 
@@ -40,7 +41,7 @@ test("only a stable, centered, sufficiently large face triggers once", () => {
   const gate = new FaceWakeGate();
   assert.equal(gate.update([far], 0).wake, false);
   assert.equal(gate.update([peripheral], 300).wake, false);
-  for (const time of [600, 800, 1000, 1200, 1400]) assert.equal(gate.update([near], time).wake, false);
+  for (const time of [600, 800, 1000, 1200, 1400]) assert.equal(gate.update([moving(near,time)], time).wake, false);
   assert.equal(gate.update([near], 1600).wake, true);
   assert.equal(gate.update([near], 2200).wake, false);
   assert.equal(gate.update([near], 3000).status, "locked");
@@ -88,7 +89,7 @@ test("successive guests without a blank frame, no auto-call during speech", () =
   const wakes=[];
   for (let i=0;i<100;i++){
     const faces=i<20?[left]:i<30?[left,right]:[right];
-    if(g.update(faces,i*140,i>=15&&i<25).wake) wakes.push(i);
+    if(g.update(faces.map(f=>moving(f,i*140)),i*140,i>=15&&i<25).wake) wakes.push(i);
   }
   assert.deepEqual(wakes,[8,38]);
 });
@@ -168,7 +169,7 @@ test("manual hang-up permits a stationary guest only after cooldown and fresh st
   const wakes=[];
   for(let t=0;t<=22000;t+=100){
     if(t===5000 || t===14000) gate.afterManualHangup(t);
-    if(gate.update([near],t,(t>=1200 && t<5000)||(t>=11200 && t<14000)).wake) wakes.push(t);
+    if(gate.update([t<5000?moving(near,t):near],t,(t>=1200 && t<5000)||(t>=11200 && t<14000)).wake) wakes.push(t);
   }
   assert.deepEqual(wakes,[1000,11000,20000]);
 });
@@ -178,7 +179,71 @@ test("no face after manual hangup means no call, automatic closure stays locked"
   for(let t=0;t<10000;t+=100) assert.equal(gate.update([],t).wake,false);
   const wakes=[];
   for(let t=10000;t<=30000;t+=100) {
-    if(gate.update([near],t,t>=11500 && t<16000).wake) wakes.push(t);
+    if(gate.update([moving(near,t)],t,t>=11500 && t<16000).wake) wakes.push(t);
   }
   assert.deepEqual(wakes,[11000]);
+});
+
+test("coarse detections, single confirmation, old frames and invalid landmarks cannot open a call",()=>{
+  const g=new FaceWakeGate();
+  for(let t=0;t<=30000;t+=100){
+    const gap=t===1000 ? .05 : [undefined,NaN,-.05,3][t/100%4];
+    assert.equal(g.update([{...near,gap}],t).wake,false);
+    assert.equal(g.update([near],t-1).wake,false);
+  }
+  assert.equal(g.update([near],30100).wake,false);
+  assert.equal(g.update([{...near,cx:.52}],30400).wake,true);
+});
+
+function visit(g,at,face=near){
+  const actions=[];
+  for(let i=0;i<=10;i++){
+    const f=typeof face==="function"?face(i):face;
+    const result=g.update([{...moving(f,i*100),gap:i%3===1 ? .01 : undefined}],at+i*100);
+    if(result.wake||result.status==="suppressed")actions.push(result.wake?"call":"blocked");
+  }
+  return actions;
+}
+function leave(g,at,heard=false){
+  g.update([],at+2000,true);
+  g.update([],at+8000,true);
+  g.afterAbsence(at+8100,false);
+  g.finishGreeting(at+8200,heard);
+}
+test("unanswered repeated 35 and 17 second arrivals stay suppressed even across absence resets",()=>{
+  const g=new FaceWakeGate();
+  assert.deepEqual(visit(g,0),["call"]);
+  leave(g,0);
+  for(let i=1;i<=38;i++) {
+    const t=i*35400;
+    assert.deepEqual(visit(g,t,{...near,cx:.5+.012*(i%4)}),["blocked"]);
+    assert.deepEqual(visit(g,t+17700),["blocked"]);
+  }
+  assert.deepEqual(visit(g,38*35400+140000),["call"]);
+});
+test("a different guest or clear approach can use the desk, speech clears the quiet guard",()=>{
+  for(const other of [{...near,cx:.76}, i=>({...near,width:.17+.008*i})]){
+    const g=new FaceWakeGate();
+    assert.deepEqual(visit(g,0),["call"]);leave(g,0);
+    assert.deepEqual(visit(g,13000,other),["call"]);leave(g,13000,true);
+    assert.deepEqual(visit(g,24000),["call"]);
+  }
+});
+test("two unanswered positions limit a moving loop, explicit hangup still rearms",()=>{
+  const g=new FaceWakeGate();
+  assert.deepEqual(visit(g,0),["call"]);leave(g,0);
+  assert.deepEqual(visit(g,20000,{...near,cx:.76}),["call"]);leave(g,20000);
+  assert.deepEqual(visit(g,40000,{...near,cx:.23}),["blocked"]);
+  g.afterManualHangup(42000);
+  assert.deepEqual(visit(g,43000),[]);
+  assert.deepEqual(visit(g,47000),["call"]);
+});
+
+test("a still image with verified landmarks cannot dial on its own",()=>{
+  const gate=new FaceWakeGate();
+  for(let t=0;t<120000;t+=100){
+    const frame={...near,cx:.5+.002*Math.cos(t),gap:t%300===0 ? .01 : undefined};
+    assert.equal(gate.update([frame],t).wake,false);
+  }
+  assert.deepEqual(visit(gate,124000),["call"]);
 });

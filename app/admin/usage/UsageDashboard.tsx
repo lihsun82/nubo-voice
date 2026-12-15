@@ -85,6 +85,7 @@ export default function UsageDashboard(){
   const hasStats=selectedDays.length>0;
   const updated=selectedDays.reduce((at,d)=>Math.max(at,d.updated||0),0);
   const c=report.counts;
+  const tagged=(c.deskFace||0)+(c.deskButton||0)+(c.roomVoice||0)+(c.roomButton||0);
   const checks=(c.lookup||0)+(c.failedLookup||0);
   const archive=scope==="hotel"&&!active?data.archive:undefined;
   const preview=totals(data.days.filter(d=>d.date>=start&&d.role==="admin"));
@@ -135,6 +136,17 @@ export default function UsageDashboard(){
       {!!checks&&<p className={c.failedLookup?css.warn:""}>查空房共 {checks} 次，成功 {c.lookup||0} 次，服務異常 {c.failedLookup||0} 次。{c.failedLookup?"請核對訂房系統，異常不能判斷為滿房。":""}</p>}
       <small className={css.hint}>橫線表示尚無回報。1.94V 於 {twMs(h.started)} 開始統計 Live 服務端、發話及查房結果。接通包含其他語音引擎，每通可有多次需求。</small>
     </section>
+    {scope!=="admin"&&<section>
+      <h2>接通來源與迎賓防重複</h2>
+      <div className={css.flow}>
+        <div>櫃檯自動迎賓<b>{c.deskFace??0}</b></div>
+        <div>櫃檯按鍵<b>{c.deskButton??0}</b></div>
+        <div>客房喚醒詞<b>{c.roomVoice??0}</b></div>
+        <div>客房按鍵<b>{c.roomButton??0}</b></div>
+      </div>
+      <p>迎賓結束時未辨識到發話 {c.deskQuiet??0} 次，攔下重複迎賓 {c.deskBlocked??0} 次。</p>
+      <small className={css.hint}>1.99V 起按裝置回報統計。另有 {Math.max(0,report.calls-tagged)} 次接通缺少來源。無發話不代表無人，按結束時間計。連續攔截每 15 秒最多記一次，不列入接通或需求。</small>
+    </section>}
     {archive&&<section className={css.history}>
       <div className={css.between}><h2>歷史報表 · 全館所有入口</h2><a href="/admin/usage/services?period=archive">查看時段明細 ›</a></div>
       <small>{tw(archive.from)} 至 {tw(archive.to)}　台灣時間</small>

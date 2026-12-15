@@ -35,11 +35,11 @@ window.Worker = class {
  constructor(url, ...rest) {
    if (!String(url).includes("wake-worker")) return new worker(url,...rest);
  }
- postMessage({kind,bitmap,t}) {
+ postMessage({kind,bitmap,t,mouth}) {
    if (kind === "init") return setTimeout(()=>this.onmessage({data:{kind:"ready"}}),5);
    if (kind === "frame") {
      bitmap.close();
-     const faces=window.faces?[{cx:.5,cy:.45,width:.32,height:.35}]:[];
+     const faces=window.faces?[{cx:.5+.02*Math.sin(t/250),cy:.45,width:.32,height:.35,...(mouth?{gap:.02}:{})}]:[];
      if (!window.faces && window.departed && !window.emptyStart) window.emptyStart=performance.now();
      this.onmessage({data:{kind:"frame",faces,t}});
    }

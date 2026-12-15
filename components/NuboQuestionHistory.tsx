@@ -5,7 +5,7 @@ import {classifyQuestion,type Measure} from "@/lib/nubo-usage";
 
 // Only category codes and random receipts live in this short, bounded queue.
 // Retry with the same receipt and only under the original device binding.
-type Entry={pilot?:"voice"|"button";body:string;key:string;until:number;tries:number;busy:boolean;timer?:number};
+type Entry={pilot?:"voice"|"button";trigger?:"face"|"button"|"voice";body:string;key:string;until:number;tries:number;busy:boolean;timer?:number};
 const queue=new Set<Entry>();
 let binding="";
 function forget(e:Entry){
@@ -21,7 +21,8 @@ async function send(e:Entry){
   try {
     const res=await fetch("/api/voice-usage",{
       method:"POST",headers:{"Content-Type":"application/json","X-Nubo-Web-App":"1",...(e.key?{"X-Nubo-Stats":e.key}:{}),
-        ...(e.pilot?{"X-Nubo-201-Connected":e.pilot}:{})},
+        ...(e.pilot?{"X-Nubo-201-Connected":e.pilot}:{}),
+        ...(e.trigger?{"X-Nubo-Call-Trigger":e.trigger}:{})},
       credentials:"same-origin",cache:"no-store",keepalive:true,redirect:"error",
       body:e.body,signal:AbortSignal.timeout?.(5000),
     });
@@ -42,11 +43,11 @@ if(typeof window!=="undefined"){
   });
   window.addEventListener("online",()=>{for(const e of queue)void send(e);});
 }
-function report(metric:Measure,pilot?:Entry["pilot"]) {
+function report(metric:Measure,pilot?:Entry["pilot"],trigger?:Entry["trigger"]) {
   if(typeof window==="undefined" || !globalThis.crypto?.getRandomValues) return;
   const event=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,"0")).join("");
   if(queue.size>=64)forget(queue.values().next().value!);
-  const e={pilot,body:JSON.stringify({event,metric}),key:binding,until:Date.now()+150000,tries:0,busy:false};
+  const e={pilot,trigger,body:JSON.stringify({event,metric}),key:binding,until:Date.now()+150000,tries:0,busy:false};
   queue.add(e);
   void send(e);
 }
@@ -54,11 +55,13 @@ let awaitingSpeech=false;
 let last="",lastAt=0;
 let partial="";
 let timer:number|undefined;
-export function recordNuboConnection(pilot?:Entry["pilot"]) {
+export function recordDeskSuppression(){ report("deskBlocked"); }
+export function recordDeskQuiet(){ report("deskQuiet"); }
+export function recordNuboConnection(pilot?:Entry["pilot"],trigger?:Entry["trigger"]) {
   startStaffSession();
   window.clearTimeout(timer);partial="";
   last="";lastAt=0;awaitingSpeech=true;
-  report("call",pilot);
+  report("call",pilot,trigger);
 }
 export function recordNuboQuestion(input:string) {
   trackStaffTurn(input,false);

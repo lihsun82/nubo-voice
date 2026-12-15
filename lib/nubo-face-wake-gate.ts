@@ -3,6 +3,8 @@ export type FacePresence = {
   cy: number;
   width: number;
   height: number;
+  // Only present when the local landmark model also confirmed this region.
+  gap?: number;
 };
 
 export type FaceWakeStatus =
@@ -10,6 +12,7 @@ export type FaceWakeStatus =
   | "approaching"
   | "busy"
   | "locked"
+  | "suppressed"
   | "clearing";
 
 export type FaceWakeUpdate = {
@@ -19,6 +22,11 @@ export type FaceWakeUpdate = {
 };
 
 type Track = { face: FacePresence; t: number };
+type Approach = Track & {
+  start: number; n: number; checked: number; initialWidth: number;
+  reference?: Track; confirmed: boolean; moved: boolean;
+};
+const repeatWindow = 120_000;
 function eligible(f: FacePresence) {
   return [f.cx,f.cy,f.width,f.height].every(Number.isFinite) &&
     f.width >= .16 && f.height >= .18 && f.cx >= .18 && f.cx <= .82 && f.cy >= .12 && f.cy <= .9;
@@ -30,23 +38,55 @@ function distance(a: FacePresence,b: FacePresence) {
 export class FaceWakeGate {
   private lastWake = -Infinity;
   private resumeAt = -Infinity;
+  private lastFrame = -Infinity;
+  private manualUntil = -Infinity;
+  private greeted: FacePresence | null = null;
+  // Coarse position, scale and timing only. Never persist or send face data.
+  private quiet: Track[] = [];
+  private quietEnds: number[] = [];
+  private lastNotice = -Infinity;
+
+  finishGreeting(now: number, heard: boolean) {
+    const face = this.greeted;
+    this.greeted = null;
+    if (heard) {
+      this.quiet = [];
+      this.quietEnds = [];
+    } else if (face) {
+      this.quiet = [...this.quiet.slice(-3), {face,t:now}];
+      this.quietEnds = [...this.quietEnds.slice(-1), now];
+    }
+    this.resumeAt = Math.max(this.resumeAt, now);
+    this.pending = null;
+  }
+
+  // A real departure releases the arrival lock, not the quiet-call history.
+  afterAbsence(now:number, guarded:boolean) {
+    this.previous = this.pending = null;
+    this.manualBusyAt = guarded ? now : null;
+    this.resumeAt = Math.max(this.resumeAt, now);
+  }
 
   // Only a deliberate press on the desk hang-up button permits the same
   // position to trigger again. Automatic hang-ups keep the departure lock.
   afterManualHangup(now: number) {
+    this.finishGreeting(now, true);
     this.previous = null;
     this.pending = null;
     this.manualBusyAt = null;
     this.resumeAt = now + 5000;
+    this.manualUntil = this.resumeAt + 10_000;
   }
   private previous: Track | null = null;
-  private pending: (Track & { start: number; n: number }) | null = null;
+  private pending: Approach | null = null;
   private manualBusyAt: number | null = null;
 
   update(faces: FacePresence[], now: number, busy = false): FaceWakeUpdate {
     const valid = faces.filter(eligible);
     const candidate = [...valid].sort((a,b) => b.width*b.height-a.width*a.height)[0] ?? null;
     const result = (status: FaceWakeStatus,wake=false) => ({status,wake,candidate});
+    if (!Number.isFinite(now) || now<=this.lastFrame) return result("clearing");
+    this.lastFrame=now;
     if (busy) {
       this.pending=null;
       if (this.previous) this.previous.t=now;
@@ -76,10 +116,43 @@ export class FaceWakeGate {
       this.pending=null;
       return result("locked");
     }
-    const c=this.pending=p && next
-      ? {face:next,t:now,start:p.start,n:p.n+1}
-      : {face:candidate,t:now,start:now,n:1};
-    if (now-c.start<1000 || c.n<5 || now-this.lastWake<4000) return result("approaching");
+    const c:Approach=this.pending=p && next
+      ? {...p,face:next,t:now,n:p.n+1}
+      : {face:candidate,t:now,start:now,n:1,confirmed:false,moved:false,checked:-Infinity,initialWidth:candidate.width};
+    // Compare verified frames only. A still image can pass both models.
+    // Small shifts in pose or scale count too; no speech or gesture required.
+    const gap=c.face.gap;
+    if (gap!==undefined && Number.isFinite(gap) && gap>=0 && gap<=1.25 && now-c.checked>=160) {
+      if (!c.reference || now-c.checked>850 || now-c.reference.t>2200) {
+        c.reference = {face:c.face,t:now};
+        c.moved = c.confirmed = false;
+      } else {
+        const first=c.reference.face;
+        c.confirmed=true;
+        c.moved ||= distance(first,c.face)>=.009 ||
+          Math.abs(c.face.width/first.width-1)>=.04 || Math.abs(gap-first.gap!)>=.035;
+      }
+      c.checked = now;
+    }
+    if (now-c.start<1000 || c.n<5 || now-this.lastWake<4000 ||
+        !c.confirmed || now-c.checked>500 || (!c.moved && now>this.manualUntil)) return result("approaching");
+    this.quiet=this.quiet.filter(q=>now-q.t<repeatWindow);
+    this.quietEnds=this.quietEnds.filter(t=>now-t<repeatWindow);
+    const same=this.quiet.find(q=>distance(c.face,q.face)<.16 &&
+      Math.abs(Math.log(c.face.width/q.face.width))<.29);
+    // A new guest walking closer can use the same spot. After two unanswered
+    // calls even a moving pattern must wait. The manual call path stays open.
+    const approaching=c.face.width>=c.initialWidth*1.25;
+    if ((same && !approaching) || this.quietEnds.length>=2) {
+      if (same) same.t=now;
+      this.pending=null;
+      if (now-this.lastNotice<15_000) return result("locked");
+      this.lastNotice=now;
+      return result("suppressed");
+    }
+    const {cx,cy,width,height}=c.face;
+    this.greeted={cx,cy,width,height};
+    this.manualUntil=-Infinity;
     this.previous={face:c.face,t:now};
     this.lastWake=now;
     this.pending=null;

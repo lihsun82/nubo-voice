@@ -15,7 +15,7 @@ export function parseReport(raw:unknown) {
   if(!raw || typeof raw!=="object" || Array.isArray(raw) || Object.keys(raw).length!==2) return null;
   const {event,metric}=raw as Record<string,unknown>;
   if(typeof event!=="string" || !/^[a-f0-9]{32}$/.test(event) || typeof metric!=="string" ||
-      (metric!=="call" && metric!=="heard" && !Object.hasOwn(topics,metric))) return null;
+      (metric!=="call" && metric!=="heard" && metric!=="deskQuiet" && metric!=="deskBlocked" && !Object.hasOwn(topics,metric))) return null;
   return {event,metric:metric as Measure};
 }
 function atomic<T>(db:DatabaseSync,job:()=>T) {
@@ -162,7 +162,8 @@ export function pilotConnections(now=Date.now()) {
   }
   return counts;
 }
-export async function recordMetric(src:UsageSource,event:string,metric:Measure,now=Date.now(),pilot?:string|null){
+export async function recordMetric(src:UsageSource,event:string,metric:Measure,now=Date.now(),pilot?:string|null,trigger?:string|null){
+  if ((metric==="deskQuiet" || metric==="deskBlocked") && src.role!=="desk") throw Error("Desk only");
   const db=database(now), key=sourceKey(src.id),hash=sourceKey(key+event);
   const {date,hour}=taipeiTime(now);
   return atomic(db,()=>{
@@ -174,6 +175,11 @@ export async function recordMetric(src:UsageSource,event:string,metric:Measure,n
     const hourly=saved?JSON.parse(String(saved.hourly)):Array(24).fill(0);
     counts[metric]=(counts[metric]||0)+1;
     // Same receipt and transaction as the connection. Retries cannot add a second call.
+    if(metric==="call"){
+      const kind=src.role==="desk" ? (trigger==="face"?"deskFace":trigger==="button"?"deskButton":null)
+        : src.role==="room" ? (trigger==="voice"?"roomVoice":trigger==="button"?"roomButton":null) : null;
+      if(kind) counts[kind]=(counts[kind]||0)+1;
+    }
     if(metric==="call" && src.role==="room" && src.roomNumber==="201" && (pilot==="button"||pilot==="voice")){
       const kind=pilot==="voice"?"pilotVoice":"pilotButton";
       counts[kind]=(counts[kind]||0)+1;

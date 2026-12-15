@@ -118,7 +118,8 @@ export default function ServiceReport({archive,initial}:{archive:number;initial:
           <span>{v&&v<100?v:""}</span><i className={v===peak&&v?css.high:""} style={{height:(peak&&v?v/peak*130:2)+"px"}}/><span>{h%4===0||h===23?pad(h):"　"}</span>
         </button>)}</div>
         <p>{selectedHour<0?"點選長條查看該時段次數。":pad(selectedHour)+" 時至 "+pad(selectedHour+1)+" 時，連線成功 "+hourly[selectedHour]+" 次。"}</p>
-        <p>連線可包含測試、自動迎賓與重連。一次提問也可能觸發多項服務，按鈕操作亦可能計入。</p>
+        <p>這裡計算伺服器建立語音連線的次數，包含測試、自動迎賓與重連。一次提問也可能觸發多項服務，按鈕操作亦可能計入。</p>
+        <p><a href="/admin/usage">查看裝置回報的接通來源、發話與迎賓攔截統計 ›</a></p>
       </section>
     </div>
     <section><h2>逐日核對</h2>

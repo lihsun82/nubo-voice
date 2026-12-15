@@ -156,21 +156,22 @@ export async function createCpuFaceDetector() {
 
 
 
-// Standby uses presence only. Guarded calls reuse these regions for mouth
-// landmarks without a second camera or a second face detector.
+// Standby confirms candidate regions with the same local landmark model
+// used for guarded calls. A transient loading failure must be recoverable.
 export async function createCpuFacePresenceDetector() {
   self.Module = {locateFile: name => new URL(name, base).href};
   await loadLiteRt(new URL("litert_wasm_compat_internal.js", base).href);
   const response = await fetch(new URL("face_detector.tflite", base));
   if (!response.ok) throw new Error("無法載入本機臉部偵測模型");
   const model = await loadAndCompile(new Uint8Array(await response.arrayBuffer()), {accelerator:"wasm"});
-  let capture, ctx, landmarks, warming;
+  let capture, ctx, landmarks, warming, retryAt=0;
   function prepareMouth() {
+    if (performance.now()<retryAt) return;
     return warming ??= (async () => {
-      const file = await fetch(new URL("face_landmarks_detector.tflite", base));
-      if (!file.ok) return;
+      const file = await fetch(new URL("face_landmarks_detector.tflite", base), {signal:AbortSignal.timeout(15000)});
+      if (!file.ok) throw new Error("landmark load");
       landmarks = await loadAndCompile(new Uint8Array(await file.arrayBuffer()), {accelerator:"wasm"});
-    })().catch(() => { landmarks = null; });
+    })().catch(() => { landmarks = null; retryAt=performance.now()+15000; warming=undefined; });
   }
   return {
     prepareMouth,

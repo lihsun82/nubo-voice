@@ -1,10 +1,12 @@
 "use client";
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
-import { DeskCallPresence, FaceWakeGate } from "@/lib/nubo-face-wake-gate";
+import { DeskCallPresence, type FaceWakeGate } from "@/lib/nubo-face-wake-gate";
 import { isDeskAvatarSettings, type DeskAvatarSettings } from "@/lib/nubo-desk-avatar";
 import { isDeskMicMode, type DeskMicMode, type DeskFace } from "@/lib/nubo-desk-speech";
 import type { DeskMicrophone } from "@/lib/nubo-desk-microphone";
 type Props = {
+  gate: FaceWakeGate;
+  onSuppressed: () => void;
   mic: React.RefObject<DeskMicrophone | null>;
   nextMode: React.RefObject<DeskMicMode | null>;
   preferences?: React.RefObject<DeskAvatarSettings>;
@@ -23,21 +25,20 @@ type Runtime = {
   inFlight: boolean;
   lastVideoTime: number;
 };
-export function NuboDeskFaceWake({ enabled, busy, manualHangups, onWake, onLeave, preferences, mic, nextMode }: Props) {
+export function NuboDeskFaceWake({ gate, onSuppressed, enabled, busy, manualHangups, onWake, onLeave, preferences, mic, nextMode }: Props) {
   const video = useRef<HTMLVideoElement>(null);
   const attempt = useRef(0);
   const arming = useRef(false);
   const runtime = useRef<Runtime | null>(null);
   // Persist the cooldown through a camera restart. A late frame captured
   // before hang-up must not count towards the next stable face.
-  const gate = useRef(new FaceWakeGate());
   const handled = useRef(manualHangups);
   useLayoutEffect(() => {
     if (!busy && handled.current !== manualHangups) {
       handled.current = manualHangups;
-      gate.current.afterManualHangup(performance.now());
+      gate.afterManualHangup(performance.now());
     }
-  }, [busy, manualHangups]);
+  }, [busy, manualHangups, gate]);
   const busyRef = useRef(busy);
   const wakeRef = useRef(onWake);
   const leave = useRef(onLeave);
@@ -82,15 +83,12 @@ export function NuboDeskFaceWake({ enabled, busy, manualHangups, onWake, onLeave
       if (reason === "stalled") { stop(); return; }
       if (reason === "absent") {
         // Avoid a new greeting to a bystander who was present at hang-up.
-        if (runtime.current) {
-          gate.current = new FaceWakeGate();
-          if (mic.current) gate.current.update([], performance.now(), true);
-        }
+        if (runtime.current) gate.afterAbsence(performance.now(), !!mic.current);
         hangUp();
       }
     }, 100);
     return () => window.clearInterval(timer);
-  }, [enabled, busy, stop, hangUp]);
+  }, [enabled, busy, stop, hangUp, gate, mic]);
   const arm = useCallback(async () => {
     if (arming.current || document.hidden || runtime.current) return;
     if (!enabled || !navigator.mediaDevices?.getUserMedia ||
@@ -159,6 +157,7 @@ export function NuboDeskFaceWake({ enabled, busy, manualHangups, onWake, onLeave
           if (runtime.current === current) stop();
         }, 3500);
       };
+      let checking = false, nextCheck = 0;
       worker.onmessage = ({ data }) => {
         if (runtime.current !== current) return;
         if (data.kind === "error") {
@@ -178,7 +177,11 @@ export function NuboDeskFaceWake({ enabled, busy, manualHangups, onWake, onLeave
             try {
               const bitmap = await createImageBitmap(video.current);
               if (runtime.current !== current) { bitmap.close(); return; }
-              current.worker.postMessage({ kind: "frame", t, bitmap, mouth: !!mic.current && busyRef.current }, [bitmap]);
+              // Reuse the existing local landmark model only while a visitor
+              // is approaching. Idle scans do not request microphone access.
+              const verify = !busyRef.current && checking && t>=nextCheck;
+              if (verify) nextCheck=t+260;
+              current.worker.postMessage({ kind: "frame", t, bitmap, mouth: verify || (!!mic.current && busyRef.current) }, [bitmap]);
             } catch {
               current.inFlight = false;
               if (runtime.current === current) stop();
@@ -195,7 +198,11 @@ export function NuboDeskFaceWake({ enabled, busy, manualHangups, onWake, onLeave
             const guest = mic.current?.speech.observe(faces, data.t, now);
             presence.current.observe(mic.current ? (guest ? [guest] : []) : faces, now);
           }
-          const result = gate.current.update(faces, data.t, busyRef.current);
+          if (!busyRef.current && (document.hidden || !Number.isFinite(data.t) ||
+              performance.now()-data.t>500 || data.t>performance.now()+10)) return;
+          const result = gate.update(faces, data.t, busyRef.current);
+          checking = result.status==="approaching";
+          if (result.status==="suppressed") onSuppressed();
           if (result.wake) {
             wakeRef.current(faces);
           }
@@ -215,7 +222,7 @@ export function NuboDeskFaceWake({ enabled, busy, manualHangups, onWake, onLeave
       }
       stop();
     }
-  }, [enabled, stop, mic, nextMode]);
+  }, [enabled, stop, mic, nextMode, gate, onSuppressed]);
   useEffect(() => {
     if (!enabled) { stop(); return; }
     let revision = 0;

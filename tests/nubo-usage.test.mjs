@@ -135,3 +135,34 @@ test("recover pre-migration and daily encrypted backups to new directories and d
     await rm(dir,{recursive:true,force:true});
   }
 });
+
+test("confirmed trigger is atomic with call, desk guard events never count as connections or needs",async()=>{
+  const dir=await mkdtemp(join(tmpdir(),"desk-trigger-"));
+  const before=process.env.NUBO_DATA_DIR;
+  try{
+    process.env.NUBO_DATA_DIR=dir;
+    const db=await import("../lib/nubo-usage-store.ts?deskguard");
+    const a={id:"a",role:"desk",roomNumber:""},b={id:"b",role:"room",roomNumber:"201"};
+    const t=Date.now(), call=(src,n,trigger)=>db.recordMetric(src,n.repeat(32),"call",t,null,trigger);
+    await call(a,"1","face");
+    assert.equal(await call(a,"1","button"),"duplicate");
+    await call(a,"2","button");await call(a,"3","voice");
+    await call(b,"1","face");await call(b,"2","voice");await call(b,"3","button");
+    await call(b,"4",undefined);
+    for(const [i,metric] of ["deskBlocked","deskQuiet"].entries()){
+      const event=String(i+5).repeat(32);
+      assert.deepEqual(db.parseReport({metric,event}),{metric,event});
+      assert.equal(await db.recordMetric(a,event,metric,t),"saved");
+      assert.equal(await db.recordMetric(a,event,metric,t),"duplicate");
+      await assert.rejects(db.recordMetric(b,event,metric,t));
+    }
+    assert.equal(db.parseReport({metric:"deskFace",event:"a".repeat(32)}),null);
+    const sum=totals(await db.readDays(t));
+    assert.equal(sum.questions,0);
+    assert.equal(sum.calls,7);
+    assert.deepEqual(sum.counts,{call:7,deskFace:1,deskButton:1,roomVoice:1,roomButton:1,deskQuiet:1,deskBlocked:1});
+  }finally{
+    if(before===undefined)delete process.env.NUBO_DATA_DIR;else process.env.NUBO_DATA_DIR=before;
+    await rm(dir,{recursive:true,force:true});
+  }
+});
