@@ -52,6 +52,7 @@ export function NuboDeskAvatar({ player, feed, children, preferences, onChecking
     const url = x1 ? "/api/desk-avatar/v5?surface=x1" : "/api/desk-avatar/v5";
     const clock = new DeskLipClock();
     let raf = 0, closed = false, lastFrame = -Infinity, lastMeter = -Infinity, level = 0;
+    let openingLevel = 0, lastOpening = -Infinity;
     let context: AudioContext | null = null;
     let source: MediaStreamAudioSourceNode | null = null;
     let analyser: AnalyserNode | null = null;
@@ -137,22 +138,24 @@ export function NuboDeskAvatar({ player, feed, children, preferences, onChecking
         const stream = audio?.srcObject;
         const playing = !!audio && !audio.paused && !audio.muted && audio.volume > 0 &&
           stream instanceof MediaStream && stream.active && audio.readyState >= 2 && !document.hidden;
-        if (now-lastFrame >= (playing ? 24 : 80)) {
+        const local = !document.hidden && openingLevel>0 && now-lastOpening<125;
+        if (now-lastFrame >= (playing || local ? 24 : 80)) {
           lastFrame = now;
           const rms = playing ? readRemote(stream,now) : 0;
           if (!stream && remote) release();
           const pcm = legacyAudio && !stream && !document.hidden && now-lastMeter<175 && level>0;
-          post(now,pcm ? level : rms,playing || pcm);
+          post(now,local ? openingLevel : pcm ? level : rms,playing || pcm || local);
         }
         raf = requestAnimationFrame(update);
       } catch { fallback(); }
     }
     feed.current = {
+      opening: value => { openingLevel=value; lastOpening=performance.now(); },
       beginLookup: name => clock.beginLookup(name),
       segment: (text,start,end) => clock.caption(text,start,end,performance.now()),
       guest: () => clock.guest(),
       level: (value,playable) => { lastMeter = performance.now(); level = playable ? value ?? 0 : 0; },
-      reset,
+      reset: () => { openingLevel=0; reset(); },
     };
     port1.onmessage = ({data}) => {
       if (closed) return;

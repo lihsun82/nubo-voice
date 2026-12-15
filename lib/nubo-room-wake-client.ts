@@ -3,7 +3,7 @@ import { validLevel, type PilotState } from "./nubo-wake-pilot";
 import { startWakeMeter } from "./nubo-wake-meter";
 export type WakeState = PilotState;
 const root="/room-wake-v1/";
-type Options = { level?:number; localGrant?:boolean; room:string; phrase:string; update:(state:WakeState)=>void; hit:()=>void };
+type Options = { level?:number; localGrant?:boolean; room:string; phrase:string; update:(state:WakeState)=>void; hit:(takeMic:()=>MediaStream|undefined)=>void };
 export function startRoomWake(options:Options) {
   const pilot = options.room==="201" && validLevel(options.level);
   const abort=new AbortController();
@@ -104,9 +104,14 @@ export function startRoomWake(options:Options) {
         lastBlock=performance.now();
         if(data.state==="hit") {
           busy=true;
+          // Clone only after a verified hit. Stop the recognizer track, then
+          // let a validated Live call take exclusive ownership synchronously.
+          let next:MediaStream|undefined;
+          try { if (mic.active) next=mic.clone(); } catch { /* normal mic request */ }
           release();
           options.update("busy");
-          options.hit();
+          try { options.hit(()=>{const taken=next; next=undefined; return taken;}); }
+          finally { next?.getTracks().forEach(t=>t.stop()); }
         } else if(data.state==="next" && (initial || pilot)) {
           const quiet=pilot && lastSignal===started;
           const lost=pilot && performance.now()-lastSignal>6000;

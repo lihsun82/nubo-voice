@@ -17,6 +17,7 @@ type SavedRoomDevice = {
   runtimeVersion: string;
   wakePanel?: "ready" | "pending" | "disabled";
   youtubePanel?: "ready" | "pending" | "disabled";
+  instant?: boolean;
   avatar?: "webgl" | "canvas" | "loading" | "retry" | "pending";
 };
 
@@ -38,6 +39,7 @@ export async function recordRoomDeviceHeartbeat(input: {
   phase?:string;
   role?:Origin;
   runtimeVersion: string;
+  instant?: boolean;
   avatar?: string | null;
   wakePanel?: SavedRoomDevice["wakePanel"];
   youtubePanel?: SavedRoomDevice["youtubePanel"];
@@ -58,7 +60,7 @@ export async function recordRoomDeviceHeartbeat(input: {
     const next: SavedRoomDevice = {
       info, role:input.role||"room",
       phase:input.phase && Object.hasOwn(phases,input.phase)?input.phase:undefined,
-      avatar,
+      avatar, instant:input.instant,
       wakePanel: input.wakePanel,
       youtubePanel: input.youtubePanel,
       roomNumber: input.roomNumber,
@@ -68,6 +70,10 @@ export async function recordRoomDeviceHeartbeat(input: {
     };
     updateHardware(key,now,next);
     lastWrites.set(key,now);
+    if (input.instant && (!previousDevice?.instant || previousDevice.runtimeVersion!==input.runtimeVersion ||
+        now-Date.parse(previousDevice.lastSeenAt)>ONLINE_MS)) {
+      console.info("[instant-response] client=2.2 surface=%s",input.roomNumber||next.role);
+    }
     if (info?.model && next.role === "desk" && (previousDevice?.runtimeVersion !== input.runtimeVersion ||
         previousDevice?.info?.model !== info.model || previousDevice?.info?.client !== info.client ||
         now - Date.parse(previousDevice.lastSeenAt) > ONLINE_MS)) {

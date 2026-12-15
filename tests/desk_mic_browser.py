@@ -6,14 +6,14 @@ from room_voice_browser import BASE, SECRET, PORT, login, ROOM_PROFILE, EMAIL, H
 from desk_avatar_browser import ANSWER, INIT
 
 MOCK=INIT.replace('postMessage({kind,bitmap,t})','postMessage({kind,bitmap,t,mouth})').replace(
-    'const faces=window.faces?[{cx:.5,cy:.45,width:.32,height:.35}]:[];',"""
+    'const faces=window.faces?[{cx:.5+.02*Math.sin(t/250),cy:.45,width:.32,height:.35,...(mouth?{gap:.02}:{})}]:[];',"""
      window.armed=(window.armed||0)+1;
      window.flip=!window.flip;
      const gap=window.flip?.18:.01;
-     const faces=window.faces?[{cx:.5,cy:.45,width:.32,height:.35,
+     const faces=window.faces?[{cx:.5+.02*Math.sin(t/250),cy:.45,width:.32,height:.35,
          gap:!mouth||window.masked?undefined:window.talk?gap:.01}]:[];
      if(window.side)faces.unshift({cx:.8,cy:.46,width:.21,height:.28,gap:mouth&&window.otherTalk?gap:.01});
-     if(mouth) window.landmarks=true;
+     if(mouth && window.opened) window.landmarks=true;
 """).replace('const stream = await gum(opts);',"""
   if(!opts.audio) return gum(opts);
   const ctx=window.sourceContext=new AudioContext();
@@ -59,6 +59,7 @@ def check(b):
             selector.select_option(mode)
         assert res.value.ok and owner.request.get(endpoint).json()['micMode']==mode
     select('smart')
+    assert owner.request.put(endpoint,headers=HEADERS,data={'enabled':True}).json()['enabled']
     print("PASS normal default, explicit admin opt-in and paired-device scope")
     for mode in ['smart','strict','normal']:
         if mode=='normal':select(mode)
@@ -114,12 +115,12 @@ def check(b):
             # WebRTC can synthesize low-level comfort noise on the receiving side.
             assert sent>.05 if loud else sent<.0000001
             assert val>.01 if loud else val<.0001
-        assert page.evaluate("rawSender")==(mode=="normal")
+        assert not page.evaluate("rawSender")  # one bounded post-gate track even for normal mode
         btn=page.get_by_role('button',name='按住說話')
         assert btn.count()==int(mode=='smart')
         if mode=='normal':
             assert page.locator('[data-desk-mic]').count()==0
-            energy("unchanged raw path",True)
+            energy("unfiltered speech after initial handoff",True)
             assert not page.evaluate("window.landmarks")
         else:
             page.locator('[data-desk-mic="'+mode+'"]').wait_for()

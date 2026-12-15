@@ -26,6 +26,10 @@ function loadClip(url: string) {
   return pending;
 }
 
+export function loadWelcome(language: NuboKioskLanguage) {
+  return loadClip(greetingUrl(language));
+}
+
 export function preloadNuboCallOpening(language: NuboKioskLanguage) {
   void Promise.allSettled(language === "nan" ? [loadClip(RING_URL)] : [loadClip(RING_URL), loadClip(greetingUrl(language))]);
 }

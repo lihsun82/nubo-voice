@@ -147,6 +147,7 @@ export class DeskLipClock {
 }
 
 export type DeskAvatarFeed = {
+  opening?: (value:number) => void;
   beginLookup: (name:string) => (() => void) | undefined;
   segment: (delta: string, start?: number, end?: number) => void;
   guest: () => void;

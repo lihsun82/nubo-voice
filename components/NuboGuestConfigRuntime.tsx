@@ -173,6 +173,7 @@ export function NuboGuestConfigRuntime({ wakeEnabled = false, authorized = false
           signal: request.signal,
           headers: {
             ...hints,
+            ...(document.querySelector('[data-instant-response="2.2"]') ? {"X-Nubo-Instant":"2.2"} : {}),
             ...(probe ? {"X-Nubo-Wake-Health":pilotHealth(probe.getAttribute("data-wake-201"),probe.dataset.roomWake)} : {}),
             "X-Nubo-Phase":readVisibleVoicePhase(voicePhase),
             ...(x1 ? { "X-Nubo-Surface": "x1" } : {}),

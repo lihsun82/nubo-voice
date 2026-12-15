@@ -49,6 +49,7 @@ export async function GET(request: NextRequest) {
     info:deviceInfo(request.headers.get("user-agent")||"",request.headers),
     phase:request.headers.get("x-nubo-phase")||undefined,
     avatar:request.headers.get("x-nubo-avatar"),
+    instant:!!device && request.headers.get("x-nubo-instant")==="2.2",
   };
   headers["X-Nubo-Stats"]=sourceKey(heartbeat.id);
   if (!device?.room && heartbeat.phase) {

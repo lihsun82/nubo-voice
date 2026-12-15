@@ -165,7 +165,7 @@ function Icon({ name }: { name: keyof typeof ICONS }) {
 
 type Props = {
   deskMic?: ReactNode;
-  onRoomWake?: () => void;
+  onRoomWake?: (takeMic:()=>MediaStream|undefined) => void;
   onMusicHangup?: () => void;
   x1Live?: Pick<React.ComponentProps<typeof NuboDeskAvatar>, "player" | "feed">;
   deskAvatar?: Omit<React.ComponentProps<typeof NuboDeskAvatar>, "children" | "onChecking">;

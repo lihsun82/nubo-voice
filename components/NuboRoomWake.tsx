@@ -18,7 +18,7 @@ const localCopy={
   ko:["마이크 허용","마이크를 확인하세요","눌러서 재개","X1 또는 브라우저에서 마이크를 허용하세요"],
   vi:["Cho phép micrô","Kiểm tra micrô","Chạm để tiếp tục","Cho phép X1 hoặc trình duyệt dùng micrô"],
 };
-type Props={level?:number;room:string;phrase:string;busy:boolean;language:NuboTextLanguage;onWake:()=>void;status:string};
+type Props={level?:number;room:string;phrase:string;busy:boolean;language:NuboTextLanguage;onWake:(takeMic:()=>MediaStream|undefined)=>void;status:string};
 
 export function NuboRoomWake({room,phrase,busy,language,onWake,status,level}:Props) {
   const pilot=room==="201" && level!==undefined;
@@ -75,8 +75,8 @@ export function NuboRoomWake({room,phrase,busy,language,onWake,status,level}:Pro
           }
           clearTimeout(retry);
           let ended=false;
-          const next=startRoomWake({room,phrase,level,localGrant:localGrant.current,hit:()=>{
-            if(mayStart()) latest.current.onWake();
+          const next=startRoomWake({room,phrase,level,localGrant:localGrant.current,hit:takeMic=>{
+            if(mayStart()) latest.current.onWake(takeMic);
           },update:value=>{
             if(!active) return;
             update(value);

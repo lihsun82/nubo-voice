@@ -11,12 +11,13 @@ import { FaceWakeGate } from "@/lib/nubo-face-wake-gate";
 import { executeNuboBrowserTool } from "@/lib/browser-nubo-tools-line";
 import { getNuboGuestConfigSnapshot } from "@/lib/nubo-guest-features";
 import { readGuestGuide } from "@/lib/nubo-kiosk-session";
-import { getNuboKioskLanguage, reportNuboKioskSpeech, type NuboKioskLanguage } from "@/lib/nubo-kiosk-language";
+import { getNuboKioskLanguage, reportNuboKioskSpeech, useNuboKioskLanguage, type NuboKioskLanguage } from "@/lib/nubo-kiosk-language";
 import { deskAvatarDefaults } from "@/lib/nubo-desk-avatar";
 import type { DeskAvatarFeed } from "@/lib/nubo-v5-timing";
 import { NuboDeskFaceWake } from "@/components/NuboDeskFaceWake";
 import { liveDisplayLanguage, liveReplyLanguage } from "@/lib/nubo-live-language";
 import { createLiveFarewellGate } from "@/lib/nubo-live-farewell";
+import { prepareInstantAudio, preloadInstantAudio, type InstantAudio } from "@/lib/nubo-instant-opening";
 import { startLiveCall } from "@/lib/nubo-live-connection";
 import { roomHasMusic, roomYouTube } from "@/lib/nubo-room-youtube";
 import { roomMusicTurn } from "@/lib/nubo-room-music-turn";
@@ -56,6 +57,21 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
   const [deskHangups, setDeskHangups] = useState(0);
   const [deskGate] = useState(() => new FaceWakeGate());
   const isDesk = deskFaceAutoWakeEnabled && room === null;
+  const instant = useRef<InstantAudio | undefined>(undefined);
+  const {voiceLanguage} = useNuboKioskLanguage();
+  const paired = isDesk || room !== null;
+  useEffect(() => {
+    if (!paired) return;
+    const audio = prepareInstantAudio();
+    instant.current = audio;
+    return () => {
+      instant.current = undefined;
+      if (audio) void audio.ctx.close().catch(()=>{});
+    };
+  }, [paired]);
+  useEffect(() => {
+    if (paired) void preloadInstantAudio(voiceLanguage).catch(()=>{});
+  }, [paired,voiceLanguage]);
   const active = useRef<(() => void) | null>(null);
   const liveCall = useRef<ReturnType<typeof startLiveCall> | null>(null);
   const browsing = useRef(false);
@@ -73,7 +89,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
     };
   }, []);
 
-  function toggle(language: NuboKioskLanguage, autoWake = false, faces:DeskFace[] = [], roomWake = false) {
+  function toggle(language: NuboKioskLanguage, autoWake = false, faces:DeskFace[] = [], roomWake = false, takeMic?:()=>MediaStream|undefined) {
     if (roomWake) {
       const config=getNuboGuestConfigSnapshot();
       if (!room || config.room?.roomNumber!==room || !config.roomWakeEnabled || document.hidden || active.current) return;
@@ -98,6 +114,8 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
     setGuestCaption(false);
     const timingEnabled = new URLSearchParams(window.location.search).get("voiceTiming") === "1";
     setTiming(timingEnabled ? "回應計時中" : "");
+    const started = performance.now();
+    let firstSound = 0;
     let samples = 0;
     let playing = false;
     setState(autoWake ? "connecting" : "ringing");
@@ -141,9 +159,25 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
       getNuboGuestConfigSnapshot().roomWakeEnabled && getNuboGuestConfigSnapshot().wake201;
     const stop = startLiveCall({
       player, room, language, autoWake, deskMic: guard ?? undefined, browsing: () => browsing.current,
+      instant:instant.current, wakeMic:roomWake ? takeMic?.() : undefined,
+      openingText(text) {
+        if(stopping) return;
+        if (!lastSpeaker) setTranscript(text);
+      },
+      openingLevel(level) {
+        if(stopping) return;
+        if(!firstSound && level > .005) {
+          firstSound = Math.round(performance.now()-started);
+          if(timingEnabled) setTiming("本機問候開始 · " + firstSound + " 毫秒");
+        }
+        avatar.current?.opening?.(level);
+      },
       connecting() { setState("connecting"); },
       connected() {
         connected = true;
+        if(timingEnabled && !samples)
+          setTiming((firstSound ? "本機問候 " + firstSound + " 毫秒 · " : "") +
+            "接通 " + Math.round(performance.now()-started) + " 毫秒");
         recordNuboConnection(pilot ? (roomWake ? "voice" : "button") : undefined,
           isDesk ? (faceCall ? "face" : "button") : room ? (roomWake ? "voice" : "button") : undefined);
         setState("connected");
@@ -280,7 +314,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
         setPhoto(null);
         setTranscript("");
         setGuestCaption(false);
-        if (timingEnabled && !samples) setTiming("未測得可配對的語音");
+        if (timingEnabled && !samples && !firstSound) setTiming("未測得可配對的語音");
         setError(message || "");
         mic.current = null;
         setBackup(Boolean(useBackup && !guard));
@@ -302,7 +336,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
     };
   }
 
-  return <div data-nubo-web-call="live" style={{ display: "contents" }}>
+  return <div data-nubo-web-call="live" data-instant-response={paired ? "2.2" : undefined} style={{ display: "contents" }}>
     {deskFaceAutoWakeEnabled && room === null && <NuboDeskFaceWake enabled gate={deskGate}
       onSuppressed={recordDeskSuppression} manualHangups={deskHangups} preferences={preferences}
       busy={state !== "idle" && state !== "error"} onLeave={() => active.current?.()} mic={mic} nextMode={nextMode}
@@ -312,7 +346,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
       deskAvatar={isDesk ? {player:audio,feed:avatar,preferences} : undefined} state={state} transcript={transcript} guestCaption={guestCaption} callError={error} canCancelDial
       onLanguageChange={choice => liveCall.current?.chooseLanguage(choice) ?? Promise.resolve(false)}
       onMusicHangup={() => active.current?.()}
-      onRoomWake={room ? () => toggle(getNuboKioskLanguage().voiceLanguage,true,[],true) : undefined}
+      onRoomWake={room ? takeMic => toggle(getNuboKioskLanguage().voiceLanguage,true,[],true,takeMic) : undefined}
       onToggleCall={language => {
         if (isDesk && active.current && state === "connected") manualDeskEnd.current = true;
         toggle(language);

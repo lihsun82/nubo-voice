@@ -1,4 +1,5 @@
 import { monitorLivePlayback, type VoiceGap } from "./nubo-live-playback";
+import { openInstantAudio, type InstantAudio, type OpeningMode } from "./nubo-instant-opening";
 import { playLiveDial } from "./nubo-call-tones";
 import type { NuboKioskLanguage, LanguagePreference } from "./nubo-kiosk-language";
 import { roomHasMusic } from "./nubo-room-youtube";
@@ -31,6 +32,10 @@ type LiveCall = {
   room: string | null;
   language: NuboKioskLanguage;
   autoWake?: boolean;
+  instant?: InstantAudio;
+  wakeMic?: MediaStream;
+  openingText?: (text:string)=>void;
+  openingLevel?: (level:number)=>void;
   connecting: () => void;
   connected: () => void;
   finished: (error?: string, offerBackup?: boolean) => void;
@@ -58,7 +63,9 @@ export function startLiveCall(call: LiveCall) {
       .then(() => { if (!abort.signal.aborted) call.connecting(); });
   let peer: RTCPeerConnection | undefined;
   let channel: RTCDataChannel | undefined;
-  let microphone: MediaStream | undefined;
+  let microphone: MediaStream | undefined = call.wakeMic;
+  let opening: Awaited<ReturnType<typeof openInstantAudio>>;
+  let openingMode: OpeningMode = "cloud";
   let meter: ReturnType<typeof monitorLivePlayback> | undefined;
   let ready = false;
   let ended = false;
@@ -74,6 +81,7 @@ export function startLiveCall(call: LiveCall) {
   const connectionError = "語音連線中斷，請重新撥打。";
 
   function silence() {
+    opening?.stop();
     meter?.stop();
     meter = undefined;
     call.deskMic?.stop();
@@ -158,7 +166,7 @@ export function startLiveCall(call: LiveCall) {
     if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) {
       return finish("請更新瀏覽器或 X1 的 Android System WebView 後重試。", true);
     }
-    const stream = await navigator.mediaDevices.getUserMedia({
+    const stream = microphone?.active ? microphone : await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true }, video: false,
     });
     if (ended) {
@@ -172,6 +180,16 @@ export function startLiveCall(call: LiveCall) {
       catch { return finish("智慧收音無法啟動，請聯絡櫃檯人員。"); }
     }
     timer = window.setTimeout(() => finish("語音連線逾時，請再試一次。", true), 30_000);
+    // Never give the opening buffer a second path around the desk speech gate.
+    if(call.instant) {
+      opening = await openInstantAudio(call.instant,outgoing,{
+        signal:abort.signal, language, short: room!==null || language==="nan",
+        autoWake:!!call.autoWake, level:value=>call.openingLevel?.(value),
+        caption:text=>call.openingText?.(text), failure:message=>finish(message,true),
+      });
+      if(ended) { opening?.stop(); return; }
+      if(opening) outgoing=opening.stream;
+    }
     const pc = new RTCPeerConnection();
     peer = pc;
     pc.ontrack = event => {
@@ -204,6 +222,7 @@ export function startLiveCall(call: LiveCall) {
         lastActivity = Date.now();
         clearTimeout(timer);
         idle = window.setInterval(checkIdle, 2000);
+        opening?.accepted();
         call.connected();
         meter = monitorLivePlayback(pc, player, call.playback, call.timing, call.remoteLevel);
       } else if (event?.type === "error" || event?.type === "session.error") {
@@ -216,6 +235,7 @@ export function startLiveCall(call: LiveCall) {
           if (captionIds.size > 256) captionIds.delete(captionIds.values().next().value!);
         }
         lastActivity = Date.now();
+        if (event.delta.trim()) opening?.interrupt();
         if (event.type === "session.input_transcript.delta" && event.delta.trim()) heardGuest = true;
         if (event.type === "session.output_transcript.delta") meter?.caption();
         call.caption(event.type === "session.input_transcript.delta" ? "guest" : "assistant", event.delta, event.start_ms, event.end_ms);
@@ -229,13 +249,17 @@ export function startLiveCall(call: LiveCall) {
         }
       }
     };
+    const selection=opening?.select();
     await pc.setLocalDescription(await pc.createOffer());
     // An unavailable ringtone must never block the call.
-    await Promise.all([gatherIce(pc, abort.signal), Promise.race([firstRing, dial])]);
+    const [, , selected]=await Promise.all([gatherIce(pc, abort.signal), Promise.race([firstRing, dial]), selection]);
+    openingMode=selected ?? "cloud";
+    if(opening && !call.autoWake) void dial.then(()=>opening?.afterRings(openingMode));
     if (ended) return;
     const response = await fetch("/api/web-voice", {
       method: "POST", cache: "no-store", redirect: "error", signal: abort.signal,
       headers: { "Content-Type": "application/json", "X-Nubo-Web-App": "1",
+        ...(openingMode!=="cloud" ? {"X-Nubo-Opening":openingMode} : {}),
         ...(room ? { "X-Nubo-Voice-Room": room } : {}) },
       body: JSON.stringify({ sdp: pc.localDescription?.sdp, language, ...(roomHasMusic(room) ? {hasRoomTrack:true} : {}) }),
     });
