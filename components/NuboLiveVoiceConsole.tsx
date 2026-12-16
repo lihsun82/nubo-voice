@@ -18,6 +18,7 @@ import { NuboDeskFaceWake } from "@/components/NuboDeskFaceWake";
 import { liveDisplayLanguage, liveReplyLanguage } from "@/lib/nubo-live-language";
 import { createLiveFarewellGate } from "@/lib/nubo-live-farewell";
 import { prepareInstantAudio, preloadInstantAudio, type InstantAudio } from "@/lib/nubo-instant-opening";
+import { languageClock } from "@/lib/nubo-live-playback";
 import { startLiveCall } from "@/lib/nubo-live-connection";
 import { roomHasMusic, roomYouTube } from "@/lib/nubo-room-youtube";
 import { roomMusicTurn } from "@/lib/nubo-room-music-turn";
@@ -115,6 +116,10 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
     const timingEnabled = new URLSearchParams(window.location.search).get("voiceTiming") === "1";
     setTiming(timingEnabled ? "回應計時中" : "");
     const started = performance.now();
+    const languageTime=timingEnabled ? languageClock() : undefined;
+    let languageLabel="";
+    let lastCaptionEnd=-Infinity;
+    let languageWords="";
     let firstSound = 0;
     let samples = 0;
     let playing = false;
@@ -190,14 +195,17 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
         // The existing booking handoff still needs the end of the transcript
         // AND the end of audible playback. A pause alone must not open a page.
         if (active) {
+          languageTime?.reset();
           handoff.playback(true);
           handoff.spoken();
         } else if (lastSpeaker !== "assistant") handoff.playback(false);
       },
+      inputLevel:languageTime?.sample,
       timing: timingEnabled ? ms => {
         if (stopping) return;
         const value = ms === "overlap" ? "可能重疊" : "約 " + (ms / 1000).toFixed(1) + " 秒";
-        setTiming("第 " + (++samples) + " 次回應 · " + value);
+        setTiming(languageLabel + "第 " + (++samples) + " 次回應 · " + value);
+        languageLabel="";
       } : undefined,
       blocked() { setBlocked(true); },
       remoteLevel: isDesk || room !== null ? (level, playable) => avatar.current?.level(level,playable) : undefined,
@@ -221,8 +229,17 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
           if(room) music.input(delta);
           farewell.input(delta);
           // Update on clear fragments. Keep the question/history flush timer independent.
-          const reply = liveReplyLanguage(words);
-          if (reply) reportNuboKioskSpeech(words, undefined, liveDisplayLanguage(reply));
+          if (words===delta || (startMs!==undefined && lastCaptionEnd>=0 && startMs-lastCaptionEnd>540) ||
+              /[.。！？!?]\s*$/u.test(languageWords)) languageWords="";
+          lastCaptionEnd=endMs ?? -Infinity;
+          languageWords=(languageWords+delta).slice(-160);
+          const reply = liveReplyLanguage(languageWords);
+          if (reply && reportNuboKioskSpeech(languageWords, undefined, liveDisplayLanguage(reply)) && languageTime) {
+            const elapsed=languageTime.detect(performance.now());
+            const label={zh:"國語",nan:"台語",ja:"日語",en:"英語",ko:"韓語",vi:"越南語"}[reply];
+            languageLabel=label+(elapsed===undefined ? " · " : " 判定約 "+elapsed+" 毫秒 · ");
+            setTiming(languageLabel+"等待回應");
+          }
           trackStaffTurn(words);
           handoff.guestTranscript(words);
         } else {

@@ -5,7 +5,7 @@ export type OpeningMode = "local" | "guest" | "cloud";
 type Options = {
   language: NuboKioskLanguage;
   short: boolean;
-  deskSpeaker?: {player:HTMLAudioElement; release:()=>void};
+  liveWelcome?: boolean;
   autoWake: boolean;
   signal: AbortSignal;
   level: (value: number) => void;
@@ -46,32 +46,14 @@ export async function openInstantAudio(audio:InstantAudio, outgoing:MediaStream,
   let sound:AudioBufferSourceNode|undefined;
   let monitor:AnalyserNode|undefined;
   let buffer:AudioBuffer|undefined;
-  // For face wake only, the call's <audio> is the sole output. The local
-  // welcome stream is distinct from the microphone stream sent to the peer.
-  const desk = options.deskSpeaker;
-  let speaker:MediaStreamAudioDestinationNode|undefined;
-  let confirmed=false;
-  let settle:((ok:boolean)=>void)|undefined;
-  let deadline:number|undefined;
-  function releaseDeskPlayer() {
-    if (!desk || !speaker) return;
-    const output=speaker;
-    speaker=undefined;
-    if (desk.player.srcObject===output.stream) {
-      desk.player.pause();
-      desk.player.srcObject=null;
-    }
-    output.stream.getTracks().forEach(track=>track.stop());
-    if (!stopped && !signal.aborted) desk.release();
+  // Face wake shares the Live voice and output track with every later turn.
+  // Keep the input worklet for speech that starts during WebRTC negotiation.
+  if (!options.liveWelcome) {
+    void preloadInstantAudio(language).then(clip=>{ if(!stopped) buffer=clip; },()=>{});
   }
-  // A failed or cold download does not delay a call or suppress the cloud greeting.
-  void preloadInstantAudio(language).then(clip=>{ if(!stopped) buffer=clip; },()=>{});
   function stopSound() {
     if(!playing) return;
     playing=false;
-    clearTimeout(deadline);
-    settle?.(false);
-    settle=undefined;
     bridge?.port.postMessage("greeted");
     cancelAnimationFrame(frame);
     if(sound) {
@@ -80,11 +62,8 @@ export async function openInstantAudio(audio:InstantAudio, outgoing:MediaStream,
       sound.disconnect();
     }
     monitor?.disconnect();
-    releaseDeskPlayer();
-    if (!desk || confirmed) {
-      options.level(0);
-      options.caption("");
-    }
+    options.level(0);
+    options.caption("");
   }
   function stop() {
     if(stopped) return;
@@ -112,7 +91,7 @@ export async function openInstantAudio(audio:InstantAudio, outgoing:MediaStream,
     armTime=performance.now();
     bridge?.port.postMessage("arm");
   }
-  function play():boolean|Promise<boolean> {
+  function play():boolean {
     if (!buffer || stopped || signal.aborted || ctx.state!=="running" || document.hidden || voiced) return false;
     try {
       const source=sound=ctx.createBufferSource();
@@ -125,51 +104,21 @@ export async function openInstantAudio(audio:InstantAudio, outgoing:MediaStream,
       const duration=short ? .74 : buffer.duration;
       const label=short ? "Hello" : NUBO_KIOSK_GREETINGS[language];
       playing=true;
-      function start() {
-        if (!playing || signal.aborted || stopped || voiced) return stopSound();
-        const started=ctx.currentTime;
-        const at=desk?.player.currentTime ?? 0;
-        source.start(0,0,duration);
-        if (!desk) options.caption(label);
-        const measure=()=>{
-          if(!playing) return;
-          meter.getFloatTimeDomainData(samples);
-          let energy=0;
-          for(const x of samples) energy+=x*x;
-          const level=Math.sqrt(energy/samples.length);
-          if (desk) {
-            const p=desk.player;
-            if (p.paused || p.muted || !p.volume || !speaker ||
-                p.srcObject!==speaker.stream || !speaker.stream.active) return stopSound();
-            if (!confirmed && p.readyState>=2 && p.currentTime>at && level>.005) {
-              confirmed=true;
-              clearTimeout(deadline);
-              options.caption(label);
-              settle?.(true);
-              settle=undefined;
-            }
-          }
-          if (!desk || confirmed) options.level(level);
-          if(ctx.currentTime-started>duration+.15) return stopSound();
-          frame=requestAnimationFrame(measure);
-        };
-        measure();
-      }
-      if (!desk) {
-        meter.connect(ctx.destination);
-        start();
-        return true;
-      }
-      const result=new Promise<boolean>(resolve=>{settle=resolve;});
-      speaker=ctx.createMediaStreamDestination();
-      meter.connect(speaker);
-      const player=desk.player;
-      player.srcObject=speaker.stream;
-      // Fall back to the existing proactive greeting before sending an
-      // offer. Never leave a late play() alive alongside the cloud greeting.
-      deadline=window.setTimeout(stopSound,360);
-      void player.play().then(start).catch(stopSound);
-      return result;
+      meter.connect(ctx.destination);
+      const started=ctx.currentTime;
+      source.start(0,0,duration);
+      options.caption(label);
+      const measure=()=>{
+        if(!playing) return;
+        meter.getFloatTimeDomainData(samples);
+        let energy=0;
+        for(const x of samples) energy+=x*x;
+        options.level(Math.sqrt(energy/samples.length));
+        if(ctx.currentTime-started>duration+.15) return stopSound();
+        frame=requestAnimationFrame(measure);
+      };
+      measure();
+      return true;
     } catch {
       stopSound();
       return false;
@@ -200,9 +149,11 @@ export async function openInstantAudio(audio:InstantAudio, outgoing:MediaStream,
       stream:dest.stream,
       stop,
       interrupt:stopSound,
-      usingDeskPlayer:()=>!!speaker,
       accepted:()=>bridge?.port.postMessage("ready"),
       async select():Promise<OpeningMode> {
+        // Never start a recording on a face-triggered call, including cold
+        // starts. Keep the guest-first path when speech is already buffered.
+        if(options.liveWelcome) return voiced ? "guest" : "cloud";
         if(!autoWake) return buffer && ctx.state==="running" ? "local" : "cloud";
         // The guest may continue in one breath. Count WebRTC preparation
         // toward the speech check, never add a full extra pause after ICE.
@@ -210,7 +161,7 @@ export async function openInstantAudio(audio:InstantAudio, outgoing:MediaStream,
         if(left>0) await new Promise(resolve=>window.setTimeout(resolve,left));
         if(stopped || signal.aborted) return "cloud";
         if(voiced) return "guest";
-        const started=await play();
+        const started=play();
         return voiced ? "guest" : started ? "local" : "cloud";
       },
       afterRings(mode:OpeningMode) {

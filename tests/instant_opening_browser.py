@@ -13,6 +13,7 @@ global.fetch=async (input,init)=>{
  if(url.hostname==='127.0.0.1')return send(input,init);
  if(url.hostname!=='api.openai.com'||url.pathname!=='/v1/live/sessions')throw Error("offline");
  const {session}=JSON.parse(init.body);
+ fs.writeFileSync(dir+"/welcome",JSON.stringify([session.model,session.audio.output.voice,session.input?.[0]?.content[0]?.text]));
  fs.writeFileSync(dir+"/mode",JSON.stringify([session.wake_policy?.type||null,!!session.input]));
  await new Promise(r=>setTimeout(r,Number(fs.readFileSync(dir+"/delay","utf8"))));
  return Response.json({session:{},transport:{type:"webrtc",sdp:fs.readFileSync(dir+"/answer","utf8")}});
@@ -66,22 +67,13 @@ window.Worker=class {
 DESK_OUTPUT="""
 const proto=HTMLMediaElement.prototype;
 const oldPlay=proto.play;
-window.playerHistory=[];window.shared=false;
-window.localPeak=window.remotePeak=0;
-window.welcomeStarted=0;
+window.playerHistory=[];window.remotePeak=0;
 proto.play=function(...args){
   if(this.tagName!=='AUDIO'||!this.srcObject||!this.closest('[data-nubo-web-call]'))
     return oldPlay.apply(this,args);
   const track=this.srcObject.getAudioTracks()[0];
-  const local=window.opened===0 && !window.tried;
-  window.tried=true;
-  window.playerHistory.push(local?'local':'remote');
-  if(local){
-    window.callSpeaker=this;
-    window.welcomeTrack=track;
-    if(window.caseName==='reject')return Promise.reject(new Error('blocked test'));
-    if(window.caseName==='stall')return new Promise(()=>{});
-  }else window.shared=window.callSpeaker===this;
+  window.playerHistory.push(track.id);
+  if(window.caseName==='reject' && playerHistory.length===1)return Promise.reject(new Error('blocked test'));
   const el=this;
   return oldPlay.apply(this,args).then(()=>{
     const tap=ctx.createMediaStreamSource(el.srcObject);
@@ -94,10 +86,7 @@ proto.play=function(...args){
       if(el.muted||!el.volume||el.currentTime===0)return;
       a.getFloatTimeDomainData(data);
       const power=Math.sqrt(data.reduce((a,b)=>a+b*b,0)/data.length);
-      if(local){
-        if(power>.005&&!window.welcomeStarted)window.welcomeStarted=performance.now();
-        window.localPeak=Math.max(window.localPeak,power);
-      }else window.remotePeak=Math.max(window.remotePeak,power);
+      window.remotePeak=Math.max(window.remotePeak,power);
     },10);
   });
 };
@@ -127,6 +116,8 @@ def run(b,root):
     owner=page_for(b,owner=True)
     assert owner.request.put(BASE+'/api/desk-face/auto-wake',headers=HEADERS,data={'enabled':True}).ok
     assert owner.request.put(BASE+'/api/admin/config',headers=HEADERS,data={'roomWakeEnabled':True,'roomWakePhrase':'ok nubo','wakeWords':['ok nubo']}).ok
+    settings=owner.request.get(BASE+'/api/admin/web-voice').json()['settings']
+    assert owner.request.put(BASE+'/api/admin/web-voice',headers=HEADERS,data={**settings,'voice':'gleam'}).ok
     def sample(room,scenario):
         page=page_for(b,room=room)
         if room: login(page.context,'nubo_guest_device',{'id':'instant-'+room,'room':room})
@@ -144,9 +135,10 @@ def run(b,root):
         peer.goto(BASE+'/api/admin/session')
         offers=[]
         def answer(route):
-            assert route.request.headers.get("x-nubo-desk-speaker")==("call-player-v1" if not room else None)
+            assert route.request.headers.get("x-nubo-desk-speaker")==("live-v2" if not room else None)
             offers.append(route.request.headers.get("x-nubo-opening","cloud"))
             if scenario=='cancel':
+                (root/'answer').write_text("v=0\r\n")
                 return route.continue_()
             (root/'answer').write_text(peer.evaluate(ANSWER,route.request.post_data_json['sdp']))
             peer.evaluate(RECV)
@@ -169,43 +161,36 @@ def run(b,root):
             }""",scenario)
         else: page.evaluate('window.faces=true')
         if scenario=='cancel':
-            page.wait_for_function("plays.length===1")
+            page.wait_for_function("micCount===1 && mic.readyState==='live'")
             page.locator('.nubo-phone-button').click()
             page.wait_for_timeout(700)
-            assert page.evaluate("!opened && plays.length===1 && mic.readyState==='ended'")
-            assert page.evaluate("!callSpeaker.srcObject && welcomeTrack.readyState==='ended'")
+            assert page.evaluate("!opened && plays.length===0 && mic.readyState==='ended'")
+            assert page.evaluate("!playerHistory.length")
             print("PASS cancelled before connection, mic stopped")
         else:
             page.wait_for_function("opened===1",timeout=15000)
-            if scenario in ('handoff','interrupt','reject','stall','early-remote'):
-                if scenario in ('reject','stall'):
-                    assert page.evaluate("!localPeak && !plays.length && !callSpeaker.textContent && welcomeTrack.readyState==='ended'")
-                    assert 'Hello' not in page.locator('.nubo-kiosk-response').inner_text()
-                else:
-                    page.wait_for_function("localPeak>.02 && welcomeStarted && callSpeaker.currentTime>.25",timeout=2500)
-                    assert page.evaluate("playerHistory.join()==='local' && welcomeTrack.readyState==='live'")
-                    assert 'Hello' in page.locator('.nubo-kiosk-response').inner_text()
-                    assert not peer.evaluate('seq.length')
-                    if scenario=='interrupt':
-                        page.evaluate("tone(940,0,.4)")
-                        peer.wait_for_function("seq.includes(940)",timeout=3000)
-                    if scenario=='early-remote':
-                        peer.evaluate("other.getSenders()[0].track.enabled=true")
-                page.wait_for_function("shared && playerHistory.join()==='local,remote' && welcomeTrack.readyState==='ended'",timeout=6500)
-                assert page.evaluate("localPeak>.02")== (scenario not in ('reject','stall'))
-                if scenario=='handoff':
-                    assert page.evaluate("performance.now()-welcomeStarted>4400")
+            if not room:
+                assert not page.evaluate("plays.length")
+                assert 'Hello' not in page.locator('.nubo-kiosk-response').inner_text()
+                model,voice,message=json.loads((root/'welcome').read_text())
+                assert (model,voice)==('gpt-live-1.1','gleam')
+                assert '<say>Hello~歡迎新寶智慧酒店，我是你的智慧管家NUBO</say>' in message
+                if scenario=='reject':
+                    page.get_by_role("button",name="開啟通話聲音").click(timeout=3000)
                 peer.evaluate("other.getSenders()[0].track.enabled=true")
-                page.wait_for_function("remotePeak>.02",timeout=3000)
-                assert page.evaluate("playerHistory.length===2")
-                print("PLAYER", scenario,page.evaluate("[localPeak,remotePeak,shared]"))
+                page.wait_for_function("remotePeak>.02",timeout=5000)
+                assert page.evaluate("new Set(playerHistory).size===1 && !plays.length")
+                if scenario=='interrupt':
+                    page.evaluate("tone(940,0,.4)")
+                    peer.wait_for_function("seq.includes(940)",timeout=3000)
+                print("PLAYER",scenario,"one live track, no local audio",page.evaluate("remotePeak"))
             if scenario in ('speech','talk'):
                 peer.wait_for_timeout(1700)
                 print("RECV",offers,peer.evaluate("async()=>[seq,other.connectionState,rctx.state,...[...(await other.getStats()).values()].filter(x=>x.type==='inbound-rtp').map(x=>[x.totalSamplesDuration,x.totalAudioEnergy])]"))
                 assert peer.evaluate("seq")==[470,940,1410],peer.evaluate("seq")
             timing=page.locator('[data-nubo-timing]').inner_text()
             plays=page.evaluate("plays")
-            mode="guest" if scenario=='speech' else "cloud" if scenario in ['missing','unsupported','reject','stall'] else "local"
+            mode="guest" if scenario=='speech' else "cloud" if not room or scenario in ['missing','unsupported'] else "local"
             assert offers==[mode],(room,scenario,offers,plays,timing,errors)
             assert json.loads((root/'mode').read_text())==([None,True] if mode=="cloud" else ["speech",False])
             if mode=="local":
@@ -219,14 +204,15 @@ def run(b,root):
             page.wait_for_function("closes===1")
         assert not errors,errors
         peer.close();page.close()
-        if scenario=="bench": return measured
+        if scenario=="bench": return measured if room else int(timing.split("接通 ")[1].split()[0])
     if os.getenv("INSTANT_BENCH"):
         room = None if os.environ["INSTANT_BENCH"]=="desk" else "201"
         times=[sample(room,"bench") for _ in range(20)]
         print("BENCH",room,statistics.median(times),sorted(times)[17],max(times))
-        assert min(times)>0 and sorted(times)[17]<=500
+        assert min(times)>0
+        if room: assert sorted(times)[17]<=500
         return
-    for case in ('handoff','interrupt','reject','stall','early-remote'):
+    for case in ('handoff','interrupt','reject','missing'):
         sample(None,case)
     for room,scenario in [('201','slow'),(None,'slow'),('202','speech'),('201','talk'),('202','missing'),(None,'unsupported'),(None,'cancel')]:
         sample(room,scenario)

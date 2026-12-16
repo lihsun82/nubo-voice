@@ -42,6 +42,7 @@ type LiveCall = {
   playback: (active: boolean) => void;
   remoteLevel?: (value: number | undefined, playable: boolean) => void;
   timing?: (ms: VoiceGap) => void;
+  inputLevel?: (value:number|undefined,now:number)=>void;
   caption: (speaker: "guest" | "assistant", delta: string, startMs?: number, endMs?: number) => void;
   execute: (name: string, args: Record<string, unknown>, id: string) => Promise<unknown>;
   browsing: () => boolean;
@@ -194,7 +195,7 @@ export function startLiveCall(call: LiveCall) {
     if(call.instant) {
       opening = await openInstantAudio(call.instant,outgoing,{
         signal:abort.signal, language, short: room!==null || language==="nan",
-        deskSpeaker:deskWelcome ? {player, release:playRemote} : undefined,
+        liveWelcome:deskWelcome,
         autoWake:!!call.autoWake, level:value=>call.openingLevel?.(value),
         caption:text=>call.openingText?.(text), failure:message=>finish(message,true),
       });
@@ -206,9 +207,7 @@ export function startLiveCall(call: LiveCall) {
     pc.ontrack = event => {
       if (ended || closing) return;
       remote = new MediaStream([event.track]);
-      // A silent remote track can arrive in the middle of the welcome.
-      // The first guest syllable or the end of the clip releases the player.
-      if (!opening?.usingDeskPlayer()) playRemote();
+      playRemote();
     };
     pc.onconnectionstatechange = () => {
       if (ended || closing) return;
@@ -238,10 +237,12 @@ export function startLiveCall(call: LiveCall) {
         opening?.accepted();
         call.connected();
         meter = monitorLivePlayback(pc, player, call.playback, call.timing, (level, playable) => {
-          if (opening?.usingDeskPlayer() && level !== undefined && level > .006) opening.interrupt();
           call.remoteLevel?.(level, playable);
-        });
+        },call.inputLevel);
       } else if (event?.type === "error" || event?.type === "session.error") {
+        // Optional silent context must never tear down a healthy primary call.
+        if (event.type === "error" && typeof event.error?.client_event_id === "string" &&
+            event.error.client_event_id.startsWith("language_cue_")) return;
         finish("語音服務暫時無法使用。", true);
       } else if (ready && (event?.type === "session.input_transcript.delta" ||
                    event?.type === "session.output_transcript.delta") && typeof event.delta === "string" && event.delta) {
@@ -265,18 +266,19 @@ export function startLiveCall(call: LiveCall) {
         }
       }
     };
-    const selection=opening?.select();
+    const selection=deskWelcome ? undefined : opening?.select();
     await pc.setLocalDescription(await pc.createOffer());
     // An unavailable ringtone must never block the call.
     const [, , selected]=await Promise.all([gatherIce(pc, abort.signal), Promise.race([firstRing, dial]), selection]);
-    openingMode=selected ?? "cloud";
+    // No playback or 160 ms audio check on the critical path for face wake.
+    openingMode=deskWelcome && opening ? await opening.select() : selected ?? "cloud";
+    if (ended || closing) return;
     if(opening && !call.autoWake) void dial.then(()=>opening?.afterRings(openingMode));
-    if (ended) return;
     const response = await fetch("/api/web-voice", {
       method: "POST", cache: "no-store", redirect: "error", signal: abort.signal,
       headers: { "Content-Type": "application/json", "X-Nubo-Web-App": "1",
         ...(openingMode!=="cloud" ? {"X-Nubo-Opening":openingMode} : {}),
-        ...(deskWelcome ? {"X-Nubo-Desk-Speaker":"call-player-v1"} : {}),
+        ...(deskWelcome ? {"X-Nubo-Desk-Speaker":"live-v2"} : {}),
         ...(room ? { "X-Nubo-Voice-Room": room } : {}) },
       body: JSON.stringify({ sdp: pc.localDescription?.sdp, language, ...(roomHasMusic(room) ? {hasRoomTrack:true} : {}) }),
     });

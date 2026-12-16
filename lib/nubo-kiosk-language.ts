@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { NUBO_KIOSK_GREETINGS } from "./nubo-greetings.ts";
 import { detectNuboGuestSpeechLanguage, detectSpokenLanguage, requestedLanguage, type NuboKioskLanguage, type NuboTextLanguage, type LanguagePreference } from "./nubo-spoken-language.ts";
 export { NUBO_KIOSK_LANGUAGES, checkNuboEnglishReply, checkNuboMandarinReply,
   detectNuboGuestReplyLanguage, detectNuboGuestSpeechLanguage, type NuboKioskLanguage, type NuboTextLanguage, type LanguagePreference } from "./nubo-spoken-language.ts";
@@ -10,15 +11,7 @@ export const NUBO_KIOSK_LOCALES: Record<NuboKioskLanguage, string> = {
   zh: "zh-Hant-TW", nan: "nan-TW", en: "en", ja: "ja", ko: "ko", vi: "vi-VN",
 };
 
-// Taiwanese uses a spoken greeting from the active voice instead of a recording.
-export const NUBO_KIOSK_GREETINGS: Record<NuboKioskLanguage, string> = {
-  zh: "Hello~歡迎新寶智慧酒店，我是你的智慧管家NUBO",
-  nan: "Hello～歡迎來新寶智慧酒店，我是恁的智慧管家 NUBO。",
-  en: "Hello, welcome to AINUBO Smart Hotel. I'm NUBO, your AI concierge.",
-  ja: "Hello、AINUBOスマートホテルへようこそ。AIコンシェルジュのヌーボです。",
-  ko: "Hello, 아이누보 스마트 호텔에 오신 것을 환영합니다. 저는 AI 컨시어지 누보입니다.",
-  vi: "Hello, chào mừng quý khách đến với khách sạn thông minh AINUBO. Tôi là NUBO, trợ lý thông minh của quý khách.",
-};
+export { NUBO_KIOSK_GREETINGS };
 
 // ASR can still hear the loudspeaker on an open kiosk. Compare only the
 // first turn with the welcome actually played, allowing small ASR variations.

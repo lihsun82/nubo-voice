@@ -97,3 +97,18 @@ test("a quiet ending or short gap inside a syllable does not reward talking over
   frame(300,.07,.004); frame(400,.06,.025);
   assert.deepEqual(gaps,["overlap"]);
 });
+
+test("opt-in language timing needs adjacent speech samples, expires and never reuses a turn",async()=>{
+  const {languageClock}=await import("../lib/nubo-live-playback.ts");
+  const clock=languageClock();
+  clock.sample(.03,50);
+  assert.equal(clock.detect(80),undefined);
+  clock.sample(.041,800);clock.sample(.038,900);
+  assert.equal(clock.detect(1280),480);
+  assert.equal(clock.detect(1400),undefined);
+  clock.sample(.025,1700);clock.sample(.022,1800);
+  assert.equal(clock.detect(3900),undefined);
+  clock.sample(.025,4000);clock.sample(.02,4100);
+  clock.reset();
+  assert.equal(clock.detect(4200),undefined);
+});

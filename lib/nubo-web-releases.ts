@@ -35,4 +35,7 @@ const releases = [
   "2026-12-16 櫃檯人臉迎賓改用通話播放器，確認播放進度及音訊後才顯示問候，無法啟播時由雲端問候",
 ] as const;
 
-export const NUBO_WEB_VERSION = ((baseVersion + releases.length - 2) / 100).toFixed(2) + "V";
+// 2026-12-17 2.01.1V 修補版，櫃檯人臉迎賓沿用當次 Live 聲線，客房和櫃檯即時跟隨語言。
+// Keep the hotfix on 2.01 distinct from the separate 2.02 and 2.03 releases.
+const release = ((baseVersion + releases.length - 2) / 100).toFixed(2);
+export const NUBO_WEB_VERSION = release + (release === "2.01" ? ".1V" : "V");

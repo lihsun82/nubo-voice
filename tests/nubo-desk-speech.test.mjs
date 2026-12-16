@@ -111,3 +111,23 @@ test("production upgrades keep normal audio until the admin explicitly opts in",
     await rm(dir,{recursive:true,force:true});
   }
 });
+
+test("soft lip motion in short greetings needs two movements, one face and clear sound",()=>{
+  for(const mode of ["smart","strict"]) {
+    const s = new DeskSpeech(mode,[guest]);
+    const see=(t,gap,extra=[])=>s.observe([{...guest,gap},...extra],t,t+8);
+    see(0,.032);see(80,.040);
+    assert.equal(s.sample(.045,90),"ready");
+    see(160,.032);
+    assert.equal(s.sample(.005,170),"ready");
+    assert.equal(s.sample(.045,190), mode==="smart"?"passing":"ready");
+    see(240,.040,[side]);
+    assert.equal(s.sample(.045,250),"ready");
+    see(320,.032,[side]);see(400,.040,[side]);
+    assert.equal(s.sample(.045,410),"ready");
+    s.observe([],480,485);
+    assert.equal(s.sample(.045,490),"waiting");
+    see(560,.032);see(640,.040);see(1000,.032);
+    assert.equal(s.sample(.045,1010),"ready");
+  }
+});

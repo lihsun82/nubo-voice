@@ -102,7 +102,8 @@ function levelReader() {
 
 export function monitorLivePlayback(peer: RTCPeerConnection, player: HTMLAudioElement,
   phase: (active: boolean) => void, gap?: (ms: VoiceGap) => void,
-  observeRemote?: (value: number | undefined, playable: boolean) => void) {
+  observeRemote?: (value: number | undefined, playable: boolean) => void,
+  inputLevel?: (value: number | undefined, now: number) => void) {
   const levels = liveLevels(phase, gap);
   const inbound = levelReader(), outbound = levelReader();
   let stopped = false;
@@ -119,12 +120,14 @@ export function monitorLivePlayback(peer: RTCPeerConnection, player: HTMLAudioEl
       stats.forEach(report => {
         if (report.kind !== "audio") return;
         if (report.type === "inbound-rtp") remote = inbound(report);
-        if ((gap || observeFace) && report.type === "media-source") mic = outbound(report);
+        if ((gap || observeFace || inputLevel) && report.type === "media-source") mic = outbound(report);
       });
     } catch { /* No stats on older WebViews. The media path remains untouched. */ }
     pending = false;
     if (!stopped) {
-      levels.sample(performance.now(), remote, mic, canPlay());
+      const now = performance.now();
+      levels.sample(now, remote, mic, canPlay());
+      inputLevel?.(mic, now);
       if (observeRemote) {
         try { observeRemote(remote, canPlay()); } catch { /* A display cannot block the call. */ }
       }
@@ -147,5 +150,30 @@ export function monitorLivePlayback(peer: RTCPeerConnection, player: HTMLAudioEl
       return !stopped && !levels.busy();
     },
     stop() { stopped = true; window.clearInterval(timer); },
+  };
+}
+
+
+// Opt-in kiosk diagnostics only. Start from two adjacent samples of the
+// outgoing audio, never from a caption timestamp or the wall clock.
+export function languageClock() {
+  let start = -Infinity, last = -Infinity, confirmed = false;
+  return {
+    sample(level: number | undefined, now: number) {
+      if (level === undefined || level < .006) return;
+      if (now-last>STALE_MS || (!confirmed && now-last>SAMPLE_MS*1.8)) {
+        start=now;
+        confirmed=false;
+      } else if (now>last) confirmed=true;
+      last=now;
+    },
+    detect(now: number) {
+      if (!confirmed || now<last || now-last>1500) return;
+      const elapsed=Math.round(now-start);
+      start=last=-Infinity;
+      confirmed=false;
+      return elapsed;
+    },
+    reset() { start=last=-Infinity; confirmed=false; },
   };
 }

@@ -19,7 +19,7 @@ const ENGLISH_WORDS = new Set(["the", "this", "my", "you", "your", "we", "our", 
 const ENGLISH_HOTEL_WORDS = /\b(?:breakfast|parking|room|tonight|tomorrow|check[ -]?(?:in|out)|booking|reservation|luggage|available)\b/iu;
 const ENGLISH_REPLY_WORDS = /\b(?:am|is|are|was|were|do|does|did|will|let|would|could|can|have|has|the|this|your|we|please|yes|no|here|thank|hello|welcome|sure|certainly|sorry|unfortunately|good|of|at|to)\b/iu;
 const HOKKIEN_WORDING = /(?:我|阮|咱|恁)欲|歇睏|歇暝|一暝|佇遮|佇佗|偌濟|佗位|欲睏|袂使|袂曉|無代誌|這馬(?!路|桶|上|車|克杯)|共[你恁](?:查|看|講)|閒間|食飽未|guá\s+beh/iu;
-const TAIGI_PHRASES = /欲(?:訂房|蹛|住|入房|退房|問|去|食|揣)|欲按怎|按怎(?:行|去|用|開|辦|算|做|走)|有影無|(?<![不沒])敢有|敢會使|會使無|會當無|幾若|偌久|偌遠|幾點仔|佗一爿|佇(?:佗|遮|遐|叨)|咧佗|有啥物|啥物|啥時陣|今仔日|明仔載|透早|暗時|食飽|欲食|呷飽未|睏一暗|一暗偌|遮有|阮欲|阮有|恁兜|恁遮|毋知|毋免|毋是|袂曉|有(?:空房|房間|房|位|通|早餐)無|幾箍|幾暝|啥款|按呢敢|敢通|歹勢.{0,6}(?:欲|敢|佇)|恁有空房/u;
+const TAIGI_PHRASES = /(?:你|汝|恁)(?:食|呷)?飽未|汝好|欲去佗|有閒房無|今仔暗|今暝|明仔早|這陣仔|幾點矣|足感心|真歹勢|有法度無|敢會當|欲(?:訂房|蹛|住|入房|退房|問|去|食|揣)|欲按怎|按怎(?:行|去|用|開|辦|算|做|走)|有影無|(?<![不沒])敢有|敢會使|會使無|會當無|幾若|偌久|偌遠|幾點仔|佗一爿|佇(?:佗|遮|遐|叨)|咧佗|有啥物|啥物|啥時陣|今仔日|明仔載|透早|暗時|食飽|欲食|呷飽未|睏一暗|一暗偌|遮有|阮欲|阮有|恁兜|恁遮|毋知|毋免|毋是|袂曉|有(?:空房|房間|房|位|通|早餐)無|幾箍|幾暝|啥款|按呢敢|敢通|歹勢.{0,6}(?:欲|敢|佇)|恁有空房/u;
 
 export function hasTaigiSpeech(text: string) {
   const line = text.normalize("NFKC").trim().toLowerCase();
@@ -27,7 +27,7 @@ export function hasTaigiSpeech(text: string) {
   if (/[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(compact)) return false;
   if (HOKKIEN_WORDING.test(compact) || TAIGI_PHRASES.test(compact)) return true;
   const roman = line.normalize("NFD").replace(/\p{M}/gu,"").replace(/[-‐‑]+/gu," ");
-  return /\b(?:gua beh|gua bo|li ho|lin chia|to sia|to siah|tsit me|tshit tho|an tsuann|to ui|gua si|kam u pang|gua ai|gua bueh)\b/u.test(roman) &&
+  return /\b(?:gua beh|gua bo|li ho|lin chia|to sia|to siah|tsit me|tshit tho|an tsuann|to ui|gua si|kam u pang|gua ai|gua bueh|tai gi|tai gu|tsiah pa bue|chiah pa be|kin a jit|bin a tsai|m chai|kam u khang pang)\b/u.test(roman) &&
     !/\b(?:mr|ms|mrs|name|reservation|my|i am)\b/u.test(roman);
 }
 
@@ -43,12 +43,13 @@ const REQUESTED_LANGUAGE_NAMES = new Map<string, NuboKioskLanguage>([
   ["韓文", "ko"], ["韩文", "ko"], ["韓語", "ko"], ["韩语", "ko"], ["korean", "ko"],
   ["越南文", "vi"], ["越南語", "vi"], ["越南语", "vi"], ["vietnamese", "vi"],
   ["台語", "nan"], ["台语", "nan"], ["台灣話", "nan"], ["臺灣話", "nan"], ["臺灣台語", "nan"], ["臺灣臺語", "nan"], ["台灣臺語", "nan"], ["臺語", "nan"], ["台灣台語", "nan"],
+  ["閩南語", "nan"], ["闽南语", "nan"], ["台灣閩南語", "nan"], ["臺灣閩南語", "nan"],
   ["taiwanese", "nan"], ["taiwanese hokkien", "nan"], ["hokkien", "nan"],
 ]);
 
 export function requestedLanguage(text: string) {
   const firstClause = text.split(/[。！？?!;；\n]/u, 1)[0].trim();
-  if (/^(?:請|麻煩|請你|請您)?(?:用|講|說|換成|改講|改用|切換到|會曉講|會講|你會講|你會曉講|咱講)?(?:台語|臺語|台语|台灣話|臺灣話|[台臺]灣[台臺]語)(?:啦|嗎|無|好無|好嗎|可以嗎|回答|回覆)?$/u.test(firstClause.replace(/[\s，,]/gu, ""))) return "nan";
+  if (/^(?:請|麻煩|請你|請您)?(?:用|講|說|換成|改講|改用|切換到|會曉講|會講|你會講|你會曉講|咱講|咱來講|咱來用)?(?:台語|臺語|台语|台灣話|臺灣話|[台臺]灣[台臺]語|(?:[台臺]灣)?閩南語|闽南语)(?:啦|嗎|無|好無|好嗎|可以嗎|回答|回覆)?$/u.test(firstClause.replace(/[\s，,]/gu, ""))) return "nan";
   const chineseClause = firstClause.replace(/^(?:你好|您好)[、，,\s]+/u, "").split(/[，,]/u, 1)[0];
   const chinese = chineseClause.replace(/[\s\p{P}]+/gu, "").match(
     /^(?:請|请|麻煩|麻烦)?(?:你|您|我)?(?:可(?:不可以|以))?(?:切[換换](?:到|成|為|为)?|[換换]成|改[用講讲說说]|[用講讲說说])(\p{L}+?)(?:和我[說说][話话]|回答我?|回[覆复]我?)?(?:可以[嗎吗]|好[嗎吗]|[嗎吗]|謝謝|谢谢)?$/u,

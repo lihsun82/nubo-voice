@@ -108,3 +108,81 @@ test("per-call manual limit survives incoming transcripts and resets on a new ca
     ws.emit("close");
   }
 });
+
+test("latest short greeting and Taigi requests beat preceding text, including adjacent clauses",()=>{
+  for(const [text,expected] of [
+    ["請問幾點退房？こんにちは","ja"],["こんばんは。今仔日敢有空房？","nan"],
+    ["こんにちは，請問幾點退房","zh"],["請問幾點退房，Hello","en"],
+    ["閩南語","nan"],["請用閩南語回答","nan"],["改講臺灣閩南語","nan"],
+    ["请用闽南语回答","nan"],["食飽未","nan"],["咱來講台語","nan"],
+    ["汝好","nan"],["你飽未？","nan"],["tsia̍h-pá-buē","nan"],
+    ["請用日文回答，現在幾點","ja"],["我不會講閩南語","zh"],
+    ["沒有說閩南語，請問幾點退房","zh"],["請問怎麼說こんにちは","zh"],
+    ["李先生",null],["Wi-Fi",null],["201",null]
+  ]) assert.equal(liveReplyLanguage(text),expected,text);
+});
+
+function languageSocket(initial="zh") {
+  const socket=new EventEmitter();
+  const sent=[];
+  socket.readyState=1;
+  socket.send=t=>sent.push(JSON.parse(t));
+  socket.close=()=>{socket.readyState=3; socket.emit("close")};
+  socket.terminate=socket.close;
+  const handle=attachLiveLanguage("test","offline",()=>socket,"desk",initial);
+  const emit=event=>socket.emit("message",Buffer.from(JSON.stringify(event)),false);
+  return {sent,emit,handle,socket};
+}
+
+test("silent cues on the first clear fragment, never a second reply, tool call, raw transcript or replay",()=>{
+  const {sent,emit,socket}=languageSocket();
+  emit(guest("你好","0",0));
+  emit({...answer,end_ms:1200});
+  emit(guest("こ","1",1300));
+  assert.equal(sent.length,0);
+  emit(guest("んに","2",1500));
+  assert.match(sent[0].content,/Japanese/);
+  emit(guest("んに","2",1500));
+  emit(guest("ちは","3",1700));
+  emit({...answer,end_ms:2700});
+  emit(guest("Hello","old",2000));
+  emit(guest("201","4",2800));
+  emit(guest("Wi-Fi","5",3800));
+  assert.equal(sent.length,1);
+  emit(guest("今仔","6",4800));
+  emit(guest("日敢有空房","7",5000));
+  assert.match(sent[1].content,/Taiwanese Hokkien/);
+  emit(guest("有空房","8",6100));
+  assert.equal(sent.length,2);
+  emit(guest("請問幾點退房？","9",7500));
+  emit(guest("Hello, I'm Leo","10",8300));
+  emit(guest("안녕하세요","11",9600));
+  emit(guest("Xin chào","12",10800));
+  assert.deepEqual(sent.map(s=>s.content.split(": ")[1].split(".")[0]),
+    ["Japanese (日本語)","Taiwanese Hokkien","Taiwan Mandarin","English","Korean","Vietnamese"]);
+  for(const m of sent) {
+    assert.equal(m.type,"session.thinking.append");
+    assert.equal(m.delegation_id,null);
+    assert.doesNotMatch(m.content,/Leo|こんにちは|退房|空房|Wi-Fi|201/);
+  }
+  emit({type:"session.closed"});
+  assert.equal(socket.readyState,3);
+});
+
+test("ignore missing timestamps, echo after output, manual Taigi ambiguity, and stop optional cues on rejection",()=>{
+  const {sent,emit,handle,socket}=languageSocket("nan");
+  emit({...guest("Hello","bad"),start_ms:undefined});
+  emit(guest("房間多少錢？","1",0));
+  emit({type:"response.event",event:guest("hello","2",200)});
+  emit(guest("請問早餐","3",1000));
+  assert.equal(sent.length,0);
+  emit(guest("こんにちは","4",2000));
+  assert.equal(sent.length,1);
+  emit({type:"error",error:{client_event_id:sent[0].event_id}});
+  emit(guest("用閩南語回答","5",3000));
+  assert.equal(sent.length,1);
+  assert.equal(setLiveLanguage(handle,"desk","nan"),true);
+  assert.equal(sent[1].type,"session.instructions.append");
+  assert.equal(socket.readyState,1);
+  socket.close();
+});

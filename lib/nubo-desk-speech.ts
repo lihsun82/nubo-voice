@@ -27,6 +27,8 @@ export class DeskSpeech {
   private seen = -Infinity;
   private previous: number | undefined;
   private lastMove = -Infinity;
+  private smallMove = -Infinity;
+  private smallConfirmed = -Infinity;
   private lastVoice = -Infinity;
   private confirmed = -Infinity;
   private heldUntil = -Infinity;
@@ -51,6 +53,7 @@ export class DeskSpeech {
 
   private clearMotion() {
     this.previous=undefined;
+    this.smallMove=this.smallConfirmed=-Infinity;
     this.lastMove=this.confirmed=this.lastVoice=-Infinity;
   }
 
@@ -97,6 +100,16 @@ export class DeskSpeech {
     const strict=this.mode==="strict";
     const motion=this.previous!==undefined && Math.abs(gap-this.previous)>=(strict ? .042:.029)
       && Math.max(this.previous,gap)>=(strict ? .07:.05);
+    // Short greetings can have several small movements rather than one large
+    // one. Require a single tracked face, two fresh movements and clear audio.
+    // Do not relax strict mode, competing faces, static frames or lost tracking.
+    if (strict || other || now-this.competing<400 || dt>240) {
+      this.smallMove=this.smallConfirmed=-Infinity;
+    } else if (this.previous!==undefined && Math.abs(gap-this.previous)>=.0075 &&
+               Math.max(gap,this.previous)>=.038) {
+      if (captured-this.smallMove<=210) this.smallConfirmed=captured;
+      this.smallMove=captured;
+    }
     this.previous=gap;
     if (motion) {
       const repeat=captured-this.lastMove<=395;
@@ -126,6 +139,8 @@ export class DeskSpeech {
     if (rms<threshold) this.floor=.97*this.floor+.03*rms;
     else this.lastVoice=now;
     if (strict && now-this.competing<360) return "ambiguous";
+    if (!strict && !this.other && now-this.smallConfirmed<210 &&
+        rms>=Math.max(.012,threshold*1.35)) return "passing";
     if (now-this.confirmed < (strict?225:345) && now-this.lastVoice<135) return "passing";
     return "ready";
   }
