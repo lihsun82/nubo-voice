@@ -64,7 +64,7 @@ test("activation requires a valid key and preserves subsequent staff overrides",
 import {runInNewContext} from "node:vm";
 import {deskRenderer} from "../lib/nubo-desk-renderer.ts";
 import {deskAvatarDefaults,isDeskAvatarSettings} from "../lib/nubo-desk-avatar.ts";
-import {readDeskAvatarSettings,saveDeskAvatarSettings} from "../lib/nubo-desk-avatar-settings.ts";
+import {readDeskAvatarSettings,readDisplaySettings,saveDeskAvatarSettings} from "../lib/nubo-desk-avatar-settings.ts";
 
 test("an instant result holds the laptop for exactly 4 s while playback and captions advance",()=>{
   const c=new DeskLipClock();
@@ -140,13 +140,20 @@ test("only complete bounded visual preferences persist, no changes to face setti
   });
   const d=await readDeskAvatarSettings();
   assert.deepEqual(d,deskAvatarDefaults);
-  for(const invalid of [{mouthSpeed:0},{mouthSpeed:"80"},{mouthAmount:66},{laptop:1},{gestures:null},{enabled:true}]){
+  for(const invalid of [{mouthSpeed:0},{mouthSpeed:"80"},{mouthAmount:66},{laptop:1},{gestures:null},{enabled:true},
+      {display:"globe"},{display:0},{roomDisplay:null},{roomDisplay:["orb"]}]){
     assert.equal(isDeskAvatarSettings({...d,...invalid}),false);
     await assert.rejects(()=>saveDeskAvatarSettings({...d,...invalid}));
   }
   const updated={...d,mouthSpeed:65,mouthAmount:110,laptop:false,gestures:false};
   await saveDeskAvatarSettings(updated);
   assert.deepEqual(await readDeskAvatarSettings(),updated);
+  for (const room of [false,true]) assert.deepEqual(await readDisplaySettings(room),{...updated,display:"v5"});
+  for (const [display,roomDisplay] of [["v5","orb"],["orb","v5"]]) {
+    await saveDeskAvatarSettings({...updated,display,roomDisplay});
+    assert.deepEqual(await readDisplaySettings(false),{...updated,display});
+    assert.deepEqual(await readDisplaySettings(true),{...updated,display:roomDisplay});
+  }
   assert.equal(existsSync(join(dir,"nubo-desk-absence-seconds.json")),false);
 });
 

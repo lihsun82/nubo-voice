@@ -18,7 +18,7 @@ type SavedRoomDevice = {
   wakePanel?: "ready" | "pending" | "disabled";
   youtubePanel?: "ready" | "pending" | "disabled";
   instant?: boolean;
-  avatar?: "webgl" | "canvas" | "loading" | "retry" | "pending";
+  avatar?: "orb" | "webgl" | "canvas" | "loading" | "retry" | "pending";
 };
 
 export type NuboRoomDeviceStatus = SavedRoomDevice & {
@@ -52,7 +52,7 @@ export async function recordRoomDeviceHeartbeat(input: {
   {
     // Only store the display acknowledgement, never speech or camera data.
     const a = input.avatar;
-    const avatar = a === "webgl" || a === "canvas" || a === "loading" || a === "retry" || a === "pending"
+    const avatar = a === "orb" || a === "webgl" || a === "canvas" || a === "loading" || a === "retry" || a === "pending"
       ? a : undefined;
     const previousDevice = savedHardware<SavedRoomDevice>(key);
     const info=input.info && !input.info.model && previousDevice?.info?.model
@@ -81,6 +81,11 @@ export async function recordRoomDeviceHeartbeat(input: {
     }
     if(info && (info.model!==previousDevice?.info?.model || info.brand!==previousDevice?.info?.brand || !previousDevice?.role)) {
       console.info("[nubo-equipment] location=%s brand=%s model=%s",input.roomNumber||next.role,info.brand||"unknown",info.model||"unknown");
+    }
+    if (!input.roomNumber && avatar && (next.role === "desk" || next.role === "admin") &&
+        (previousDevice?.avatar !== avatar || previousDevice.runtimeVersion !== input.runtimeVersion ||
+         now - Date.parse(previousDevice.lastSeenAt) > ONLINE_MS)) {
+      console.info("[desk-display] surface=%s display=%s",next.role,avatar);
     }
     if (input.roomNumber && (!previousDevice || previousDevice.avatar !== avatar || previousDevice.youtubePanel !== next.youtubePanel ||
         previousDevice.wakePanel !== next.wakePanel || previousDevice.runtimeVersion !== input.runtimeVersion ||

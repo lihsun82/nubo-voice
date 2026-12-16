@@ -200,7 +200,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
         setTiming("第 " + (++samples) + " 次回應 · " + value);
       } : undefined,
       blocked() { setBlocked(true); },
-      remoteLevel: isDesk || room !== null ? (level, playable) => avatar.current?.level(level,playable) : undefined,
+      remoteLevel: (level, playable) => avatar.current?.level(level,playable),
       caption(speaker, delta, startMs, endMs) {
         if (stopping) return;
         if (speaker === "assistant") avatar.current?.segment(delta,startMs,endMs);
@@ -342,7 +342,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
       busy={state !== "idle" && state !== "error"} onLeave={() => active.current?.()} mic={mic} nextMode={nextMode}
       onWake={faces => toggle(getNuboKioskLanguage().voiceLanguage, true, faces)} />}
     <NuboConciergeKiosk deskMic={state === "connected" && mic.current ? <NuboDeskMicControl input={mic.current} status={micStatus} /> : null}
-      x1Live={room !== null ? {player:audio,feed:avatar} : undefined}
+      x1Live={!isDesk ? {player:audio,feed:avatar} : undefined}
       deskAvatar={isDesk ? {player:audio,feed:avatar,preferences} : undefined} state={state} transcript={transcript} guestCaption={guestCaption} callError={error} canCancelDial
       onLanguageChange={choice => liveCall.current?.chooseLanguage(choice) ?? Promise.resolve(false)}
       onMusicHangup={() => active.current?.()}

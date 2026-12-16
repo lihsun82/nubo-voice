@@ -311,9 +311,11 @@ def run(browser, directory):
     for client in (guest,native):
         client.add_init_script(rtc)
         client.route("**" + ENDPOINT, answer)
+        # Wait for first-profile application before evaluating the native bridge.
+        client.add_init_script("if (window===top) window.loadNumber=Number(sessionStorage.testLoads=(Number(sessionStorage.testLoads)||0)+1)")
         client.goto(BASE + ("/?native=android-v12" if client==native else "/"),wait_until="load")
         client.locator("[data-nubo-web-call] .nubo-kiosk-dock .nubo-phone-button").wait_for()
-        client.wait_for_function("document.documentElement.dataset.nuboRoom === '201'")
+        client.wait_for_function("window.loadNumber>=2 && document.documentElement.dataset.nuboRoom === '201'")
         client.wait_for_load_state("load")
     assert guest.evaluate("!('NuboNative' in window)")
     assert native.evaluate("!!window.NuboNative")
@@ -329,7 +331,7 @@ def run(browser, directory):
     assert not page.evaluate("!!window.localMic")
     assert not (directory/"settings").exists()
     for client in (page, guest):
-        assert "2.01V" in client.locator(".nubo-release-entry").inner_text()
+        assert "2.02V" in client.locator(".nubo-release-entry").inner_text()
     def pick(client,code):
         client.locator(".nubo-kiosk-language > button").click()
         menu=client.locator("#nubo-kiosk-language-options")

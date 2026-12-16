@@ -12,7 +12,7 @@ type RoomDeviceStatus = {
   nativeVersion: string;
   info?:{brand?:string;model?:string};
   runtimeVersion: string;
-  avatar?: "webgl" | "canvas" | "loading" | "retry" | "pending";
+  avatar?: "orb" | "webgl" | "canvas" | "loading" | "retry" | "pending";
   online: boolean;
 };
 const blank = (roomNumber = ""): Draft => ({
@@ -75,6 +75,7 @@ export default function NuboRoomManagement() {
     const hardware = [device.info?.brand,device.info?.model].filter(Boolean).join(" ");
     const display = device.avatar === "webgl" ? "V5 人形已載入"
       : device.avatar === "canvas" ? "V5 人形已載入（相容模式）"
+      : device.avatar === "orb" ? "科技球體"
       : device.avatar === "retry" ? "人形載入失敗，重試中"
       : device.avatar === "loading" ? "人形載入中" : "尚未回報畫面";
     if (device.online) return `${label} 已連線 · ${hardware ? hardware+" · " : ""}${device.nativeVersion} · ${display}`;

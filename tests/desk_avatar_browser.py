@@ -140,8 +140,8 @@ def test_desk(b):
     card.get_by_role("slider",name="張嘴幅度").press("ArrowLeft")
     card.get_by_role("checkbox",name="查詢時坐下使用筆電").uncheck(force=True)
     card.get_by_role("checkbox",name="迎賓與解說時搭配手勢").uncheck(force=True)
-    card.get_by_role("button",name="儲存人形設定").click()
-    card.get_by_text("已儲存，執行新版",exact=False).wait_for()
+    card.get_by_role("button",name="儲存顯示設定").click()
+    card.get_by_text("已儲存，連線中的裝置",exact=False).wait_for()
     assert owner.request.get(admin_url).json()=={"mouthSpeed":75,"mouthAmount":95,"gestures":False,"laptop":False}
     page.wait_for_function("events.at(-1).mouthSpeed===75 && events.at(-1).mouthAmount===95 && !events.at(-1).gestures")
     page.route("**/api/places/search",lambda r:r.fulfill(json={"ok":True,"results":[]}))
@@ -149,8 +149,8 @@ def test_desk(b):
     page.wait_for_timeout(500)
     assert not page.evaluate("events.some(x=>x.mode==='check')")
     card.get_by_role("button",name="還原預設值").click()
-    card.get_by_role("button",name="儲存人形設定").click()
-    card.get_by_text("已儲存，執行新版",exact=False).wait_for()
+    card.get_by_role("button",name="儲存顯示設定").click()
+    card.get_by_text("已儲存，連線中的裝置",exact=False).wait_for()
     page.wait_for_function("events.at(-1).mouthSpeed===80 && events.at(-1).gestures")
     assert owner.request.get(admin_url).json()==defaults
     staff_browser.close()
@@ -235,15 +235,14 @@ def test_desk(b):
     assert 5990<=elapsed<6800,elapsed
     page.wait_for_function("events.at(-1).level===0 && events.at(-1).mode==='listen'")
     print("PASS return cancels absence, mic stopped after",round(elapsed),"ms, calls",page.evaluate("opened"))
+    # Even an old shortcut and a failed load must respect the saved human mode.
+    page.route("**/api/desk-avatar/v5",lambda r:r.fulfill(status=503),times=1)
     page.goto(BASE+"/?avatar=orb")
-    page.locator("canvas.nubo-kiosk-orb").wait_for()
-    page.wait_for_timeout(600)
-    assert page.locator('iframe[data-avatar]').count()==0
-    page.route("**/api/desk-avatar/v5",lambda r:r.fulfill(status=503))
-    page.goto(BASE+"/")
-    page.locator("canvas.nubo-kiosk-orb").wait_for()
+    page.wait_for_function("document.documentElement.dataset.nuboAvatar==='retry'",timeout=21000)
+    assert not page.locator("canvas.nubo-kiosk-orb").count()
     assert page.locator(".nubo-phone-button").is_visible()
-    print("PASS rollback URL and unavailable renderer keep control available")
+    page.locator('iframe[data-avatar=ready]').wait_for()
+    print("PASS old URL, first renderer request fails, voice control retained and human restored")
 
 if __name__=="__main__":
     with tempfile.TemporaryDirectory() as tmp:

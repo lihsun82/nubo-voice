@@ -25,7 +25,9 @@ def test_x1(b):
     face=BASE+'/api/desk-face/auto-wake'
     for unpaired in (guest,owner):
         assert unpaired.request.get(avatar+'?surface=x1').status==403
-        assert not unpaired.request.get(cfg,headers={'X-Nubo-Surface':'x1'}).json().get('x1Avatar')
+    assert guest.request.get(cfg,headers={'X-Nubo-Surface':'x1'}).status==401
+    assert owner.request.get(cfg).json()['x1Avatar']['display']=='v5'
+    assert owner.request.get(avatar).status==403
     guest.goto(ENTRY)
     guest.locator('.nubo-kiosk-orb').wait_for()
     assert not guest.locator('iframe[data-avatar]').count()
@@ -120,7 +122,7 @@ def test_x1(b):
     assert not page.locator(".nubo-kiosk-orb").count()
     assert page.request.get(face).status==403
     assert page.evaluate('cameraCalls===0 && micCount===0')
-    assert "1.96V" in page.locator(".nubo-release-entry").inner_text()
+    assert "2.02V" in page.locator(".nubo-release-entry").inner_text()
     if os.getenv("CAPTURE_X1"): page.screenshot(path=os.getenv("CAPTURE_X1"))
     print("PASS X1 room 201, V5 real canvas, no idle camera or mic, no desk permissions")
     newprefs={"mouthSpeed":70,"mouthAmount":90,"laptop":True,"gestures":False}
@@ -163,6 +165,97 @@ def test_x1(b):
     fallback.wait_for_timeout(500)
     assert fallback.evaluate("events.every(e=>!e.level)")
     print("PASS paired X1 desk with wake disabled, no microphone-driven animation")
+def test_display(b):
+    owner=page_for(b,owner=True)
+    admin=page_for(b,owner=True)
+    desk=page_for(b)
+    room=page_for(b,room="201")
+    login(desk.context,"nubo_guest_device",{"id":"desk-ui","room":None})
+    owner.goto(BASE+'/admin#desk-avatar')
+    card=owner.locator('#desk-avatar')
+    card.locator("input:not(:disabled)").first.wait_for()
+    assert card.locator("input[value=v5]:checked").count()==2
+    assert owner.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    for p in (admin,desk,room):
+        p.set_default_timeout(30000)
+        # The other two displays exercise the actual 2D fallback while the
+        # owner's preview uses GL. Avoid three concurrent software GPU loads.
+        if p!=admin:
+            p.add_init_script("""
+              const get=HTMLCanvasElement.prototype.getContext;
+              HTMLCanvasElement.prototype.getContext=function(k,...args){
+                return k.startsWith("webgl")?null:get.call(this,k,...args);
+              };
+            """)
+        p.add_init_script(INIT+"""
+          window.cameras=0;
+          const real=navigator.mediaDevices.getUserMedia;
+          navigator.mediaDevices.getUserMedia=opts=>{
+            if(opts.video)window.cameras++;
+            return real(opts);
+          };
+        """)
+        p.context.grant_permissions(["microphone","camera"],origin=BASE)
+        # Same signed route as a mobile home screen opened from /admin.
+        html=p.request.get(BASE+'/').text()
+        assert 'nubo-kiosk-orb"' not in html
+        p.goto(BASE+'/?avatar=orb')
+        p.locator('iframe[data-avatar=ready]').wait_for()
+        assert not p.locator('.nubo-kiosk-orb').count()
+        assert p.evaluate('micCount===0')
+        p.evaluate('window.firstDocument=true')
+    assert admin.evaluate('!cameras && !document.querySelector("[data-instant-response]")')
+    assert room.evaluate('!cameras')
+    if os.getenv('CAPTURE_PREVIEW'):
+        admin.screenshot(path=os.getenv('CAPTURE_PREVIEW'),clip={'x':0,'y':0,'width':390,'height':610})
+    print('PASS authenticated mobile preview, signed desk and 201 start with V5, no avatar URL override')
+    def set_mode(target,value):
+        card.locator('input[name="'+target+'"][value="'+value+'"]').check()
+        card.get_by_role('button',name='儲存顯示設定').click()
+        card.get_by_text('已儲存，連線中的裝置',exact=False).wait_for()
+    peer=b.new_page()
+    peer.goto(BASE+'/api/admin/session')
+    def answer(route):
+        sdp=peer.evaluate(ANSWER,route.request.post_data_json['sdp'])
+        route.fulfill(status=200,content_type='application/sdp',body=sdp)
+    admin.route('**/api/web-voice',answer)
+    admin.locator('.nubo-phone-button').click()
+    admin.wait_for_function("opened===1 && micCount===1")
+    admin.evaluate("say('output','歡迎您',100,1300)")
+    peer.evaluate("other.getSenders()[0].track.enabled=true")
+    admin.wait_for_function("events.some(e=>e.level>0 && e.text.includes('歡迎'))")
+    set_mode('display','orb')
+    for p in (desk,admin):
+        p.locator('canvas.nubo-kiosk-orb').wait_for()
+        assert p.evaluate('document.documentElement.dataset.nuboAvatar==="orb"')
+        assert not p.locator('iframe[data-avatar]').count()
+    assert room.locator('iframe[data-avatar=ready]').count()==1
+    assert admin.evaluate("mic.readyState==='live' && !closes && opened===1")
+    set_mode('display','v5')
+    for p in (admin,desk):
+        p.locator('iframe[data-avatar=ready]').wait_for()
+    admin.wait_for_function("events.at(-1).level>0")
+    assert admin.evaluate("mic.readyState==='live' && micCount===1 && !closes && opened===1")
+    admin.locator('.nubo-phone-button').click()
+    admin.wait_for_function("mic.readyState==='ended' && closes===1")
+    print('PASS saved V5 to orb to V5 during one connected call, animated lips, 201 unchanged')
+    set_mode('roomDisplay','orb')
+    room.locator('canvas.nubo-kiosk-orb').wait_for()
+    assert all(p.locator('iframe[data-avatar=ready]').count()==1 for p in (desk,admin))
+    assert all(p.evaluate("window.firstDocument===true") for p in (desk,admin,room))
+    owner.reload()
+    card.locator('input[name=roomDisplay][value=orb]:checked').wait_for()
+    assert card.locator('input[name=display][value=v5]:checked').count()==1
+    set_mode('roomDisplay','v5')
+    room.locator('iframe[data-avatar=ready]').wait_for()
+    assert room.evaluate('!cameras && !micCount')
+    print('PASS separate room setting persists across admin reload, no camera, no mic and no kiosk reload')
+    admin.context.clear_cookies()
+    admin.locator('iframe[data-avatar]').wait_for(state='detached')
+    assert admin.request.get(BASE+'/api/desk-avatar/v5?surface=x1').status==403
+    print('PASS admin logout removes the protected renderer')
+    for p in (admin,desk,room,peer,owner): p.close()
+
 if __name__=="__main__":
     with tempfile.TemporaryDirectory() as tmp:
         root=Path(tmp)
@@ -184,7 +277,9 @@ if __name__=="__main__":
                   "--disable-dev-shm-usage","--enable-unsafe-swiftshader","--use-angle=swiftshader",
                   "--autoplay-policy=no-user-gesture-required","--allow-loopback-in-peer-connection",
                   "--disable-features=WebRtcHideLocalIpsWithMdns"])
-                try: test_x1(b)
+                try:
+                    test_display(b)
+                    test_x1(b)
                 finally: b.close()
         finally:
             server.terminate()

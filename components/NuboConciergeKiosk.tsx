@@ -6,12 +6,13 @@ import type { RoomPhotoRequest, RoomPhotoFloor } from "@/lib/nubo-room-photos";
 import { tryNativeAndroidLaunch } from "../lib/mobile-direct-app-v4";
 import type { MouseEvent } from "react";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { NuboRoomWake } from "@/components/NuboRoomWake";
 import { NuboRoomYouTube } from "@/components/NuboRoomYouTube";
 import { NuboNearbyResults } from "@/components/NuboNearbyResults";
 import { showNearby } from "@/lib/nubo-live-nearby";
-import { deskAvatarDefaults, isDeskAvatarSettings } from "@/lib/nubo-desk-avatar";
+import { deskAvatarDefaults } from "@/lib/nubo-desk-avatar";
+import { NuboAvatarContext } from "@/components/NuboGuestConfigRuntime";
 import type { DeskAvatarFeed } from "@/lib/nubo-v5-timing";
 import { NuboDeskAvatar } from "@/components/NuboDeskAvatar";
 import { NuboKioskOrb } from "@/components/NuboKioskOrb";
@@ -168,7 +169,7 @@ type Props = {
   onRoomWake?: (takeMic:()=>MediaStream|undefined) => void;
   onMusicHangup?: () => void;
   x1Live?: Pick<React.ComponentProps<typeof NuboDeskAvatar>, "player" | "feed">;
-  deskAvatar?: Omit<React.ComponentProps<typeof NuboDeskAvatar>, "children" | "onChecking">;
+  deskAvatar?: Omit<React.ComponentProps<typeof NuboDeskAvatar>, "onChecking">;
   state: CallState;
   transcript?: string;
   guestCaption?: boolean;
@@ -237,7 +238,14 @@ export function NuboConciergeKiosk({
   const x1Preferences = useRef(deskAvatarDefaults);
   const x1Player = useRef<HTMLAudioElement|null>(null);
   const x1Feed = useRef<DeskAvatarFeed|null>(null);
-  const [x1Visible, setX1Visible] = useState(false);
+  const avatar = useContext(NuboAvatarContext);
+  const orb = avatar?.display === "orb";
+  useLayoutEffect(() => {
+    x1Preferences.current = avatar ?? deskAvatarDefaults;
+    if (!orb) return;
+    document.documentElement.dataset.nuboAvatar = "orb";
+    return () => { delete document.documentElement.dataset.nuboAvatar; };
+  }, [avatar,orb]);
   const [wake201,setWake201] = useState<number>();
   const [wakePhrase,setWakePhrase] = useState("");
   const [roomMusic, setRoomMusic] = useState(false);
@@ -252,20 +260,14 @@ export function NuboConciergeKiosk({
 
   useEffect(() => {
     const changed = () => {
-      const {room,x1Avatar,musicEnabled,roomWakeEnabled,roomWakePhrase,wake201} = getNuboGuestConfigSnapshot();
+      const {room,musicEnabled,roomWakeEnabled,roomWakePhrase,wake201} = getNuboGuestConfigSnapshot();
       setWake201(room?.roomNumber === "201" && roomWakeEnabled ? wake201 : undefined);
       setWakePhrase(room && roomWakeEnabled ? roomWakePhrase || "" : "");
       setRoomMusic(Boolean(room && musicEnabled));
       setRoomIdentity(room);
-      const visible = isDeskAvatarSettings(x1Avatar);
-      if (visible) x1Preferences.current = x1Avatar;
-      setX1Visible(visible);
     };
     window.addEventListener("nubo:guest-config", changed);
     changed();
-    // Start the isolated renderer while the first settings poll is in flight.
-    // The server has already checked the signed cookie and enabled profile.
-    if (document.querySelector('main[data-paired-room="true"]')) setX1Visible(true);
     return () => window.removeEventListener("nubo:guest-config", changed);
   }, []);
 
@@ -401,14 +403,11 @@ export function NuboConciergeKiosk({
                 language={language} busy={inCall || dialing || browsingPhotos} onWake={onRoomWake} status={status}/> : status}
             </div>
             <div className="nubo-kiosk-orb-action" aria-hidden="true" style={{position:"relative"}}>
-              {deskAvatar && !roomIdentity
-                ? <NuboDeskAvatar {...deskAvatar} onChecking={setChecking}><NuboKioskOrb phase={phase} /></NuboDeskAvatar>
-                : x1Visible
-                ? <NuboDeskAvatar x1 legacyAudio={!x1Live} preferences={x1Preferences} onChecking={setChecking}
-                    player={x1Live?.player ?? x1Player} feed={x1Live?.feed ?? x1Feed}>
-                    <NuboKioskOrb phase={phase} />
-                  </NuboDeskAvatar>
-                : <NuboKioskOrb phase={phase} />}
+              {!avatar || orb ? <NuboKioskOrb phase={phase} />
+                : deskAvatar && !roomIdentity
+                ? <NuboDeskAvatar {...deskAvatar} onChecking={setChecking} />
+                : <NuboDeskAvatar x1 legacyAudio={!x1Live} preferences={x1Preferences} onChecking={setChecking}
+                    player={x1Live?.player ?? x1Player} feed={x1Live?.feed ?? x1Feed} />}
             </div>
           </section>
           <div className="nubo-kiosk-dock">

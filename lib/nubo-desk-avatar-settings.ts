@@ -27,3 +27,9 @@ export async function saveDeskAvatarSettings(settings: DeskAvatarSettings) {
     await fs.unlink(temp).catch(() => {});
   }
 }
+
+// Resolve the surface from the signed session, never a query string or a native flag.
+export async function readDisplaySettings(inRoom: boolean): Promise<DeskAvatarSettings> {
+  const {display,roomDisplay,...motion} = await readDeskAvatarSettings().catch(() => deskAvatarDefaults);
+  return {...motion,display:(inRoom ? roomDisplay : display) ?? "v5"};
+}

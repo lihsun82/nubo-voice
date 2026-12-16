@@ -273,9 +273,6 @@ body:has(.nubo-concierge-shell)::after {
   user-select: none;
 }
 
-/* Avoid a flash of the old globe before hydration on a paired room screen. */
-.nubo-concierge-shell[data-paired-room] .nubo-kiosk-orb { display: none; }
-
 .nubo-concierge-shell .nubo-kiosk-orb {
   width: 100%;
   height: auto;

@@ -10,8 +10,7 @@ import {sourceKey} from "@/lib/nubo-usage-store";
 import { usageSource } from "@/lib/nubo-usage-identity";
 import { deviceInfo } from "@/lib/nubo-device-info";
 import { recordRoomDeviceHeartbeat } from "@/lib/nubo-room-devices";
-import { readDeskAvatarSettings } from "@/lib/nubo-desk-avatar-settings";
-import { deskAvatarDefaults } from "@/lib/nubo-desk-avatar";
+import { readDisplaySettings } from "@/lib/nubo-desk-avatar-settings";
 import { levelForRoom, noteHealth } from "@/lib/nubo-wake-pilot-server";
 import { readDeskFaceAutoWakeEnabled } from "@/lib/nubo-desk-face-settings";
 
@@ -36,10 +35,8 @@ export async function GET(request: NextRequest) {
   const [config, shared, wake, x1Avatar] = await Promise.all([
     readGuestConfig(), !device || device.room ? readWebVoice() : null,
     device?.room === null ? readDeskFaceAutoWakeEnabled().then(async allowed => allowed && (await readWebVoice()).settings.enabled).catch(() => null) : false,
-    // The signed room pairing also covers Chrome, PWA and older X1 shells.
-    // The room below must be enabled before we return anything to the client.
-    device && (device.room || request.headers.get("x-nubo-surface") === "x1")
-      ? readDeskAvatarSettings().catch(() => deskAvatarDefaults) : undefined,
+    // A signed admin preview follows the desk display, without acquiring face wake.
+    readDisplaySettings(Boolean(device?.room)),
   ]);
   const sharedRevision = shared?.revision ?? 0;
   const liveVoice = shared?.settings.enabled ? { model: LIVE_MODEL, ...shared.settings } : null;

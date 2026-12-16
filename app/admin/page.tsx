@@ -231,7 +231,7 @@ export default function AdminPage() {
               <a style={{ ...button, textDecoration: "none" }} href="#notifications">LINE 群組通知</a>
               <a style={{ ...button, textDecoration: "none" }} href="#wake">客房語音喚醒</a>
               <a style={{ ...button, textDecoration: "none" }} href="#desk-face">智慧迎賓設定</a>
-              <a style={{ ...button, textDecoration: "none" }} href="#desk-avatar">人形動態設定</a>
+              <a style={{ ...button, textDecoration: "none" }} href="#desk-avatar">顯示模式與人形動態</a>
               <a style={{ ...button, textDecoration: "none" }} href="/">開啟 NUBO 首頁</a>
             </div>
             <AdminTools />

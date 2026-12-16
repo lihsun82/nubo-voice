@@ -3,6 +3,8 @@ import { useEffect, useState, type CSSProperties } from "react";
 import { deskAvatarDefaults, isDeskAvatarSettings, type DeskAvatarSettings } from "@/lib/nubo-desk-avatar";
 
 const url = "/api/admin/desk-avatar";
+const surfaces = [["display","櫃檯與管理員預覽"],["roomDisplay","已配對客房"]] as const;
+const modes = [["v5","V5 動態人形"],["orb","科技球體"]] as const;
 const sliders = [
   ["mouthSpeed","嘴型開合速度",100,"較慢","原速"],
   ["mouthAmount","張嘴幅度",120,"小","大"],
@@ -52,17 +54,35 @@ export default function DeskAvatarControls({buttonStyle}:{buttonStyle: CSSProper
       if (!response.ok || !isDeskAvatarSettings(saved)) throw Error();
       setSettings(saved);
       setStatus("ready");
-      setMessage("已儲存，執行新版的櫃檯與已配對的 X1 約 5 秒內套用。");
+      setMessage("已儲存，連線中的裝置會自動套用。");
     } catch {
       setMessage("未能確認儲存結果，請重新讀取。");
       setStatus("error");
     }
   }
   return <>
-    <h3 style={{margin:0}}>NUBO Avatar V5 人形動態</h3>
+    <h3 style={{margin:0}}>NUBO 顯示模式</h3>
     <p style={{margin:0,color:"#c6d7ec",lineHeight:1.65}}>
-      適用於智慧迎賓櫃檯、已配對的 X1 App 與已配對的客房瀏覽器。只調整人形動作，客房不啟動鏡頭，聲線和語速維持原設定。
+      預設顯示 V5 動態人形。切換畫面會保留語音與迎賓設定，客房不會啟動鏡頭。
     </p>
+    {surfaces.map(([key,title])=>
+      <fieldset key={key} disabled={disabled} style={{border:0,padding:0,margin:0,minWidth:0}}>
+        <legend style={{padding:0,marginBottom:8,fontWeight:600}}>{title}</legend>
+        <div style={{display:"grid",gap:8,gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,134px),1fr))"}}>
+          {modes.map(([value,label])=>{
+            const selected = status !== "loading" && status !== "error" && (settings[key] ?? "v5") === value;
+            return <label key={value} style={{display:"flex",alignItems:"center",gap:7,padding:"12px 8px",
+              background:selected?"#154448":"#101d30",color:selected?"#c0fff1":"#cfdaec",borderRadius:12,
+              border:selected?"1px solid #71cabb":"1px solid #354d6c",cursor:disabled?"default":"pointer"}}>
+              <input type="radio" name={key} value={value} checked={selected} disabled={disabled}
+                style={{margin:0,width:17,height:17,accentColor:"#75d4c9"}}
+                onChange={()=>edit({...settings,[key]:value})} />
+              <span style={{fontSize:15,fontWeight:selected?700:400}}>{label}</span>
+            </label>;
+          })}
+        </div>
+      </fieldset>)}
+    <h4 style={{margin:"6px 0 0"}}>V5 人形動作（櫃檯與客房共用）</h4>
     <div style={{display:"grid",gap:18,gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,240px),1fr))"}}>
       {sliders.map(([key,label,max,minLabel,maxLabel])=>
         <label key={key} style={{display:"grid",gap:6}}>
@@ -88,7 +108,7 @@ export default function DeskAvatarControls({buttonStyle}:{buttonStyle: CSSProper
     <small style={{color:"#b7c9e3"}}>每次查詢坐下操作筆電 4 秒，提早查到就邊打字邊回答。旅客插話或掛斷時會提前結束動作。</small>
     <div style={{display:"flex",alignItems:"center",gap:12,flexWrap:"wrap"}}>
       <button type="button" disabled={disabled} onClick={save}
-        style={{...buttonStyle,background:"#216358",borderColor:"#71cabb"}}>儲存人形設定</button>
+        style={{...buttonStyle,background:"#216358",borderColor:"#71cabb"}}>儲存顯示設定</button>
       <button type="button" disabled={disabled} onClick={()=>edit(deskAvatarDefaults)}
         style={{...buttonStyle,background:"transparent"}}>還原預設值</button>
       {status==="error" && <button type="button" style={buttonStyle} onClick={()=>setStatus("loading")}>重新讀取</button>}

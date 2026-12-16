@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect } from "react";
+import { createContext, useEffect, useState, type ReactNode } from "react";
+import { isDeskAvatarSettings, type DeskAvatarSettings } from "@/lib/nubo-desk-avatar";
 import { pilotHealth } from "@/lib/nubo-wake-meter";
 import {
   getNuboGuestConfigSnapshot,
@@ -85,7 +86,12 @@ function canReloadVoiceRuntime(phase: string) {
   return canApplyNuboRuntimeUpdate(document.visibilityState, visiblePhase);
 }
 
-export function NuboGuestConfigRuntime({ wakeEnabled = false, authorized = false }: { wakeEnabled?: boolean; authorized?:boolean }) {
+export const NuboAvatarContext = createContext<DeskAvatarSettings | undefined>(undefined);
+
+export function NuboGuestConfigRuntime({ wakeEnabled = false, authorized = false, initialAvatar, children }: {
+  wakeEnabled?: boolean; authorized?:boolean; initialAvatar?: DeskAvatarSettings; children: ReactNode;
+}) {
+  const [avatar,setAvatar] = useState(initialAvatar);
   useEffect(() => {
     let disposed = false;
     let busy = false;
@@ -140,9 +146,11 @@ export function NuboGuestConfigRuntime({ wakeEnabled = false, authorized = false
     const syncVisuals = (x1Avatar?: NuboGuestRuntimeConfig["x1Avatar"], revoked = false) => {
       const current = getNuboGuestConfigSnapshot();
       const stopFeatures = revoked && current.room && (current.musicEnabled || current.roomWakeEnabled);
-      const paired = document.querySelector("main[data-paired-room]");
-      if (!x1Avatar && paired) paired.removeAttribute("data-paired-room");
-      else if (!stopFeatures && JSON.stringify(current.x1Avatar) === JSON.stringify(x1Avatar)) return;
+      if (revoked) setAvatar(undefined);
+      else if (isDeskAvatarSettings(x1Avatar)) {
+        setAvatar(last => JSON.stringify(last) === JSON.stringify(x1Avatar) ? last : x1Avatar);
+      }
+      if (!stopFeatures && JSON.stringify(current.x1Avatar) === JSON.stringify(x1Avatar)) return;
       setNuboGuestConfigSnapshot({ ...current, x1Avatar, ...(stopFeatures ? { musicEnabled: false, roomWakeEnabled: false } : {}) });
       window.dispatchEvent(new Event("nubo:guest-config"));
     };
@@ -261,5 +269,5 @@ export function NuboGuestConfigRuntime({ wakeEnabled = false, authorized = false
     };
   }, [wakeEnabled, authorized]);
 
-  return null;
+  return <NuboAvatarContext.Provider value={avatar}>{children}</NuboAvatarContext.Provider>;
 }
