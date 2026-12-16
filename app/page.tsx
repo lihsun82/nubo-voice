@@ -44,6 +44,12 @@ export default async function HomePage() {
         <NuboAudioPrimeGuard />
         <NuboMultilingualRuntime />
         <NuboGuestMusicSlot />
+        {!device && admin && <a href="/admin#desk-face" style={{alignSelf:"center",color:"#ffe4ad",fontSize:14,padding:6}}>
+          管理員預覽 · 鏡頭關閉 · 前往設定本機櫃檯
+        </a>}
+        {device?.room === null && !liveTarget && <small style={{alignSelf:"center",color:"#ffe4ad"}}>
+          {deskFaceAutoWakeEnabled ? "共用語音已關閉" : "智慧迎賓已關閉"} · 鏡頭停用
+        </small>}
         <NuboVoiceConsole profile={profile} voiceRoom={voiceRoom} liveTarget={liveTarget}
           deskFaceAutoWakeEnabled={Boolean(deskFaceAutoWakeEnabled && liveTarget?.room === null)} />
       </NuboGuestConfigRuntime>

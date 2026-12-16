@@ -10,7 +10,7 @@ const reply = (enabled: boolean, status = 200, error?: string) =>
 
 export async function GET(request: NextRequest) {
   const [device, admin] = await Promise.all([getGuestDeviceSession(request), getAdminSession(request)]);
-  if (!admin && (!device || device.room !== null)) return reply(false, 403);
+  if (device?.room || (!admin && !device)) return reply(false, 403);
   try { return reply(await readDeskFaceEnabled()); }
   catch { return reply(false, 503, "暫時無法讀取測試開關。"); }
 }

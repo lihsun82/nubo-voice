@@ -247,3 +247,36 @@ test("a still image with verified landmarks cannot dial on its own",()=>{
   }
   assert.deepEqual(visit(gate,124000),["call"]);
 });
+
+test("desk reports allow equipment state only, never a visitor or a call event", async () => {
+  const {isDeskHealth, staleMs} = await import("../lib/nubo-desk-health.ts");
+  for (const value of ["checking", "first", "running", "stalled", "permission", "camera", "engine"]) {
+    assert.equal(isDeskHealth(value), true);
+  }
+  for (const value of ["greeting", "approaching", "busy", "face", "__proto__", "constructor", { faces: [] }, null]) {
+    assert.equal(isDeskHealth(value), false);
+  }
+  assert.equal(staleMs, 15_000);
+});
+
+test("neither local pairing nor a desk code can promote a signed room", async () => {
+  const read = name => readFile(new URL("../"+name,import.meta.url),"utf8");
+  const direct = await read("app/api/admin/pairing/route.ts");
+  const code = await read("app/api/guest/pair/route.ts");
+  const pairing = await read("lib/nubo-device-pairing.ts");
+  const trial = await read("app/api/desk-face/route.ts");
+  assert.match(direct, /!room && device\?\.room\) [\s\S]*?status: 409/);
+  assert.match(code, /consumeGuestPairingCode\(code, source, Boolean\(device\?\.room\)\)/);
+  assert.match(pairing, /roomOnly && !saved\.room/);
+  assert.match(trial, /if \(device\?\.room \|\|/);
+});
+
+test("only a verified frame can report running, and the panel is restricted to admins", async () => {
+  const read = name => readFile(new URL("../"+name,import.meta.url),"utf8");
+  const wake = await read("components/NuboDeskFaceWake.tsx");
+  const route = await read("app/api/desk-face/auto-wake/route.ts");
+  assert.match(wake, /if \(fresh\) \{[\s\S]*?report\("running"\)/);
+  assert.match(wake, /"x-nubo-desk-health": health\.current/);
+  assert.match(route, /enabled && key && isDeskHealth\(state\)/);
+  assert.match(route, /if \(admin && request\.headers\.get\("x-nubo-desk-panel"\)/);
+});

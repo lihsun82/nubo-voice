@@ -18,7 +18,7 @@ export async function createGuestPairingCode(room: string | null = null) {
   return { code, expiresInSeconds: CODE_MS / 1000 };
 }
 
-export async function consumeGuestPairingCode(code: string, source: string) {
+export async function consumeGuestPairingCode(code: string, source: string, roomOnly = false) {
   const now = Date.now();
   const bucket = attempts.get(source);
   if (bucket && now - bucket.startedAt < CODE_MS && bucket.count >= 5) return { ok: false as const };
@@ -27,7 +27,7 @@ export async function consumeGuestPairingCode(code: string, source: string) {
     : { startedAt: now, count: 1 });
   if (!/^\d{10}$/.test(code)) return { ok: false as const };
   const saved = await readJson<SavedCode | null>(FILE, null);
-  if (!saved || saved.expiresAt <= now) return { ok: false as const };
+  if (!saved || saved.expiresAt <= now || (roomOnly && !saved.room)) return { ok: false as const };
   const expected = Buffer.from(saved.hash, "hex");
   const actual = Buffer.from(hash(code), "hex");
   if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) return { ok: false as const };

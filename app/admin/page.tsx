@@ -174,7 +174,11 @@ export default function AdminPage() {
       });
       const value = await response.json();
       if (!response.ok) throw new Error(value.error || "配對失敗");
-      if (thisDevice) setMessage("這台裝置已配對，可以接收後台設定。");
+      if (thisDevice) {
+        setMessage("這台裝置已配對，可以接收後台設定。");
+        window.dispatchEvent(new Event("nubo:desk-paired"));
+        document.getElementById("desk-face")?.scrollIntoView();
+      }
       else setPairCode(value.code);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "配對失敗");
