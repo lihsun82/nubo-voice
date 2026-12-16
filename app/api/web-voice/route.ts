@@ -66,6 +66,10 @@ async function handle(request: NextRequest, change: boolean) {
   // enum, never user-provided text, instructions or mode/room overrides.
   const opening = device ? request.headers.get("x-nubo-opening") : null;
   const listen = opening==="local" || opening==="guest";
+  if (device?.room === null && request.headers.get("x-nubo-desk-speaker")==="call-player-v1") {
+    // A browser acknowledgement is not proof of physical speaker volume.
+    console.info("[desk-opening] route=%s", opening==="local" ? "player-started" : opening==="guest" ? "guest-first" : "cloud");
+  }
   const instructions = [
     LIVE_LANGUAGE_RULE, LIVE_TURN_RULE, LIVE_CONCIERGE_INSTRUCTION, scope, ...media,
     ...(listen ? ["裝置已處理開場。請安靜等旅客說話，不要主動問候或重播自我介紹。忽略喇叭回音，旅客插話時直接回答實際需求。"] : []),

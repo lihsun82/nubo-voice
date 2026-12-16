@@ -66,6 +66,16 @@ export function startLiveCall(call: LiveCall) {
   let microphone: MediaStream | undefined = call.wakeMic;
   let opening: Awaited<ReturnType<typeof openInstantAudio>>;
   let openingMode: OpeningMode = "cloud";
+  const deskWelcome = room === null && !!call.autoWake;
+  let remote: MediaStream | undefined;
+  function playRemote() {
+    if (!remote || ended || closing || player.srcObject === remote) return;
+    const stream = remote;
+    player.srcObject = stream;
+    void player.play().catch(() => {
+      if (!ended && !closing && player.srcObject === stream) call.blocked();
+    });
+  }
   let meter: ReturnType<typeof monitorLivePlayback> | undefined;
   let ready = false;
   let ended = false;
@@ -184,6 +194,7 @@ export function startLiveCall(call: LiveCall) {
     if(call.instant) {
       opening = await openInstantAudio(call.instant,outgoing,{
         signal:abort.signal, language, short: room!==null || language==="nan",
+        deskSpeaker:deskWelcome ? {player, release:playRemote} : undefined,
         autoWake:!!call.autoWake, level:value=>call.openingLevel?.(value),
         caption:text=>call.openingText?.(text), failure:message=>finish(message,true),
       });
@@ -194,8 +205,10 @@ export function startLiveCall(call: LiveCall) {
     peer = pc;
     pc.ontrack = event => {
       if (ended || closing) return;
-      player.srcObject = new MediaStream([event.track]);
-      void player.play().catch(() => { if (!ended && !closing) call.blocked(); });
+      remote = new MediaStream([event.track]);
+      // A silent remote track can arrive in the middle of the welcome.
+      // The first guest syllable or the end of the clip releases the player.
+      if (!opening?.usingDeskPlayer()) playRemote();
     };
     pc.onconnectionstatechange = () => {
       if (ended || closing) return;
@@ -224,7 +237,10 @@ export function startLiveCall(call: LiveCall) {
         idle = window.setInterval(checkIdle, 2000);
         opening?.accepted();
         call.connected();
-        meter = monitorLivePlayback(pc, player, call.playback, call.timing, call.remoteLevel);
+        meter = monitorLivePlayback(pc, player, call.playback, call.timing, (level, playable) => {
+          if (opening?.usingDeskPlayer() && level !== undefined && level > .006) opening.interrupt();
+          call.remoteLevel?.(level, playable);
+        });
       } else if (event?.type === "error" || event?.type === "session.error") {
         finish("語音服務暫時無法使用。", true);
       } else if (ready && (event?.type === "session.input_transcript.delta" ||
@@ -260,6 +276,7 @@ export function startLiveCall(call: LiveCall) {
       method: "POST", cache: "no-store", redirect: "error", signal: abort.signal,
       headers: { "Content-Type": "application/json", "X-Nubo-Web-App": "1",
         ...(openingMode!=="cloud" ? {"X-Nubo-Opening":openingMode} : {}),
+        ...(deskWelcome ? {"X-Nubo-Desk-Speaker":"call-player-v1"} : {}),
         ...(room ? { "X-Nubo-Voice-Room": room } : {}) },
       body: JSON.stringify({ sdp: pc.localDescription?.sdp, language, ...(roomHasMusic(room) ? {hasRoomTrack:true} : {}) }),
     });
