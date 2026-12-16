@@ -31,6 +31,7 @@ type LiveCall = {
   player: HTMLAudioElement;
   room: string | null;
   language: NuboKioskLanguage;
+  selectedLanguage: boolean;
   autoWake?: boolean;
   instant?: InstantAudio;
   wakeMic?: MediaStream;
@@ -195,7 +196,7 @@ export function startLiveCall(call: LiveCall) {
     if(call.instant) {
       opening = await openInstantAudio(call.instant,outgoing,{
         signal:abort.signal, language, short: room!==null,
-        liveWelcome:deskWelcome,
+        liveWelcome:deskWelcome, selectedLanguage:call.selectedLanguage,
         autoWake:!!call.autoWake, level:value=>call.openingLevel?.(value),
         caption:text=>call.openingText?.(text), failure:message=>finish(message,true),
       });
@@ -277,6 +278,7 @@ export function startLiveCall(call: LiveCall) {
     const response = await fetch("/api/web-voice", {
       method: "POST", cache: "no-store", redirect: "error", signal: abort.signal,
       headers: { "Content-Type": "application/json", "X-Nubo-Web-App": "1",
+        ...(call.selectedLanguage ? {"X-Nubo-Selected-Language":language} : {}),
         ...(openingMode!=="cloud" ? {"X-Nubo-Opening":openingMode} : {}),
         ...(deskWelcome ? {"X-Nubo-Desk-Speaker":"live-v2"} : {}),
         ...(room ? { "X-Nubo-Voice-Room": room } : {}) },

@@ -329,7 +329,7 @@ def run(browser, directory):
     assert not page.evaluate("!!window.localMic")
     assert not (directory/"settings").exists()
     for client in (page, guest):
-        assert "2.01.2V" in client.locator(".nubo-release-entry").inner_text()
+        assert "2.01.3V" in client.locator(".nubo-release-entry").inner_text()
     def pick(client,code):
         client.locator(".nubo-kiosk-language > button").click()
         menu=client.locator("#nubo-kiosk-language-options")
@@ -592,6 +592,18 @@ def run(browser, directory):
     button.click()
     page.wait_for_function("document.querySelector('.nubo-concierge').dataset.voiceLanguage==='zh'")
     print("PASS manual Taiwanese opening and automatic reset after hang-up",flush=True)
+    for code, prefix in [("ja","こんにちは"),("ko","안녕하세요"),("vi-VN","Xin chào"),("en","Hello"),("zh-Hant-TW","您好")]:
+        pick(page,code)
+        button.click()
+        page.wait_for_function("window.channel?.readyState==='open' && window.localMic?.readyState==='live'")
+        chosen=json.loads((directory/"settings").read_text())
+        assert "wake_policy" not in chosen and len(chosen["input"])==1
+        opening=chosen["input"][0]["content"][0]["text"]
+        assert "<say>"+prefix in opening and ("Hello" in opening)==(code=="en")
+        assert chosen["audio"]==x1_session["audio"]
+        button.click()
+        page.wait_for_function("window.localMic.readyState==='ended' && document.querySelector('.nubo-concierge').dataset.voiceLanguage==='zh'")
+    print("PASS all six manual welcome languages use the selected voice from the first word",flush=True)
     # A broken audio CDN must not prevent a call or block provider error handling.
     page.route("**/audio/nubo-live-ring-1500-700.mp3", lambda route:route.fulfill(status=404))
     (directory/"denied").touch()

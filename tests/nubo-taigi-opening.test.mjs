@@ -1,8 +1,23 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { openInstantAudio, preloadInstantAudio } from "../lib/nubo-instant-opening.ts";
+import { NUBO_SELECTED_GREETINGS } from "../lib/nubo-greetings.ts";
+import { getNuboKioskLanguage, resetNuboKioskLanguage, selectNuboKioskLanguage } from "../lib/nubo-kiosk-language.ts";
 
-test("a Taiwanese call never borrows a cached Hello, even after a Mandarin call", async t => {
+const prefixes = { zh:"您好", nan:"恁好", en:"Hello", ja:"こんにちは", ko:"안녕하세요", vi:"Xin chào" };
+
+test("manual greetings start in the spoken selection, including when the UI stays Chinese", t => {
+  t.after(resetNuboKioskLanguage);
+  for (const [language, prefix] of Object.entries(prefixes)) {
+    selectNuboKioskLanguage(language);
+    const choice = getNuboKioskLanguage();
+    assert.equal(choice.preference, language);
+    assert.equal(choice.voiceLanguage, language);
+    assert.ok(NUBO_SELECTED_GREETINGS[choice.voiceLanguage].startsWith(prefix));
+  }
+});
+
+test("manual calls bypass Hello clips even with a warm cache and still yield to guests", async t => {
   const requested = [];
   t.mock.method(globalThis, "fetch", async url => {
     requested.push(url);
@@ -41,6 +56,19 @@ test("a Taiwanese call never borrows a cached Hello, even after a Mandarin call"
     assert.equal(mode,expected);
     if(language==="nan") call.afterRings(mode);
     call.stop();
+  }
+  for (const language of Object.keys(prefixes)) {
+    for (const [short,autoWake,early] of [[false,false,false],[false,true,false],[false,true,true],[true,false,false],[true,true,true]]) {
+      const call = await openInstantAudio({ctx,moduleReady:Promise.resolve(true)}, {}, {
+        language, short, autoWake, selectedLanguage:true, liveWelcome:!short && autoWake,
+        signal:new AbortController().signal, caption:assert.fail, level(){}, failure:assert.fail,
+      });
+      if (early) port.onmessage({data:"speech"});
+      const mode=await call.select();
+      assert.equal(mode,early ? "guest" : "cloud",language);
+      call.afterRings(mode);
+      call.stop();
+    }
   }
   assert.equal(requested.length,1);
 });

@@ -6,6 +6,7 @@ type Options = {
   language: NuboKioskLanguage;
   short: boolean;
   liveWelcome?: boolean;
+  selectedLanguage?: boolean;
   autoWake: boolean;
   signal: AbortSignal;
   level: (value: number) => void;
@@ -47,7 +48,8 @@ export async function openInstantAudio(audio:InstantAudio, outgoing:MediaStream,
   let buffer:AudioBuffer|undefined;
   // Face wake shares the Live voice and output track with every later turn.
   // Keep the input worklet for speech that starts during WebRTC negotiation.
-  if (!options.liveWelcome && language !== "nan") {
+  // The old clips start with Hello. Keep the room speech check even when skipping a clip.
+  if (!options.liveWelcome && !options.selectedLanguage && language !== "nan") {
     void preloadInstantAudio(language).then(clip=>{ if(!stopped) buffer=clip; },()=>{});
   }
   function stopSound() {

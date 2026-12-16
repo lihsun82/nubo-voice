@@ -6,7 +6,7 @@ import { getAdminSession, getGuestDeviceSession, isSameOriginRequest, renewActiv
 import { readRoomProfile } from "@/lib/nubo-room-profiles";
 import { readWebVoice } from "@/lib/nubo-web-voice-server";
 import { deliveryInstructions, LIVE_MODEL } from "@/lib/nubo-web-voice";
-import { NUBO_KIOSK_GREETINGS } from "@/lib/nubo-greetings";
+import { NUBO_KIOSK_GREETINGS, NUBO_SELECTED_GREETINGS } from "@/lib/nubo-greetings";
 import { LIVE_LANGUAGE_RULE, LIVE_TAIGI_RULE, LIVE_TURN_RULE } from "@/lib/nubo-live-language";
 import { attachLiveLanguage, setLiveLanguage } from "@/lib/nubo-live-language-server";
 import { webVoiceTools } from "@/lib/nubo-live-tools";
@@ -71,7 +71,9 @@ async function handle(request: NextRequest, change: boolean) {
   const opening = device ? request.headers.get("x-nubo-opening") : null;
   // Older clients may already have played a clip. Never double-greet them.
   const listen = opening === "guest" || (!liveDesk && opening === "local");
-  const deskGreeting = `On connection immediately greet once in ${language}, using the same natural conversational pitch, tone and pace as all later answers. No higher greeting pitch. Read the following exactly, without an introduction or explanation: <say>${NUBO_KIOSK_GREETINGS[locale]}</say> Then pause and listen. Skip or stop the greeting if the guest speaks. Respond to them in their language.`;
+  const selected = body.language === locale && request.headers.get("x-nubo-selected-language") === locale;
+  const greeting = (selected ? NUBO_SELECTED_GREETINGS : NUBO_KIOSK_GREETINGS)[locale];
+  const deskGreeting = `On connection immediately greet once in ${language}, using the same natural conversational pitch, tone and pace as all later answers. No higher greeting pitch. Read the following exactly, without an introduction or explanation: <say>${greeting}</say> Then pause and listen. Skip or stop the greeting if the guest speaks. Respond to them in their language.`;
   const instructions = [
     locale === "nan" ? LIVE_TAIGI_RULE : LIVE_LANGUAGE_RULE, LIVE_TURN_RULE, LIVE_CONCIERGE_INSTRUCTION, scope, ...media,
     ...(listen ? ["裝置已處理開場。請安靜等旅客說話，不要主動問候或重播自我介紹。忽略喇叭回音，旅客插話時直接回答實際需求。"] : []),
@@ -95,7 +97,7 @@ async function handle(request: NextRequest, change: boolean) {
           model: LIVE_MODEL, audio: { output: { voice } }, instructions, store: false,
           ...(listen ? {wake_policy:{type:"speech"}} : {
           input: [{ type: "message", role: "developer", content: [{ type: "input_text",
-            text: liveDesk || locale === "nan" ? deskGreeting
+            text: selected || liveDesk || locale === "nan" ? deskGreeting
               : "僅開場使用" + language + "，接通立即主動問候，無須等旅客先說話。先打招呼，再簡短歡迎旅客到新寶智慧酒店，自我介紹是智慧管家 NUBO，然後停下聆聽。只開場一次。若旅客已開口，停止開場，直接用旅客當下的語言回答。" }] }],
           }),
           delegation: { type: "responses", responses: {

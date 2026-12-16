@@ -59,7 +59,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
   const [deskGate] = useState(() => new FaceWakeGate());
   const isDesk = deskFaceAutoWakeEnabled && room === null;
   const instant = useRef<InstantAudio | undefined>(undefined);
-  const {voiceLanguage} = useNuboKioskLanguage();
+  const {voiceLanguage,preference} = useNuboKioskLanguage();
   const paired = isDesk || room !== null;
   useEffect(() => {
     if (!paired) return;
@@ -71,8 +71,8 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
     };
   }, [paired]);
   useEffect(() => {
-    if (paired) void preloadInstantAudio(voiceLanguage).catch(()=>{});
-  }, [paired,voiceLanguage]);
+    if (paired && preference === "auto") void preloadInstantAudio(voiceLanguage).catch(()=>{});
+  }, [paired,voiceLanguage,preference]);
   const active = useRef<(() => void) | null>(null);
   const liveCall = useRef<ReturnType<typeof startLiveCall> | null>(null);
   const browsing = useRef(false);
@@ -164,6 +164,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
       getNuboGuestConfigSnapshot().roomWakeEnabled && getNuboGuestConfigSnapshot().wake201;
     const stop = startLiveCall({
       player, room, language, autoWake, deskMic: guard ?? undefined, browsing: () => browsing.current,
+      selectedLanguage: getNuboKioskLanguage().preference === language,
       instant:instant.current, wakeMic:roomWake ? takeMic?.() : undefined,
       openingText(text) {
         if(stopping) return;
