@@ -7,7 +7,7 @@ import { readRoomProfile } from "@/lib/nubo-room-profiles";
 import { readWebVoice } from "@/lib/nubo-web-voice-server";
 import { deliveryInstructions, LIVE_MODEL } from "@/lib/nubo-web-voice";
 import { NUBO_KIOSK_GREETINGS } from "@/lib/nubo-greetings";
-import { LIVE_LANGUAGE_RULE, LIVE_TURN_RULE } from "@/lib/nubo-live-language";
+import { LIVE_LANGUAGE_RULE, LIVE_TAIGI_RULE, LIVE_TURN_RULE } from "@/lib/nubo-live-language";
 import { attachLiveLanguage, setLiveLanguage } from "@/lib/nubo-live-language-server";
 import { webVoiceTools } from "@/lib/nubo-live-tools";
 import { LIVE_CONCIERGE_INSTRUCTION } from "@/lib/nubo-kiosk-session";
@@ -73,10 +73,9 @@ async function handle(request: NextRequest, change: boolean) {
   const listen = opening === "guest" || (!liveDesk && opening === "local");
   const deskGreeting = `On connection immediately greet once in ${language}, using the same natural conversational pitch, tone and pace as all later answers. No higher greeting pitch. Read the following exactly, without an introduction or explanation: <say>${NUBO_KIOSK_GREETINGS[locale]}</say> Then pause and listen. Skip or stop the greeting if the guest speaks. Respond to them in their language.`;
   const instructions = [
-    LIVE_LANGUAGE_RULE, LIVE_TURN_RULE, LIVE_CONCIERGE_INSTRUCTION, scope, ...media,
+    locale === "nan" ? LIVE_TAIGI_RULE : LIVE_LANGUAGE_RULE, LIVE_TURN_RULE, LIVE_CONCIERGE_INSTRUCTION, scope, ...media,
     ...(listen ? ["裝置已處理開場。請安靜等旅客說話，不要主動問候或重播自我介紹。忽略喇叭回音，旅客插話時直接回答實際需求。"] : []),
     "旅客用任何語言明確道別或表示沒事了，將完整原句交後端 end_voice_call，不必回話。單純致謝、引用、問句、否定或仍有需求時勿掛斷。",
-    ...(body.language === "nan" ? ["Guest selected Taiwanese Hokkien. Use natural Tâi-gí from the welcome onward, even if captions look like Mandarin, for ambiguous follow-ups. Switch immediately for a new clearly spoken language, including Mandarin, or an explicit request."] : []),
     voice === "gleam" ? "用放鬆、俐落的北美女聲，語氣親切、略帶笑意。"
       : voice === "marin" || voice === "shimmer" ? "保留所選女聲，自然放鬆，像面對面聊天。"
       : "保留所選聲線的自然音色，像面對面聊天。",
@@ -96,8 +95,7 @@ async function handle(request: NextRequest, change: boolean) {
           model: LIVE_MODEL, audio: { output: { voice } }, instructions, store: false,
           ...(listen ? {wake_policy:{type:"speech"}} : {
           input: [{ type: "message", role: "developer", content: [{ type: "input_text",
-            text: liveDesk ? deskGreeting : body.language === "nan"
-              ? "接通就主動用臺灣台語開場一次，免等旅客先講：「歡迎來新寶智慧酒店，我是恁的智慧管家 NUBO。請問有啥物會當共恁服務？」講完就停。若旅客已經開口，免閣開場，直接回答。"
+            text: liveDesk || locale === "nan" ? deskGreeting
               : "僅開場使用" + language + "，接通立即主動問候，無須等旅客先說話。先打招呼，再簡短歡迎旅客到新寶智慧酒店，自我介紹是智慧管家 NUBO，然後停下聆聽。只開場一次。若旅客已開口，停止開場，直接用旅客當下的語言回答。" }] }],
           }),
           delegation: { type: "responses", responses: {

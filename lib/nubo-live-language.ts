@@ -1,6 +1,6 @@
 import { detectNuboGuestReplyLanguage, requestedLanguage, type NuboKioskLanguage } from "./nubo-spoken-language.ts";
 
-export const LIVE_LANGUAGE_RULE = [
+const languageRules = [
   "The opening language is for the welcome ONLY. From the first guest utterance, answer in the guest's current language from the first word. Follow the audio directly, even if the guest starts during the welcome. Never wait for a text cue, announce a language change, repeat the welcome or restart a reply because of a caption.",
   "Re-evaluate EVERY turn immediately, even after a long Mandarin conversation. A standalone greeting in a different language is a complete turn. Switch on hearing it, without confirmation or a tool. Spoken audio wins over normalized Chinese captions. A silent language cue only describes the most recent phrase, never a new user turn.",
   "An explicit language request wins. Otherwise follow the latest clear speech, including a short introduction. A name, number, brand or filler alone does not switch languages.",
@@ -8,6 +8,15 @@ export const LIVE_LANGUAGE_RULE = [
   "Recognize Taiwanese Hokkien (台語／閩南語／Tâi-gí) by ear from the first phrase, even if captions use Mandarin characters. Reply in natural Taiwan Hokkien throughout, including prices and time. 「今仔日敢有空房？」→「恁幾位？欲蹛幾暝？」 Do not read Mandarin with a Taiwanese accent. Keep the last language for short numbers or names.",
   "國語後聽到こんにちは、こんばんは、おはよう，立刻用日語回禮。聽到 lí hó、tsia̍h-pá-buē、guá beh、敢有、今仔日，直接用台語接話。台語問候『食飽未？』可答『多謝關心，有啥物需要我鬥相共？』。聽到明確國語就切回國語。",
   "Use the same language for acknowledgements, follow-ups and tool results. Translate Chinese examples and hotel facts before speaking. Preserve names, dates, amounts and all booking rules.",
+] as const;
+export const LIVE_LANGUAGE_RULE = languageRules.join("\n");
+
+// A selection before dialing is already a language request. Replace only
+// the welcome-only default, keeping the existing rules for later switches.
+export const LIVE_TAIGI_RULE = [
+  "Guest selected Taiwanese Hokkien (臺灣台語／閩南語). Start directly in Tâi-gí (恁好 = Lín hó), with no English preface. Speak the entire greeting and replies in Tâi-gí. Never ask which language to use. Keep it through ambiguous speech and Mandarin-looking captions. Only switch for an explicit request, menu change or clearly spoken new language. Never repeat the welcome.",
+  "旅客問『你會講台語無？』或『你會講台語嗎？』，直接用台語答『會啊，恁欲問啥物？』，整句攏講台語，毋通混國語。",
+  ...languageRules.slice(1),
 ].join("\n");
 
 // GPT-Live owns turn taking. These are conversational targets, never a timeout

@@ -29,10 +29,9 @@ export function prepareInstantAudio() {
 }
 export type InstantAudio = NonNullable<ReturnType<typeof prepareInstantAudio>>;
 
-// All five approved recordings share the same English "Hello", followed
-// by silence from 0.61 to 0.90 s. Don't speak a Mandarin intro for Tâi-gí.
+// There is no local Tâi-gí recording. The Mandarin clip starts in English.
 export function preloadInstantAudio(language:NuboKioskLanguage) {
-  return loadWelcome(language === "nan" ? "zh" : language);
+  return language === "nan" ? Promise.resolve(undefined) : loadWelcome(language);
 }
 
 export async function openInstantAudio(audio:InstantAudio, outgoing:MediaStream, options:Options) {
@@ -48,7 +47,7 @@ export async function openInstantAudio(audio:InstantAudio, outgoing:MediaStream,
   let buffer:AudioBuffer|undefined;
   // Face wake shares the Live voice and output track with every later turn.
   // Keep the input worklet for speech that starts during WebRTC negotiation.
-  if (!options.liveWelcome) {
+  if (!options.liveWelcome && language !== "nan") {
     void preloadInstantAudio(language).then(clip=>{ if(!stopped) buffer=clip; },()=>{});
   }
   function stopSound() {

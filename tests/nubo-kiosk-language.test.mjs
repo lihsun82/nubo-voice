@@ -13,9 +13,11 @@ import {
 } from "../lib/nubo-kiosk-language.ts";
 import { formatNuboGuestLanguage } from "../lib/nubo-guest-language.ts";
 
-test("each call welcomes guests with Hello and preserves the approved Mandarin wording", () => {
+test("only Taiwanese starts with 恁好 and all other greetings keep their approved opening", () => {
   assert.equal(NUBO_KIOSK_GREETINGS.zh, "Hello~歡迎新寶智慧酒店，我是你的智慧管家NUBO");
-  for (const greeting of Object.values(NUBO_KIOSK_GREETINGS)) {
+  const {nan, ...other} = NUBO_KIOSK_GREETINGS;
+  assert.equal(nan, "恁好，歡迎來新寶智慧酒店，我是恁的智慧管家 NUBO。");
+  for (const greeting of Object.values(other)) {
     assert.match(greeting, /^Hello\b/u);
     assert.doesNotMatch(greeting, /您好|こんにちは|안녕하세요|Xin chào/u);
   }

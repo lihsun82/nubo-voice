@@ -329,7 +329,7 @@ def run(browser, directory):
     assert not page.evaluate("!!window.localMic")
     assert not (directory/"settings").exists()
     for client in (page, guest):
-        assert "2.01.1V" in client.locator(".nubo-release-entry").inner_text()
+        assert "2.01.2V" in client.locator(".nubo-release-entry").inner_text()
     def pick(client,code):
         client.locator(".nubo-kiosk-language > button").click()
         menu=client.locator("#nubo-kiosk-language-options")
@@ -582,7 +582,11 @@ def run(browser, directory):
     button.click()
     page.wait_for_function("window.channel?.readyState==='open'")
     taiwanese=json.loads((directory/"settings").read_text())
-    assert "input" not in taiwanese and taiwanese["wake_policy"]=={"type":"speech"}
+    assert "wake_policy" not in taiwanese and len(taiwanese["input"])==1
+    opening=taiwanese["input"][0]["content"][0]["text"]
+    assert "<say>恁好，歡迎來新寶智慧酒店，我是恁的智慧管家 NUBO。</say>" in opening
+    assert "Hello" not in opening and "welcome ONLY" not in taiwanese["instructions"]
+    assert "Never ask which language to use" in taiwanese["instructions"]
     assert "Guest selected Taiwanese Hokkien" in taiwanese["instructions"]
     assert taiwanese["audio"]==x1_session["audio"]
     button.click()

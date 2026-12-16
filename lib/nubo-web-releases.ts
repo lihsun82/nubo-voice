@@ -36,6 +36,7 @@ const releases = [
 ] as const;
 
 // 2026-12-17 2.01.1V 修補版，櫃檯人臉迎賓沿用當次 Live 聲線，客房和櫃檯即時跟隨語言。
+// 2026-12-17 2.01.2V 選台語撥通時由 Live 直接用台語問候。
 // Keep the hotfix on 2.01 distinct from the separate 2.02 and 2.03 releases.
 const release = ((baseVersion + releases.length - 2) / 100).toFixed(2);
-export const NUBO_WEB_VERSION = release + (release === "2.01" ? ".1V" : "V");
+export const NUBO_WEB_VERSION = release + (release === "2.01" ? ".2V" : "V");

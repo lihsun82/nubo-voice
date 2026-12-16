@@ -194,7 +194,7 @@ export function startLiveCall(call: LiveCall) {
     // Never give the opening buffer a second path around the desk speech gate.
     if(call.instant) {
       opening = await openInstantAudio(call.instant,outgoing,{
-        signal:abort.signal, language, short: room!==null || language==="nan",
+        signal:abort.signal, language, short: room!==null,
         liveWelcome:deskWelcome,
         autoWake:!!call.autoWake, level:value=>call.openingLevel?.(value),
         caption:text=>call.openingText?.(text), failure:message=>finish(message,true),
