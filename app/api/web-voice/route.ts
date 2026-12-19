@@ -5,7 +5,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAdminSession, getGuestDeviceSession, isSameOriginRequest, renewActiveVoiceDevice } from "@/lib/nubo-admin-auth";
 import { readRoomProfile } from "@/lib/nubo-room-profiles";
 import { readWebVoice } from "@/lib/nubo-web-voice-server";
-import { deliveryInstructions, LIVE_MODEL } from "@/lib/nubo-web-voice";
+import { replyPace, voiceDirections, LIVE_MODEL } from "@/lib/nubo-web-voice";
 import { NUBO_KIOSK_GREETINGS, NUBO_SELECTED_GREETINGS, NUBO_ROOM_GREETINGS } from "@/lib/nubo-greetings";
 import { LIVE_LANGUAGE_RULE, LIVE_TAIGI_RULE, LIVE_TURN_RULE } from "@/lib/nubo-live-language";
 import { DESK_TURN_RULE } from "@/lib/nubo-desk-turn";
@@ -65,7 +65,7 @@ async function handle(request: NextRequest, change: boolean) {
   const language = languages[locale];
   const key = process.env.OPENAI_API_KEY?.trim();
   if (!key) return error(503, "config");
-  const { voice, speed, perceivedPitch, brightness, cadence } = settings;
+  const { voice } = settings;
   const scope = room ? "這是已配對的客房。房務需求由系統帶入本房，勿猜測或改為別房。" : "不要假設來電者所在房號。";
   const lighting = !room ? [] : [room.lightEnabled
     ? "旅客明確要求本房開燈或關燈，立即委派 google_home_light，開燈用 on、關燈用 off。不可改用房務通報。拒絕跨房、否定、轉述或含糊的指令。只執行一次，等工具回傳再答覆。成功僅表示已送出，失敗或沒有回執不得宣稱已完成。"
@@ -91,12 +91,7 @@ async function handle(request: NextRequest, change: boolean) {
     locale === "nan" ? LIVE_TAIGI_RULE : LIVE_LANGUAGE_RULE, LIVE_TURN_RULE, ...(desk?[DESK_TURN_RULE]:[]), facts, LIVE_CONCIERGE_INSTRUCTION, scope, ...lighting, ...media,
     ...(listen ? ["裝置已處理開場。請安靜等旅客說話，不要主動問候或重播自我介紹。忽略喇叭回音，旅客插話時直接回答實際需求。"] : []),
     "旅客用任何語言明確道別或表示沒事了，將完整原句交後端 end_voice_call，不必回話。單純致謝、引用、問句、否定或仍有需求時勿掛斷。",
-    voice === "gleam" ? "用放鬆、俐落的北美女聲，語氣親切、略帶笑意。"
-      : voice === "marin" || voice === "shimmer" ? "保留所選女聲，自然放鬆，像面對面聊天。"
-      : "保留所選聲線的自然音色，像面對面聊天。",
-    "語速約為日常對話的 " + speed.toFixed(2) + " 倍，數字要清楚。感知音高 " + perceivedPitch +
-      "（-30 低至 30 高），明亮度 " + brightness + "（-8 柔暗至 8 明亮），頓挫感 " + cadence + "（0 平順至 100 強調）。不要朗讀參數。",
-    ...deliveryInstructions(settings.delivery),
+    ...voiceDirections(settings),
     "需要查證的即時資訊、房況、報價、訂單、訂房引導、客房照片、服務通知、設備操作及其他工具需求，交給後端處理。依結果回答，未確認不得聲稱成功。同一要求只通報一次。查房和查店為唯讀查詢，追問時可重新查。",
   ].join("\n");
   const source=usageSource(request,device);
@@ -107,7 +102,7 @@ async function handle(request: NextRequest, change: boolean) {
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(15_000)]),
       body: JSON.stringify({
         session: {
-          model: LIVE_MODEL, ...(desk ? {speech_eagerness:"low"} : {}), audio: { output: { voice } }, instructions, store: false,
+          model: LIVE_MODEL, ...replyPace(settings,desk), audio: { output: { voice } }, instructions, store: false,
           ...(listen ? {wake_policy:{type:"speech"}} : {
           input: [{ type: "message", role: "developer", content: [{ type: "input_text",
             text: room ? roomGreeting : selected || liveDesk || locale === "nan" ? deskGreeting

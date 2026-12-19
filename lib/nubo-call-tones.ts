@@ -1,5 +1,7 @@
 "use client";
 
+import { getNuboGuestConfigSnapshot } from "./nubo-guest-features.ts";
+import { playMotif } from "./nubo-signature-tone.ts";
 import { NuboOpeningInput } from "./nubo-opening-input.ts";
 import type { NuboKioskLanguage } from "./nubo-kiosk-language";
 
@@ -62,6 +64,13 @@ function playMedia(audio: HTMLAudioElement, url: string, timeout: number, signal
 const LIVE_RING_URL = "/audio/nubo-live-ring-1500-700.mp3";
 export async function playLiveDial(signal: AbortSignal, firstRingDone: () => void) {
   if (signal.aborted) return;
+  const motif=getNuboGuestConfigSnapshot().liveDial;
+  if(motif?.enabled){
+    let ready=false;
+    const once=()=>{if(!ready && !signal.aborted){ready=true;firstRingDone();}};
+    try { await playMotif(motif,signal,once); } finally { once(); }
+    return;
+  }
   const audio = new Audio();
   // Use actual playout time so a slow download does not open a session early.
   const progress = () => {

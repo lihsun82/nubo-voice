@@ -207,16 +207,21 @@ def run(browser, directory):
     print("PASS decoded dial pulses in ms", pulses, flush=True)
     assert owner.get_by_label("共用語音核心").input_value() == "gpt-live-1.1"
     assert owner.get_by_label("共用聲線", exact=True).input_value() == "marin"
-    assert owner.locator("#web-voice input").evaluate_all("xs=>xs.map(x=>x.value)") == ["1.09","22","3","56"]+["0"]*8
+    assert owner.locator("#web-voice input").evaluate_all("xs=>xs.slice(0,12).map(x=>x.value)") == ["1.09","22","3","56"]+["0"]*8
     additions=["cedar","coral","sage","ash","echo","willow"]
-    assert owner.locator("#web-voice [aria-label=共用聲線] option").evaluate_all("xs=>xs.map(x=>x.value)") == ["gleam","marin","shimmer"]+additions
-    assert not owner.locator("#web-voice details").evaluate("e=>e.open")
+    voices=owner.locator("#web-voice [aria-label=共用聲線] option").evaluate_all("xs=>xs.map(x=>x.value)")
+    assert voices[:9]==["gleam","marin","shimmer"]+additions
+    assert len(set(voices))==48 and "bailin" in voices and "tanyang" in voices
+    assert guest.request.post(BASE+CONFIG+"/preview",headers=HEADERS,data={}).status==401
+    assert owner.request.post(BASE+CONFIG+"/preview",headers=HEADERS,data={"sample":"arbitrary"}).status==400
+    assert owner.get_by_role("button",name="試聽迎賓語",exact=False).is_visible()
+    assert not owner.locator("#web-voice details[data-block=delivery]").evaluate("e=>e.open")
     assert "試講" not in owner.locator("body").inner_text()
     assert owner.evaluate("document.documentElement.scrollWidth<=innerWidth")
     if os.environ.get("WEB_SCREENSHOT"):
         owner.locator("#web-voice").screenshot(path=os.environ["WEB_SCREENSHOT"])
     assert not (directory/"settings").exists()
-    print("PASS screenshot defaults, no preview buttons, no calls from settings", flush=True)
+    print("PASS screenshot defaults, explicit preview only, no calls from settings", flush=True)
     native_owner.goto(BASE + "/admin#web-voice")
     native_owner.get_by_label("共用聲線",exact=True).wait_for()
     assert native_owner.get_by_label("共用語音核心").input_value() == "gpt-live-1.1"
@@ -478,8 +483,8 @@ def run(browser, directory):
     owner.get_by_label("共用聲線",exact=True).select_option("gleam")
     for name,value in [("語速","1.02"),("感知音高","15"),("明亮度","4"),("頓挫感","72")]:
         owner.locator("#web-voice").get_by_label(name,exact=True).fill(value)
-    owner.locator("#web-voice summary").click()
-    advanced=owner.locator("#web-voice details")
+    owner.locator("#web-voice details[data-block=delivery] summary").click()
+    advanced=owner.locator("#web-voice details[data-block=delivery]")
     levels=["2","-1","2","-2","1","1","2","2"]
     for i,value in enumerate(levels):
         advanced.locator("input").nth(i).fill(value)
@@ -495,7 +500,7 @@ def run(browser, directory):
     assert all(v in card.inner_text() for v in ["1.02","15","4","72"])
     native_owner.evaluate("window.dispatchEvent(new Event('focus'))")
     native_owner.wait_for_function("document.querySelector('[aria-label=共用聲線]').value === 'gleam'")
-    assert native_owner.locator("#web-voice input").evaluate_all("xs=>xs.map(x=>x.value)") == ["1.02","15","4","72"]+levels
+    assert native_owner.locator("#web-voice input").evaluate_all("xs=>xs.slice(0,12).map(x=>x.value)") == ["1.02","15","4","72"]+levels
     assert "溫柔度 更柔和" in card.inner_text() and "回答詳細程度 更詳細" in card.inner_text()
     page.wait_for_timeout(2400)
     assert page.evaluate("window.localMic?.readyState==='live' && window.channel?.readyState==='open'")
@@ -640,9 +645,9 @@ def run(browser, directory):
     assert owner.request.put(BASE+CONFIG,headers=HEADERS,data={k:v for k,v in settings.items() if k!="delivery"}).json()["settings"]==settings
     native_owner.evaluate("window.dispatchEvent(new Event('focus'))")
     native_owner.wait_for_function("document.querySelector('[aria-label=共用聲線]').value === 'gleam'")
-    native_owner.locator("#web-voice summary").click()
+    native_owner.locator("#web-voice details[data-block=delivery] summary").click()
     native_owner.get_by_text("重設進階語氣",exact=True).click()
-    assert native_owner.locator("#web-voice input").evaluate_all("xs=>xs.map(x=>x.value)") == ["1.02","15","4","72"]+["0"]*8
+    assert native_owner.locator("#web-voice input").evaluate_all("xs=>xs.slice(0,12).map(x=>x.value)") == ["1.02","15","4","72"]+["0"]*8
     native_owner.reload()
     native_owner.get_by_label("共用聲線",exact=True).wait_for()
     print("PASS six additional voices, eight style settings, legacy file and tab, validation, reset and Web/X1 sync",flush=True)

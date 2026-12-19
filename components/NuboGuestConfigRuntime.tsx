@@ -216,6 +216,11 @@ export function NuboGuestConfigRuntime({ wakeEnabled = false, authorized = false
           // A visual update must not reload an active call or change the room profile.
           syncVisuals(config.x1Avatar);
           const current = getNuboGuestConfigSnapshot();
+          // A dial tone is sampled only on the next manual tap. Never reload
+          // or change a live call when the administrator edits a melody.
+          if (JSON.stringify(config.liveDial)!==JSON.stringify(current.liveDial)) {
+            setNuboGuestConfigSnapshot({...current,liveDial:config.liveDial});
+          }
           if (Number.isFinite(config.revision) &&
               (config.revision !== current.revision || config.musicEnabled !== current.musicEnabled ||
                 config.wake201 !== current.wake201 ||

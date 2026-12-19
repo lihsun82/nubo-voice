@@ -2,6 +2,7 @@
 export const NUBO_GUEST_MUSIC_ENABLED = false;
 
 export type NuboGuestRuntimeConfig = {
+  liveDial?: import('./nubo-web-voice').Motif;
   x1Avatar?: import("./nubo-desk-avatar").DeskAvatarSettings;
   revision: number;
   runtimeVersion: string;

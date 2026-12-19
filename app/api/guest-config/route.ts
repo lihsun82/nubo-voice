@@ -36,14 +36,17 @@ export async function GET(request: NextRequest) {
   }
   // The front desk has a signed device without a room, even if its owner
   // is logged in. It must never follow the shared room engine revision.
-  const [config, shared, wake, x1Avatar] = await Promise.all([
+  const [config, shared, deskVoice, x1Avatar] = await Promise.all([
     readGuestConfig(), !device || device.room ? readWebVoice() : null,
-    device?.room === null ? readDeskFaceAutoWakeEnabled().then(async allowed => allowed && (await readWebVoice()).settings.enabled).catch(() => null) : false,
+    device?.room === null ? readDeskFaceAutoWakeEnabled().then(async allowed => allowed ? (await readWebVoice()).settings : false as const).catch(() => null) : false,
     // The signed room pairing also covers Chrome, PWA and older X1 shells.
     // The room below must be enabled before we return anything to the client.
     device && (device.room || request.headers.get("x-nubo-surface") === "x1")
       ? readDeskAvatarSettings().catch(() => deskAvatarDefaults) : undefined,
   ]);
+  const wake=deskVoice && deskVoice.enabled;
+  const motif=(deskVoice || shared?.settings)?.studio?.motif;
+  const liveDial=motif?.enabled && (wake || shared?.settings.enabled) ? motif : undefined;
   const sharedRevision = shared?.revision ?? 0;
   const liveVoice = shared?.settings.enabled ? { model: LIVE_MODEL, ...shared.settings } : null;
   const heartbeat = {
@@ -60,7 +63,7 @@ export async function GET(request: NextRequest) {
     catch { console.warn("[room-device] heartbeat write failed"); }
   }
   if (!device?.room) return NextResponse.json({
-    ...config, roomWakeEnabled: false, runtimeVersion, liveVoice, x1Avatar, room: null, revision: Math.max(config.revision, sharedRevision),
+    ...config, liveDial, roomWakeEnabled: false, runtimeVersion, liveVoice, x1Avatar, room: null, revision: Math.max(config.revision, sharedRevision),
     voiceProfile: config.voiceProfile && resolveNuboVoiceProfile(false, config.voiceProfile),
   }, {
     headers: wake === null ? headers : { ...headers, "X-Nubo-Auto-Wake": wake ? "1" : "0" },
@@ -94,7 +97,7 @@ export async function GET(request: NextRequest) {
     console.warn("[room-device] heartbeat write failed", error);
   }
   return NextResponse.json({
-    ...config,
+    ...config, liveDial,
     ...(pilot ? {wake201:pilot} : {}),
     runtimeVersion,
     liveVoice,

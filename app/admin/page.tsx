@@ -198,7 +198,7 @@ export default function AdminPage() {
 
   return (
     <main id="admin-top" data-nubo-voice-settings="true" style={{ minHeight: "100vh", background: "#091222", color: "#edf5ff", padding: "24px 16px", fontFamily: "system-ui, sans-serif" }}>
-      <div style={{ width: "min(880px, 100%)", margin: "auto", display: "grid", gap: 20 }}>
+      <div style={{ width: "min(880px, 100%)", margin: "auto", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 20 }}>
         <header>
           <h1 style={{ margin: "0 0 8px", fontSize: "clamp(24px, 5vw, 34px)", lineHeight: 1.25, letterSpacing: "-0.02em" }}>AINUBO 管理後台</h1>
           <p style={{ color: "#b7c9e3", margin: 0, lineHeight: 1.6 }}>管理櫃檯與各房 NUBO、智慧裝置、工作及帳號。</p>
@@ -227,7 +227,7 @@ export default function AdminPage() {
             <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
               <a style={{ ...button, color: "#c0fff1", background: "#154448", textDecoration: "none" }} href="/admin/usage">裝置與需求分析</a>
               <a style={{ ...button, color: "#c0fff1", background: "#154448", textDecoration: "none" }} href="/admin/usage/services">語音營運報表</a>
-              <a style={{ ...button, color: "#a7f3e8", background: "#153849", textDecoration: "none" }} href="#web-voice">X1 與網頁語音設定</a>
+              <a style={{ ...button, color: "#a7f3e8", background: "#153849", textDecoration: "none" }} href="#web-voice">語音與旋律設定</a>
               <a style={{ ...button, textDecoration: "none" }} href="#notifications">LINE 群組通知</a>
               <a style={{ ...button, textDecoration: "none" }} href="#wake">客房語音喚醒</a>
               <a style={{ ...button, textDecoration: "none" }} href="#desk-face">智慧迎賓設定</a>
@@ -328,8 +328,8 @@ export default function AdminPage() {
                 <p role="status">{micNotice}</p>
               </details>
             </section>
-            <section id="web-voice" style={{ ...card, scrollMarginTop: 10 }}>
-              <h2 style={{ margin: 0 }}>X1 與網頁語音設定</h2>
+            <section id="web-voice" style={{ ...card, minWidth: 0, gridTemplateColumns: "minmax(0, 1fr)", scrollMarginTop: 10 }}>
+              <h2 style={{ margin: 0 }}>語音與旋律設定</h2>
               <WebVoice />
             </section>
             <section id="voice" style={card}>

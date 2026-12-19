@@ -37,3 +37,42 @@
 .advanced .tuning { gap: 16px; }
 .advanced .tuning label { gap: 3px; }
 .ends { color: #c6d7ef; }
+.panel fieldset { border: 0; padding: 0; min-width: 0; margin: 0; }
+.panel fieldset.tuning { padding: 4px 0 10px; gap: 14px; }
+.heading,.player { display: flex; gap: 12px; align-items: center; }
+.heading { justify-content: space-between; flex-wrap: wrap; }
+.heading small,.advanced summary small { font-size: 13px; color: #b9cbe6; font-weight: 400; }
+.heading span { padding: 6px 12px; border-radius: 40px; font-size: 13px; }
+.synced { background:#193e45; color:#9ef6dc; }
+.pending { background:#473c2a; color:#ffdc93; }
+.grid,.notes { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px 22px; align-items:end; }
+.panel select { text-overflow: ellipsis; }
+.notes { grid-template-columns:repeat(auto-fit,minmax(77px,1fr)); gap:10px; }
+.notes label { font-size:13px; color:#bcd0e9; }
+.notes select { padding:7px; }
+.monitor { background:#102d3e; border:1px solid #2a5867; border-radius:14px; padding:16px; display:grid; gap:14px; }
+.player { flex-wrap:wrap; }
+.player button { width:auto; min-width:165px; }
+.player p { flex:1 1 200px; }
+.panel button.listen { border-color:#86dfd2; color:#aaf4e7; background:#113b43; font-weight:600; }
+.panel .advanced { border-top-color:#384d70; }
+.advanced summary { padding:15px 0; }
+.advanced[open] summary { color:#fff; }
+.panel .advanced+.advanced { margin-top:-12px; }
+.advanced .player { margin:4px 0 13px; }
+.panel .feedback { color:#b5f4ec; }
+.feedback:empty { display:none; }
+.footer { display:grid; gap:12px; border-top:1px solid #384d70; padding-top:16px; }
+.panel button:enabled:hover { filter:brightness(1.12); }
+.panel :focus-visible { outline:2px solid #9ceadd; outline-offset:3px; }
+@media (max-width:620px) {
+  .grid { grid-template-columns:minmax(0,1fr); gap:12px; }
+  .monitor { padding:12px; }
+  .player button { width:100%; }
+  .notes { grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+  .panel label { gap:5px; }
+  .panel .actions button { flex-basis:110px; }
+  .advanced summary small { line-height:1.7; }
+}
+.presets { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+@media (max-width:720px) { .presets { grid-template-columns:minmax(0,1fr); } }
