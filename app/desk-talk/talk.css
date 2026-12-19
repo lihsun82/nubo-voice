@@ -26,3 +26,8 @@
 #desk-talk [data-desk-mic]>span{min-width:112px}
 #desk-talk button:active{transform:scale(.98)}
 @media(max-height:650px){#desk-talk section{margin-top:2px}#desk-talk .transcript{height:56px}}
+
+#desk-talk .timing{font:500 13px/1.6 system-ui,sans-serif;font-variant-numeric:tabular-nums;color:#d7e5d9;margin:-5px 0 10px}
+#desk-talk .transcript{margin:8px 0 10px}
+#desk-talk .end{padding:8px 18px}
+@media(max-height:780px){#desk-talk .portrait{width:min(100%,max(164px,32svh))}#desk-talk section{margin-top:6px}#desk-talk .transcript{height:66px}#desk-talk footer{margin-top:9px}}
