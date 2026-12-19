@@ -5,7 +5,9 @@ import { DeskLipClock, type DeskAvatarFeed } from "@/lib/nubo-v5-timing";
 
 import type { DeskAvatarSettings } from "@/lib/nubo-desk-avatar";
 
+import type { DeskGaze } from "@/lib/nubo-desk-gaze";
 type Props = {
+  gaze?: DeskGaze;
   x1?: boolean;
   legacyAudio?: boolean;
   onChecking: (value:boolean) => void;
@@ -15,7 +17,7 @@ type Props = {
   children: ReactNode;
 };
 
-export function NuboDeskAvatar({ player, feed, children, preferences, onChecking, x1 = false, legacyAudio = false }: Props) {
+export function NuboDeskAvatar({ gaze, player, feed, children, preferences, onChecking, x1 = false, legacyAudio = false }: Props) {
   const frame = useRef<HTMLIFrameElement>(null);
   const failures = useRef(0);
   const [state,setState] = useState<"init"|"loading"|"ready"|"fallback">("init");
@@ -83,7 +85,8 @@ export function NuboDeskAvatar({ player, feed, children, preferences, onChecking
         checking = pending;
         onChecking(checking);
       }
-      port1.postMessage({...pose,mouthSpeed:prefs.mouthSpeed,mouthAmount:prefs.mouthAmount,gestures:prefs.gestures});
+      const target = !x1 && gaze && !document.hidden && pose.mode !== "check" ? gaze.sample(now) : null;
+      port1.postMessage({...pose,...(target ? {target} : {}),mouthSpeed:prefs.mouthSpeed,mouthAmount:prefs.mouthAmount,gestures:prefs.gestures});
     };
     const reset = () => {
       endNearby = undefined;
@@ -193,7 +196,7 @@ export function NuboDeskAvatar({ player, feed, children, preferences, onChecking
       clearTimeout(timeout); cancelAnimationFrame(raf);
       port1.close(); port2.close(); release();
     };
-  },[active,feed,player,preferences,onChecking,x1,legacyAudio]);
+  },[active,feed,player,preferences,onChecking,x1,legacyAudio,gaze]);
   return <>
     {state !== "ready" && (x1
       ? <span style={{display:"grid",placeItems:"center",height:"100%",color:"#c3cfde",fontSize:15}}>

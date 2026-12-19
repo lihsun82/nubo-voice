@@ -4,7 +4,9 @@ import { DeskCallPresence, type FaceWakeGate } from "@/lib/nubo-face-wake-gate";
 import { isDeskAvatarSettings, type DeskAvatarSettings } from "@/lib/nubo-desk-avatar";
 import { isDeskMicMode, type DeskMicMode, type DeskFace } from "@/lib/nubo-desk-speech";
 import type { DeskMicrophone } from "@/lib/nubo-desk-microphone";
+import type { DeskGaze } from "@/lib/nubo-desk-gaze";
 type Props = {
+  gaze?: DeskGaze;
   gate: FaceWakeGate;
   onSuppressed: () => void;
   mic: React.RefObject<DeskMicrophone | null>;
@@ -25,7 +27,7 @@ type Runtime = {
   inFlight: boolean;
   lastVideoTime: number;
 };
-export function NuboDeskFaceWake({ gate, onSuppressed, enabled, busy, manualHangups, onWake, onLeave, preferences, mic, nextMode }: Props) {
+export function NuboDeskFaceWake({ gaze, gate, onSuppressed, enabled, busy, manualHangups, onWake, onLeave, preferences, mic, nextMode }: Props) {
   const video = useRef<HTMLVideoElement>(null);
   const attempt = useRef(0);
   const arming = useRef(false);
@@ -58,6 +60,7 @@ export function NuboDeskFaceWake({ gate, onSuppressed, enabled, busy, manualHang
   }, [busy]);
   useEffect(() => { wakeRef.current = onWake; }, [onWake]);
   const stop = useCallback(() => {
+    gaze?.clear();
     hangUp();
     attempt.current++;
     arming.current = false;
@@ -74,7 +77,7 @@ export function NuboDeskFaceWake({ gate, onSuppressed, enabled, busy, manualHang
       video.current.pause();
       video.current.srcObject = null;
     }
-  }, [hangUp]);
+  }, [hangUp,gaze]);
   useEffect(() => {
     if (!enabled || !busy) return;
     // Independent of frame delivery, including a frozen video or worker.
@@ -193,6 +196,7 @@ export function NuboDeskFaceWake({ gate, onSuppressed, enabled, busy, manualHang
           current.inFlight = false;
           const faces = Array.isArray(data.faces) ? data.faces as DeskFace[] : [];
           if (ending.current) return;
+          if (!document.hidden) gaze?.observe(faces, data.t, performance.now());
           if (busyRef.current) {
             const now = performance.now();
             const guest = mic.current?.speech.observe(faces, data.t, now);
@@ -222,7 +226,7 @@ export function NuboDeskFaceWake({ gate, onSuppressed, enabled, busy, manualHang
       }
       stop();
     }
-  }, [enabled, stop, mic, nextMode, gate, onSuppressed]);
+  }, [enabled, stop, mic, nextMode, gate, onSuppressed, gaze]);
   useEffect(() => {
     if (!enabled) { stop(); return; }
     let revision = 0;

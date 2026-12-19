@@ -1,3 +1,4 @@
+import { createPublicCheck } from "./nubo-live-public-check";
 import { monitorLivePlayback, type VoiceGap } from "./nubo-live-playback";
 import { openInstantAudio, type InstantAudio, type OpeningMode } from "./nubo-instant-opening";
 import { playLiveDial } from "./nubo-call-tones";
@@ -92,7 +93,19 @@ export function startLiveCall(call: LiveCall) {
   const captionIds = new Set<string>();
   const connectionError = "語音連線中斷，請重新撥打。";
 
+  let factSequence = 0;
+  const checks = createPublicCheck(async question => {
+    if (!ready || ended || closing) return;
+    inFlight++;
+    try { return await call.execute("research_now", {question}, "public_check_"+ ++factSequence); }
+    finally { inFlight--; lastActivity=Date.now(); }
+  }, content => {
+    if (ready && !ended && !closing) send({type:"session.commentary.append", delegation_id:null,
+      event_id:"fact_result_"+ ++factSequence, content});
+  });
+
   function silence() {
+    checks.close();
     opening?.stop();
     meter?.stop();
     meter = undefined;
@@ -144,7 +157,11 @@ export function startLiveCall(call: LiveCall) {
     try {
       const args = JSON.parse(item.arguments);
       if (args && typeof args === "object" && !Array.isArray(args)) {
-        const result = await call.execute(item.name, args, id);
+        const search=item.name==="research_now" && typeof args.question==="string" && Object.keys(args).length===1;
+        if (!search && item.name!=="get_current_time") checks.cancel();
+        const result = search
+          ? await checks.request(args.question, question=>call.execute(item.name,{question},id))
+          : await call.execute(item.name, args, id);
         if (result !== undefined) output = JSON.stringify(result);
       }
     } catch { /* Keep private tool errors out of the call. */ }
@@ -243,7 +260,7 @@ export function startLiveCall(call: LiveCall) {
       } else if (event?.type === "error" || event?.type === "session.error") {
         // Optional silent context must never tear down a healthy primary call.
         if (event.type === "error" && typeof event.error?.client_event_id === "string" &&
-            event.error.client_event_id.startsWith("language_cue_")) return;
+            /^(language_cue_|fact_result_)/.test(event.error.client_event_id)) return;
         finish("語音服務暫時無法使用。", true);
       } else if (ready && (event?.type === "session.input_transcript.delta" ||
                    event?.type === "session.output_transcript.delta") && typeof event.delta === "string" && event.delta) {
@@ -255,7 +272,10 @@ export function startLiveCall(call: LiveCall) {
         lastActivity = Date.now();
         if (event.delta.trim()) opening?.interrupt();
         if (event.type === "session.input_transcript.delta" && event.delta.trim()) heardGuest = true;
-        if (event.type === "session.output_transcript.delta") meter?.caption();
+        if (event.type === "session.output_transcript.delta") {
+          meter?.caption();
+          if (event.delta.trim()) checks.output();
+        } else checks.input(event.delta, event.start_ms, event.end_ms);
         call.caption(event.type === "session.input_transcript.delta" ? "guest" : "assistant", event.delta, event.start_ms, event.end_ms);
       } else if (ready && event?.type === "response.event") {
         lastActivity = Date.now();

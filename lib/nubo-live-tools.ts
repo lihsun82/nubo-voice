@@ -41,7 +41,7 @@ export function webVoiceTools(room: { lightEnabled: boolean; weatherEnabled: boo
       language: { type: "string", enum: ["zh-TW", "en", "ja", "ko", "vi", "id", "th", "zh-CN"] },
     }, ["language"]),
     tool("search_nearby", "每次詢問周邊美食都查地圖並列出店家。附近指台中市北區一中商圈。query 傳餐飲種類或美食餐廳，保留飲食偏好。", { query: text, location: text }, ["query"]),
-    tool("research_now", "國內外即時情報與趨勢查證工具。凡詢問目前／最近發生的國際與台灣事件、世界局勢、政治經濟、政府政策、公司人事、產業鏈、AI與科技、半導體、能源、金融、醫療、旅遊文化，或任何產業的趨勢、走向、前景與近期變化，都必須使用；即使沒有說「最新」或「幫我搜尋」也要查。台語與口語先正規化成標準搜尋詞，保留地名、人物、公司與時間。查證官方／原始資料及可靠媒體，趨勢盡量交叉核對兩個獨立來源；區分事實與推論，不可用模型記憶猜測。", { question: text }, ["question"]),
+    tool("research_now", "查公開事實。職位、人事、選舉、指定年月與追問，即使只有「明年一月台中市長」也要先查。把前文和更正合併成可獨立搜尋的問題，不得以現任替代指定時間。凡詢問目前／最近發生的國際與台灣事件、世界局勢、政治經濟、政府政策、公司人事、產業鏈、AI與科技、半導體、能源、金融、醫療、旅遊文化，或任何產業的趨勢、走向、前景與近期變化，都必須使用；即使沒有說「最新」或「幫我搜尋」也要查。台語與口語先正規化成標準搜尋詞，保留地名、人物、公司與時間。查證官方／原始資料及可靠媒體，趨勢盡量交叉核對兩個獨立來源；區分事實與推論，不可用模型記憶猜測。", { question: text }, ["question"]),
     tool("travel_plan", "依旅客資料規劃行程。", { origin: text, destination: text, departureDate: text,
       returnDate: text, travelers: number, budget: text, preferences: text },
       ["origin", "destination", "departureDate", "returnDate", "travelers", "budget"]),
