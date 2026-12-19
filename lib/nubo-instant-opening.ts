@@ -4,7 +4,7 @@ import { NUBO_KIOSK_GREETINGS, type NuboKioskLanguage } from "./nubo-kiosk-langu
 export type OpeningMode = "local" | "guest" | "cloud";
 type Options = {
   language: NuboKioskLanguage;
-  short: boolean;
+  roomCall: boolean;
   liveWelcome?: boolean;
   selectedLanguage?: boolean;
   autoWake: boolean;
@@ -37,7 +37,7 @@ export function preloadInstantAudio(language:NuboKioskLanguage) {
 
 export async function openInstantAudio(audio:InstantAudio, outgoing:MediaStream, options:Options) {
   const {ctx, moduleReady} = audio;
-  const {signal, autoWake, language, short} = options;
+  const {signal, autoWake, language, roomCall} = options;
   let stopped=false, voiced=false, armed=false, playing=false;
   let armTime=0, frame=0;
   let input:MediaStreamAudioSourceNode|undefined;
@@ -48,8 +48,8 @@ export async function openInstantAudio(audio:InstantAudio, outgoing:MediaStream,
   let buffer:AudioBuffer|undefined;
   // Face wake shares the Live voice and output track with every later turn.
   // Keep the input worklet for speech that starts during WebRTC negotiation.
-  // The old clips start with Hello. Keep the room speech check even when skipping a clip.
-  if (!options.liveWelcome && !options.selectedLanguage && language !== "nan") {
+  // Room calls use the same remote track for the welcome and conversation.
+  if (!roomCall && !options.liveWelcome && !options.selectedLanguage && language !== "nan") {
     void preloadInstantAudio(language).then(clip=>{ if(!stopped) buffer=clip; },()=>{});
   }
   function stopSound() {
@@ -102,8 +102,8 @@ export async function openInstantAudio(audio:InstantAudio, outgoing:MediaStream,
       const samples=new Float32Array(meter.fftSize);
       source.connect(meter);
       source.onended=stopSound;
-      const duration=short ? .74 : buffer.duration;
-      const label=short ? "Hello" : NUBO_KIOSK_GREETINGS[language];
+      const duration=buffer.duration;
+      const label=NUBO_KIOSK_GREETINGS[language];
       playing=true;
       meter.connect(ctx.destination);
       const started=ctx.currentTime;
@@ -152,6 +152,9 @@ export async function openInstantAudio(audio:InstantAudio, outgoing:MediaStream,
       interrupt:stopSound,
       accepted:()=>bridge?.port.postMessage("ready"),
       async select():Promise<OpeningMode> {
+        // A short burst of energy is not a confirmed guest turn. Keep the
+        // wake buffer intact and let Live yield to an actual request.
+        if(roomCall) return "cloud";
         // Never start a recording on a face-triggered call, including cold
         // starts. Keep the guest-first path when speech is already buffered.
         if(options.liveWelcome) return voiced ? "guest" : "cloud";

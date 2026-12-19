@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { roomLightBridge } from "@/lib/nubo-live-light";
 import { pilotHealth } from "@/lib/nubo-wake-meter";
 import {
   getNuboGuestConfigSnapshot,
@@ -173,6 +174,7 @@ export function NuboGuestConfigRuntime({ wakeEnabled = false, authorized = false
           signal: request.signal,
           headers: {
             ...hints,
+            ...(probe && x1 ? {"X-Nubo-Light-Bridge":roomLightBridge()} : {}),
             ...(document.querySelector('[data-instant-response="2.2"]') ? {"X-Nubo-Instant":"2.2"} : {}),
             ...(probe ? {"X-Nubo-Wake-Health":pilotHealth(probe.getAttribute("data-wake-201"),probe.dataset.roomWake)} : {}),
             "X-Nubo-Phase":readVisibleVoicePhase(voicePhase),

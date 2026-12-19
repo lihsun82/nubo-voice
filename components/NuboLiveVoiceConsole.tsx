@@ -22,6 +22,7 @@ import { languageClock } from "@/lib/nubo-live-playback";
 import { startLiveCall } from "@/lib/nubo-live-connection";
 import { roomHasMusic, roomYouTube } from "@/lib/nubo-room-youtube";
 import { roomMusicTurn } from "@/lib/nubo-room-music-turn";
+import { executeRoomLight } from "@/lib/nubo-live-light";
 import { webVoiceTools } from "@/lib/nubo-live-tools";
 import { notifyNuboVoicePhase, syncNuboLivePlaybackPhase } from "@/lib/nubo-voice-phase";
 import { loadGuestBookingLink, useGuestBookingPage } from "@/lib/use-guest-booking-page";
@@ -71,8 +72,8 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
     };
   }, [paired]);
   useEffect(() => {
-    if (paired && preference === "auto") void preloadInstantAudio(voiceLanguage).catch(()=>{});
-  }, [paired,voiceLanguage,preference]);
+    if (isDesk && preference === "auto") void preloadInstantAudio(voiceLanguage).catch(()=>{});
+  }, [isDesk,voiceLanguage,preference]);
   const active = useRef<(() => void) | null>(null);
   const liveCall = useRef<ReturnType<typeof startLiveCall> | null>(null);
   const browsing = useRef(false);
@@ -273,7 +274,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
           return { ok: true, shown: true, floor };
         }
         if (name === "open_mobile_app" && args.app !== "maps") return { ok: false };
-        if (name === "google_home_light" && args.action !== "on" && args.action !== "off") return { ok: false };
+        if (name === "google_home_light") return executeRoomLight(!!current?.lightEnabled, args);
         if (name === "guest_service_alert" || name === "notify_arrival_intent") {
           if (name === "guest_service_alert" && room) args = { ...args, roomNumber: room };
           const receipt = staffTool(name, args);

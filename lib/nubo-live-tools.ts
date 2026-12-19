@@ -60,7 +60,7 @@ export function webVoiceTools(room: { lightEnabled: boolean; weatherEnabled: boo
       tool("control_youtube", "控制本房 YouTube。繼續播放音樂、接著播用 resume（原曲原位置）。換一首、換歌、下一首用 next。暫停用 pause，停止用 stop。續播或換歌成功後簡短確認。",
         { action: { type: "string", enum: ["pause", "resume", "next", "stop"] } }, ["action"]),
     ] : []),
-    ...(room?.lightEnabled ? [tool("google_home_light", "僅控制本房已綁定的燈。", {
+    ...(room?.lightEnabled ? [tool("google_home_light", "只在旅客明確要求時控制本房已綁定的燈。開燈用 on，關燈用 off。每次只執行一次，等待結果。", {
       action: { type: "string", enum: ["on", "off"] },
     }, ["action"])] : []),
   ];

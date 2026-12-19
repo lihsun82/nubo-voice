@@ -18,6 +18,9 @@ import { readDeskFaceAutoWakeEnabled } from "@/lib/nubo-desk-face-settings";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+// The existing 201 pilot reports capability changes only. No device,
+// Google Home names, room targets or voice content in diagnostic logs.
+let lastPilotLight = "";
 export async function GET(request: NextRequest) {
   const runtimeVersion = getNuboRuntimeVersion();
   const headers: Record<string,string> = {
@@ -69,6 +72,15 @@ export async function GET(request: NextRequest) {
     });
   }
   const pilot = config.roomWakeEnabled && liveVoice ? await levelForRoom(device.room) : undefined;
+  if (pilot && device.room === "201" && request.headers.get("x-nubo-surface") === "x1") {
+    const value = request.headers.get("x-nubo-light-bridge") ?? "";
+    const bridge = ["bound","unbound","unavailable","missing","web"].includes(value) ? value : "unknown";
+    const status = `enabled=${room.lightEnabled} bridge=${bridge}`;
+    if (lastPilotLight !== status) {
+      lastPilotLight = status;
+      console.info("[room-light-pilot]", status);
+    }
+  }
   noteHealth(device.room, headers["X-Nubo-Stats"], pilot ? request.headers.get("x-nubo-wake-health") : null);
   try {
     await recordRoomDeviceHeartbeat({

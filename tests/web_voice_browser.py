@@ -329,7 +329,7 @@ def run(browser, directory):
     assert not page.evaluate("!!window.localMic")
     assert not (directory/"settings").exists()
     for client in (page, guest):
-        assert "2.01.3V" in client.locator(".nubo-release-entry").inner_text()
+        assert "2.01.4V" in client.locator(".nubo-release-entry").inner_text()
     def pick(client,code):
         client.locator(".nubo-kiosk-language > button").click()
         menu=client.locator("#nubo-kiosk-language-options")
@@ -368,8 +368,9 @@ def run(browser, directory):
     assert all(v in session["instructions"] for v in ["1.09","音高 22","明亮度 3","頓挫感 56","NUBO"])
     assert "說話風格微調" not in session["instructions"]
     assert session["store"] is False and "welcome ONLY" in session["instructions"]
-    assert "input" not in session and session["wake_policy"]=={"type":"speech"}
-    assert "裝置已處理開場" in session["instructions"]
+    assert "wake_policy" not in session and len(session["input"])==1
+    assert "<say>您好，歡迎來到新寶智慧酒店，我是您的智慧管家 NUBO，請問需要什麼服務呢？</say>" in session["input"][0]["content"][0]["text"]
+    assert "裝置已處理開場" not in session["instructions"]
     assert "session.instructions.append" not in session["client"]["data_channel"]["allowed_client_events"]
     for _ in range(60):
         if (directory/"side_ready").exists(): break

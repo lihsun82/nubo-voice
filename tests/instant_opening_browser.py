@@ -134,8 +134,11 @@ def run(b,root):
         peer=b.new_page()
         peer.goto(BASE+'/api/admin/session')
         offers=[]
+        offer_ms=[]
         def answer(route):
             assert route.request.headers.get("x-nubo-desk-speaker")==("live-v2" if not room else None)
+            if room and scenario=="bench":
+                offer_ms.append(page.evaluate("performance.now()-hit"))
             offers.append(route.request.headers.get("x-nubo-opening","cloud"))
             if scenario=='cancel':
                 (root/'answer').write_text("v=0\r\n")
@@ -190,26 +193,26 @@ def run(b,root):
                 assert peer.evaluate("seq")==[470,940,1410],peer.evaluate("seq")
             timing=page.locator('[data-nubo-timing]').inner_text()
             plays=page.evaluate("plays")
-            mode="guest" if scenario=='speech' else "cloud" if not room or scenario in ['missing','unsupported'] else "local"
-            assert offers==[mode],(room,scenario,offers,plays,timing,errors)
-            assert json.loads((root/'mode').read_text())==([None,True] if mode=="cloud" else ["speech",False])
-            if mode=="local":
-                assert len(plays)==1 and (plays[0]['duration']<1 if room else plays[0]['duration']>4)
-                assert "本機問候 " in timing,timing
-                measured=int(timing.split("本機問候 ")[1].split()[0])
-                if scenario!="bench": assert 0<measured<500,timing
-            else: assert not plays,plays
+            assert offers==["cloud"],(room,scenario,offers,plays,timing,errors)
+            assert json.loads((root/'mode').read_text())==[None,True]
+            assert not plays,plays
+            if room:
+                model,voice,message=json.loads((root/'welcome').read_text())
+                assert (model,voice)==('gpt-live-1.1','gleam')
+                assert '<say>您好，歡迎來到新寶智慧酒店，我是您的智慧管家 NUBO，請問需要什麼服務呢？</say>' in message
+                assert '本機問候' not in timing
             print("PASS",room or "desk",scenario,offers[0],timing,peer.evaluate("seq"))
             page.locator('.nubo-phone-button').click()
             page.wait_for_function("closes===1")
         assert not errors,errors
         peer.close();page.close()
-        if scenario=="bench": return measured if room else int(timing.split("接通 ")[1].split()[0])
+        if scenario=="bench": return offer_ms[0] if room else int(timing.split("接通 ")[1].split()[0])
     if os.getenv("INSTANT_BENCH"):
         room = None if os.environ["INSTANT_BENCH"]=="desk" else "201"
         times=[sample(room,"bench") for _ in range(20)]
         print("BENCH",room,statistics.median(times),sorted(times)[17],max(times))
         assert min(times)>0
+        # Measure time to the outgoing Live request for rooms, without the simulated provider delay.
         if room: assert sorted(times)[17]<=500
         return
     for case in ('handoff','interrupt','reject','missing'):
