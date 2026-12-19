@@ -1,0 +1,20 @@
+#r2{position:fixed;inset:0;z-index:9999;overflow:auto;background:radial-gradient(ellipse at top,#28453c,#0a1916 80%);color:#f4f8f1;font:15px/1.55 system-ui,sans-serif;display:flex;align-items:safe center;justify-content:center;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);color-scheme:dark}
+#r2 *{box-sizing:border-box}
+#r2 article{width:min(100%,460px);background:linear-gradient(#19372f,#102521 68%);border-radius:26px;overflow:hidden}
+#r2 header{height:62px;display:flex;align-items:center;justify-content:space-between;padding:0 6%;letter-spacing:1px;font-size:13px;color:#dceee1}
+#r2 b{letter-spacing:3px;color:#f2e7d0;font:600 19px Arial}#r2 small{color:#d7c194;font-size:13px}
+#r2 .portrait{position:relative;width:min(100%,max(285px,53svh));aspect-ratio:1;margin:auto;touch-action:none;user-select:none}
+#r2 .portrait:before{content:"";position:absolute;inset:1% 8% -1%;border-radius:50% 50% 0 0/42% 42% 0 0;border:1px solid #e4dbc7a8;background:radial-gradient(ellipse at 45% 34%,#d9dcc6,#8fae9d 50%,#386458)}
+#r2 iframe{position:absolute;inset:3% 0 auto;width:100%;height:100%;border:none;pointer-events:none;background:transparent}
+#r2 .portrait:after{content:"";position:absolute;inset:65% 0 -4%;background:linear-gradient(#10252100,#102521 90%)}
+#r2 .pad{position:absolute;top:5%;right:5%;width:14%;aspect-ratio:1;border-radius:10px;background:#132923b3;border:1px solid #c5dbc855}
+#r2 .pad>div{position:absolute;width:9px;height:9px;transform:translate(-50%,-50%);border-radius:50%;background:#dbffe9;box-shadow:0 0 0 4px #b3edce44}
+#r2 section{position:relative;padding:0 5.5% 18px;text-align:center;margin-top:-16px;background:linear-gradient(transparent,#102521 16%)}
+#r2 h1{font-size:23px;letter-spacing:1px;margin:0;color:inherit}
+#r2 p{font-size:13px;min-height:24px;color:#d1dfd8;margin:6px 0 11px}
+#r2 fieldset{padding:0;margin:10px 0;border:none;display:flex;gap:6px}
+#r2 button{flex:1;min-height:46px;border:1px solid #58776c;background:#112a24;color:#e0efe6;border-radius:13px;font-size:14px;cursor:pointer;padding:2px;white-space:nowrap}
+#r2 button[aria-pressed=true]{background:#325b4e;color:#fff}
+#r2 .primary{background:#bfe7d0;color:#142722;font-weight:600}#r2 button:disabled{opacity:.6}
+#r2 footer{font-size:12px;color:#acc8bb;text-align:center;margin-top:14px}
+@media(max-width:470px){#r2 article{border-radius:0}#r2 header{height:52px}}

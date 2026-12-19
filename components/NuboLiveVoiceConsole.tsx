@@ -2,6 +2,7 @@
 import { trackStaffTurn, staffTool } from "@/lib/nubo-staff-client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { DeskGaze } from "@/lib/nubo-desk-gaze";
 import { DeskMicrophone } from "@/lib/nubo-desk-microphone";
 import { DeskSpeech, type DeskFace, type DeskMicMode, type GateStatus } from "@/lib/nubo-desk-speech";
 import { NuboDeskMicControl } from "@/components/NuboDeskMicControl";
@@ -57,6 +58,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
   const [micStatus, setMicStatus] = useState<GateStatus>("waiting");
   const manualDeskEnd = useRef(false);
   const [deskHangups, setDeskHangups] = useState(0);
+  const [gaze] = useState(() => new DeskGaze());
   const [deskGate] = useState(() => new FaceWakeGate());
   const isDesk = deskFaceAutoWakeEnabled && room === null;
   const instant = useRef<InstantAudio | undefined>(undefined);
@@ -356,13 +358,13 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
   }
 
   return <div data-nubo-web-call="live" data-instant-response={paired ? "2.2" : undefined} style={{ display: "contents" }}>
-    {deskFaceAutoWakeEnabled && room === null && <NuboDeskFaceWake enabled gate={deskGate}
+    {deskFaceAutoWakeEnabled && room === null && <NuboDeskFaceWake enabled gate={deskGate} gaze={gaze}
       onSuppressed={recordDeskSuppression} manualHangups={deskHangups} preferences={preferences}
       busy={state !== "idle" && state !== "error"} onLeave={() => active.current?.()} mic={mic} nextMode={nextMode}
       onWake={faces => toggle(getNuboKioskLanguage().voiceLanguage, true, faces)} />}
     <NuboConciergeKiosk deskMic={state === "connected" && mic.current ? <NuboDeskMicControl input={mic.current} status={micStatus} /> : null}
       x1Live={room !== null ? {player:audio,feed:avatar} : undefined}
-      deskAvatar={isDesk ? {player:audio,feed:avatar,preferences} : undefined} state={state} transcript={transcript} guestCaption={guestCaption} callError={error} canCancelDial
+      deskAvatar={isDesk ? {player:audio,feed:avatar,preferences,gaze} : undefined} state={state} transcript={transcript} guestCaption={guestCaption} callError={error} canCancelDial
       onLanguageChange={choice => liveCall.current?.chooseLanguage(choice) ?? Promise.resolve(false)}
       onMusicHangup={() => active.current?.()}
       onRoomWake={room ? takeMic => toggle(getNuboKioskLanguage().voiceLanguage,true,[],true,takeMic) : undefined}
