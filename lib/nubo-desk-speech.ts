@@ -1,3 +1,4 @@
+import { deskVisitor } from "./nubo-face-wake-gate.ts";
 import type { FacePresence } from "./nubo-face-wake-gate.ts";
 
 export const deskMicModes = ["normal","smart","strict"] as const;
@@ -15,137 +16,155 @@ function valid(f:DeskFace) {
     f.cy>=0 && f.cy<=1 && f.width>=.10 && f.height>=.12;
 }
 const distance = (a:DeskFace,b:DeskFace) => Math.hypot(a.cx-b.cx,a.cy-b.cy);
-const rank = (f:DeskFace) => Math.abs(f.cx-.5)+.35*Math.abs(f.cy-.46)-.25*Math.min(.48,f.width);
+const score=(f:DeskFace,target:DeskFace)=>distance(f,target)+.09*Math.abs(Math.log(f.width/target.width));
+const usable=(f:DeskFace)=>Number.isFinite(f.gap) && f.gap!>=0 && f.gap!<=1.25;
 
-// Track only the position that greeted the guest. Never select by loudness or
-// hand a call to another visible face when the original speaker disappears.
+// A call has one spatial anchor. Only short-lived boxes and aperture values
+// are needed. Do not identify visitors or hand a call to the loudest face.
 export class DeskSpeech {
-  readonly mode: GuardMode;
-  private anchor: DeskFace | undefined;
-  private target: DeskFace | undefined;
-  private lastFrame = -Infinity;
-  private seen = -Infinity;
-  private previous: number | undefined;
-  private lastMove = -Infinity;
-  private smallMove = -Infinity;
-  private smallConfirmed = -Infinity;
-  private lastVoice = -Infinity;
-  private confirmed = -Infinity;
-  private heldUntil = -Infinity;
-  private down = false;
-  private floor = .002;
-  private other: DeskFace | undefined;
-  private competing = -Infinity;
-  private landmarks = false;
-  private canHold = false;
+  readonly mode:GuardMode;
+  private anchor?:DeskFace;
+  private target?:DeskFace;
+  private lastFrame=-Infinity;
+  private seen=-Infinity;
+  private previous?:number;
+  private lastMove=-Infinity;
+  private firstMove=-Infinity;
+  private confirmed=-Infinity;
+  private lastVoice=-Infinity;
+  private voicedFrom=-Infinity;
+  private authorized=-Infinity;
+  private onset=-Infinity;
+  private previousLevel=0;
+  private heldUntil=-Infinity;
+  private down=false;
+  private floor=.002;
+  private others:DeskFace[]=[];
+  private competing=-Infinity;
+  private landmarks=false;
+  private canHold=false;
+  private cutoff=-Infinity;
 
   constructor(mode: GuardMode, initial:DeskFace[] = []) {
     this.mode=mode;
     this.pick(initial);
   }
-
   private pick(faces:DeskFace[]) {
-    const list=faces.filter(f=>valid(f)&&f.width>=.16&&f.height>=.18&&
-      Math.abs(f.cx-.5)<=.32&&f.cy>=.12&&f.cy<=.9).sort((a,b)=>rank(a)-rank(b));
-    if (!list.length || (list.length>1 && rank(list[1])-rank(list[0])<.035)) return;
-    this.anchor=this.target={...list[0],gap:undefined};
+    const chosen=deskVisitor(faces);
+    if(!chosen)return;
+    this.anchor=this.target={...chosen,gap:undefined};
+    this.others=faces.filter(f=>f!==chosen && valid(f));
   }
-
   private clearMotion() {
     this.previous=undefined;
-    this.smallMove=this.smallConfirmed=-Infinity;
-    this.lastMove=this.confirmed=this.lastVoice=-Infinity;
+    this.firstMove=this.lastMove=this.confirmed=this.authorized=-Infinity;
+    this.cutoff=-Infinity;
   }
-
   private lost() {
     this.clearMotion();
     this.seen=this.heldUntil=-Infinity;
     this.canHold=false;
-    this.other=undefined;
     return null;
   }
-
-  // Returns just the matching guest for the configured absence timer.
   observe(faces:DeskFace[], captured:number, now:number):DeskFace|null {
-    if (!Number.isFinite(captured)||captured>now+10||captured<=this.lastFrame) return this.lost();
-    if (now-captured>500) {
-      // A delayed frame may not authorize audio. A held button can resume
-      // only on a fresh match; an actual missing face cancels the press.
-      this.clearMotion();
-      this.canHold=false;
-      return null;
-    }
+    if (!Number.isFinite(captured)||!Number.isFinite(now)||captured>now+10||
+        captured<=this.lastFrame||now-captured>300) return this.lost();
     const dt=captured-this.lastFrame;
     this.lastFrame=captured;
-    if (!this.target) this.pick(faces);
+    if(!this.target)this.pick(faces);
     const target=this.target,anchor=this.anchor;
-    if (!target || !anchor) return this.lost();
-    const match = (f:DeskFace)=>distance(f,target)+.09*Math.abs(Math.log(f.width/target.width));
-    const possible=faces.filter(f=>valid(f)&&distance(f,anchor)<Math.min(.32,.15+anchor.width*.55)&&
-      f.width/anchor.width>.50 && f.width/anchor.width<1.95 &&
-      match(f)<=Math.max(.09,Math.min(.21,target.width*.56))).sort((a,b)=>match(a)-match(b));
-    if (!possible.length || (possible[1]&&match(possible[1])-match(possible[0])<.055)) return this.lost();
-    const face=possible[0];
+    if(!target||!anchor)return this.lost();
+    const list=faces.filter(valid);
+    const nearby=list.filter(f=>distance(f,anchor)<Math.min(.30,.13+anchor.width*.5) &&
+        f.width/anchor.width>.56 && f.width/anchor.width<1.8 &&
+        score(f,target)<=Math.max(.067,Math.min(.115,target.width*.31)))
+      .sort((a,b)=>score(a,target)-score(b,target));
+    const face=nearby[0];
+    // Never promote the companion after a crossing, detector reordering or
+    // brief occlusion. Reacquire only next to the last reliable position.
+    if(!face || (nearby[1]&&score(nearby[1],target)-score(face,target)<.055) ||
+       (this.seen===-Infinity && score(face,target)>.075) ||
+       this.others.some(o=>score(face,o)<score(face,target)+.02))return this.lost();
+
+    const strict=this.mode==="strict";
+    const other=list.filter(f=>f!==face);
+    const conflict=other.length>1 || other.some(f=>{
+      if(distance(face,f)<Math.max(.10,(face.width+f.width)*.29))return true;
+      if(!usable(f))return strict;
+      const prior=this.others.find(o=>distance(o,f)<.12);
+      if(!prior||!usable(prior))return f.gap!>.062;
+      return Math.abs(f.gap!-prior.gap!)>=(strict ? .025:.032) && Math.max(f.gap!,prior.gap!)>.043;
+    });
+    this.others=other;
     this.target=face;
     this.seen=captured;
-    if (dt>520) this.clearMotion();
-    const other=faces.find(f=>f!==face&&valid(f));
-    if (other && this.other && distance(other,this.other)<.13 &&
-        Math.abs((other.gap??NaN)-(this.other.gap??NaN))>.04) this.competing=now;
-    this.other=other;
     this.canHold=true;
-    this.landmarks = Number.isFinite(face.gap) && face.gap!>=0 && face.gap!<=1.25;
-    if (!this.landmarks) { this.clearMotion(); return face; }
-    const gap=face.gap!;
-    const strict=this.mode==="strict";
-    const motion=this.previous!==undefined && Math.abs(gap-this.previous)>=(strict ? .042:.029)
-      && Math.max(this.previous,gap)>=(strict ? .07:.05);
-    // Short greetings can have several small movements rather than one large
-    // one. Require a single tracked face, two fresh movements and clear audio.
-    // Do not relax strict mode, competing faces, static frames or lost tracking.
-    if (strict || other || now-this.competing<400 || dt>240) {
-      this.smallMove=this.smallConfirmed=-Infinity;
-    } else if (this.previous!==undefined && Math.abs(gap-this.previous)>=.0075 &&
-               Math.max(gap,this.previous)>=.038) {
-      if (captured-this.smallMove<=210) this.smallConfirmed=captured;
-      this.smallMove=captured;
+    this.landmarks=usable(face);
+    if(conflict)this.competing=now;
+    if(!this.landmarks || conflict || now-this.competing<(strict?300:190)) {
+      this.clearMotion();
+      if(this.landmarks && !conflict)this.previous=face.gap;
+      return face;
     }
+    if(dt>260 || dt<22)this.clearMotion();
+    const gap=face.gap!;
+    const prev=this.previous;
     this.previous=gap;
-    if (motion) {
-      const repeat=captured-this.lastMove<=395;
+    if(prev===undefined)return face;
+    const delta=Math.abs(gap-prev);
+    // Reject landmark jitter, including low-amplitude alternation on a
+    // stationary mouth. Multiple visitors always require repeat evidence.
+    const motion=delta>=(strict ? .038:.026) && Math.max(prev,gap)>=(strict ? .075:.055);
+    if(motion){
+      const repeat=captured-this.lastMove<=260;
+      if(!repeat)this.firstMove=captured;
       this.lastMove=captured;
-      // Strict mode needs two recent movements and a quiet secondary face.
-      if (!strict || (repeat && now-this.competing>360)) this.confirmed=captured;
+      if(repeat || (!strict&&!other.length&&delta>=.065))this.confirmed=captured;
     }
     return face;
   }
 
-  // An open gate can include a short tail. Only a fresh voice sample
-  // should extend the interrupt clock.
-  voiceNow(now:number) { return this.canHold && now===this.lastVoice; }
+  // Earliest capture time that may leave the delayed microphone path.
+  admittedFrom() { return this.cutoff; }
+  voiceNow(now:number) { return this.canHold && this.lastVoice===now && this.authorized===now; }
 
   press(down:boolean,now:number) {
-    if (down && !this.down && this.mode==="smart" && this.target && now-this.seen<850) {
+    if(down && !this.down && this.mode==="smart" && this.target && now-this.seen<400) {
       this.heldUntil=now+12000;
+      this.clearMotion();
     }
-    if (!down) this.heldUntil=-Infinity;
+    if(!down)this.heldUntil=-Infinity;
     this.down=down;
   }
 
   sample(rms:number,now:number):GateStatus {
     const strict=this.mode==="strict";
-    if (!this.canHold) return "waiting";
-    if (!strict && this.down && now<this.heldUntil && now-this.seen<680) return "held";
-    if (now-this.seen>(strict?360:480)) return "waiting";
-    if (!this.landmarks) return "unavailable";
-    if (!Number.isFinite(rms)||rms<0) return "ready";
+    if(!Number.isFinite(now)||!this.canHold||now-this.seen>260)return "waiting";
+    if(!strict && this.down && now<this.heldUntil)return "held";
+    if(!this.landmarks)return "unavailable";
+    const blocked=now-this.competing<(strict?300:190);
+    if(!Number.isFinite(rms)||rms<0)return blocked?"ambiguous":"ready";
     const threshold=Math.max(strict ? .009:.006,Math.min(.032,this.floor*(strict?3.4:2.4)));
-    if (rms<threshold) this.floor=.97*this.floor+.03*rms;
-    else this.lastVoice=now;
-    if (strict && now-this.competing<360) return "ambiguous";
-    if (!strict && !this.other && now-this.smallConfirmed<210 &&
-        rms>=Math.max(.012,threshold*1.35)) return "passing";
-    if (now-this.confirmed < (strict?225:345) && now-this.lastVoice<135) return "passing";
-    return "ready";
+    const voice=rms>=threshold;
+    if(voice) {
+      if(now-this.lastVoice>75) this.voicedFrom=this.onset=now;
+      else if(rms>this.previousLevel*1.65 && rms>threshold*1.35)this.onset=now;
+      this.lastVoice=now;
+    } else {
+      this.floor=.97*this.floor+.03*rms;
+    }
+    this.previousLevel=rms;
+    if(blocked)return "ambiguous";
+    if(!voice || now-this.confirmed>(strict?135:170))return "ready";
+
+    // A conversation already audible during silence is not a fresh onset.
+    // Only a new onset or level rise close to lip motion may start a turn.
+    const continuing=now-this.authorized<=245 && this.authorized>=this.firstMove-175 &&
+      this.voicedFrom<=this.authorized;
+    const synchronized=this.onset>=Math.max(this.firstMove-160,this.confirmed-370) && this.onset<=this.confirmed+105;
+    if(!continuing && !synchronized)return "ready";
+    if(!continuing)this.cutoff=Math.max(this.firstMove,this.onset,this.voicedFrom);
+    this.authorized=now;
+    return "passing";
   }
 }

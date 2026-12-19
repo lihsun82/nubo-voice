@@ -6,7 +6,7 @@ self.onmessage = async ({data}) => {
       if (typeof OffscreenCanvas !== "function" || !new OffscreenCanvas(1, 1).getContext("2d")) {
         throw new Error("此瀏覽器缺少背景影像畫布");
       }
-      const {createCpuFacePresenceDetector} = await import("/desk-face/vendor/cpu-faces.mjs?v=199");
+      const {createCpuFacePresenceDetector} = await import("/desk-face/vendor/cpu-faces.mjs?v=208");
       detector = await createCpuFacePresenceDetector();
       if (data.prepareMouth) void detector.prepareMouth();
       postMessage({kind:"ready", backend:"mediapipe-litert-wasm-presence"});

@@ -32,6 +32,14 @@ function eligible(f: FacePresence) {
   return [f.cx,f.cy,f.width,f.height].every(Number.isFinite) &&
     f.width >= .16 && f.height >= .18 && f.cx >= .18 && f.cx <= .82 && f.cy >= .12 && f.cy <= .9;
 }
+// Use the same centered visitor for the welcome, gaze, and microphone.
+// Never break a tie by detector confidence, frame order or audio volume.
+const rank = (f:FacePresence) => Math.abs(f.cx-.5)+.35*Math.abs(f.cy-.46)-.25*Math.min(.48,f.width);
+export function deskVisitor(faces:readonly FacePresence[]) {
+  const list=faces.filter(eligible).sort((a,b)=>rank(a)-rank(b));
+  if(!list.length || (list.length>1 && rank(list[1])-rank(list[0])<.035))return null;
+  return list[0];
+}
 function distance(a: FacePresence,b: FacePresence) {
   return Math.hypot(a.cx-b.cx,a.cy-b.cy);
 }
@@ -88,8 +96,7 @@ export class FaceWakeGate {
   }
 
   update(faces: FacePresence[], now: number, busy = false, notBefore = -Infinity): FaceWakeUpdate {
-    const valid = faces.filter(eligible);
-    const candidate = [...valid].sort((a,b) => b.width*b.height-a.width*a.height)[0] ?? null;
+    const candidate = deskVisitor(faces);
     const result = (status: FaceWakeStatus, wake=false) => ({status,wake,candidate});
     if (!Number.isFinite(now) || now<=this.lastFrame || now<this.resumeAt) return result("clearing");
     if (now-this.lastFrame>maxFrameGap) this.interrupted();
@@ -118,7 +125,7 @@ export class FaceWakeGate {
       return result("waiting");
     }
     const p=this.pending;
-    const next=p && valid.find(f=>distance(f,p.face)<=.19 && Math.abs(f.width/p.face.width-1)<.5);
+    const next=p && distance(candidate,p.face)<=.12 && Math.abs(candidate.width/p.face.width-1)<.4 ? candidate : null;
     const c:Approach=this.pending=p && next
       ? {...p,face:next,t:now,n:p.n+1}
       : {face:candidate,t:now,start:now,n:1,confirmed:false,moved:false,checked:-Infinity};

@@ -135,7 +135,7 @@ export function NuboDeskFaceWake({ gaze, gate, presence, onSuppressed, enabled, 
         if (attempt.current === id) stop();
         return;
       }
-      const worker = new Worker("/desk-face/engine/wake-worker.js");
+      const worker = new Worker("/desk-face/engine/wake-worker.js?v=208");
       const current: Runtime = {
         stream: cameraStream,
         worker,
@@ -197,11 +197,15 @@ export function NuboDeskFaceWake({ gaze, gate, presence, onSuppressed, enabled, 
           current.inFlight = false;
           const faces = Array.isArray(data.faces) ? data.faces as DeskFace[] : [];
           if (ending.current) return;
-          if (!document.hidden) gaze?.observe(faces, data.t, performance.now());
-          if (busyRef.current) {
-            const now = performance.now();
-            const guest = mic.current?.speech.observe(faces, data.t, now);
-            presence.observe(mic.current ? (guest ? [guest] : []) : faces, now);
+          const now=performance.now();
+          if (busyRef.current && mic.current) {
+            const guest=mic.current.speech.observe(document.hidden?[]:faces,data.t,now);
+            presence.observe(guest?[guest]:[],now);
+            if (guest) gaze?.observe([guest],data.t,now);
+            else gaze?.clear();
+          } else if (busyRef.current) {
+            if(!document.hidden)gaze?.observe(faces,data.t,now);
+            presence.observe(faces,now);
           }
           if (document.hidden || !Array.isArray(data.faces) || !Number.isFinite(data.t) ||
               performance.now()-data.t>500 || data.t>performance.now()+10) {
@@ -210,10 +214,14 @@ export function NuboDeskFaceWake({ gaze, gate, presence, onSuppressed, enabled, 
             return;
           }
           const result = gate.update(faces, data.t, busyRef.current);
+          if(!busyRef.current) {
+            if(result.candidate) gaze?.observe([result.candidate],data.t,now);
+            else if(faces.length) gaze?.clear();
+          }
           checking = result.status==="approaching";
           if (result.status==="suppressed") onSuppressed();
-          if (result.wake) {
-            wakeRef.current(faces);
+          if (result.wake && result.candidate) {
+            wakeRef.current([result.candidate]);
           }
         }
       };

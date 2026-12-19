@@ -128,10 +128,10 @@ export default function DeskFaceAutoWakeSwitch() {
       <span style={{color:"#a7f3e8",lineHeight:1.6}}>
         {mic==="normal" ? "沿用原本收音，通話期間不依嘴型過濾。"
           : mic==="smart" ? "主講者的嘴型與音量同步時才傳送語音。戴口罩時可面向鏡頭按住說話。"
-          : mic==="strict" ? "需連續嘴動才傳送。其他人也在動嘴時會暫停，沒有手動收音按鍵。"
+          : mic==="strict" ? "鎖定主講者，連續嘴動與聲音吻合才傳送。追蹤不明、多人同時動嘴或畫面擁擠時先暫停，沒有手動收音按鍵。"
           : "正在讀取設定…"}
       </span>
-      <small style={{lineHeight:1.65}}>只套用於已開啟智慧迎賓的 Live 櫃檯，從下一通生效。智慧與嚴格模式在平板本機分析嘴型，音訊暫存約 0.24 秒。多人同時說話仍可能混音，口罩、側臉或光線不足可能漏收。</small>
+      <small style={{lineHeight:1.65}}>只套用於已開啟智慧迎賓的 Live 櫃檯，從下一通生效。智慧與嚴格模式在平板本機分析嘴型，音訊在本機延遲約 0.24 秒，嘴動前的聲音不補送。多人同時說話仍可能混音，口罩、側臉或光線不足可能漏收。</small>
     </div>
     <label style={{display:"flex",gap:12,alignItems:"center",flexWrap:"wrap"}}>
       離開鏡頭後自動掛斷

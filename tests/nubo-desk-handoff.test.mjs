@@ -101,3 +101,19 @@ test("typical camera cadence and intermittent landmark checks",()=>{
    assert.ok(calls[0]>=420 && calls[0]<=850,calls[0]);
  }
 });
+
+test("wake confirms the central visitor rather than a larger moving bystander; ties wait",()=>{
+  const gate=new FaceWakeGate();
+  const side={...box,width:.38,cx:.76};
+  const scenes=t=>[{...side,gap:.15+.11*Math.sin(t*.01)}, {...box,gap:.04}];
+  assert.deepEqual(scan(gate,0,1800,scenes),[]);
+  const ties=t=>[{...guest(t)[0],cx:.41},{...guest(t)[0],cx:.59}];
+  assert.deepEqual(scan(gate,1800,3800,ties),[]);
+  let started=0;
+  for(let t=3800;t<5600;t+=100){
+    const faces=[side,...guest(t)];
+    const result=gate.update(t%200?faces:faces.reverse(),t);
+    if(result.wake){started++;assert.equal(result.candidate.cx,.5);}
+  }
+  assert.equal(started,1);
+});

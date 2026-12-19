@@ -15,13 +15,17 @@ test("smart ignores a loud companion and static mouth, and requires sound plus p
   assert.equal(preRollMs,240);
   for(let t=0;t<1000;t+=100){
     assert.equal(frame(s,t,.02,t%200?.16:.01).cx,.5);
-    assert.equal(s.sample(.16,t+20),"ready");
+    assert.equal(s.sample(.16,t+20),t===0?"ready":"ambiguous");
   }
+  frame(s,1000,.01);
+  frame(s,1100,.01);
   frame(s,1200,.14);
   assert.equal(s.sample(0,1220),"ready");
-  assert.equal(s.sample(.04,1280),"passing");
-  frame(s,1400,.14);
-  frame(s,1600,.14);
+  assert.equal(s.sample(.04,1280),"ready");
+  frame(s,1300,.035);
+  assert.equal(s.sample(.04,1320),"passing");
+  frame(s,1400,.035);
+  frame(s,1600,.035);
   assert.equal(s.sample(.17,1610),"ready");
   assert.equal(s.sample(.18,2200),"waiting");
   assert.equal(s.observe([guest],2200,2800),null);
@@ -112,7 +116,7 @@ test("production upgrades keep normal audio until the admin explicitly opts in",
   }
 });
 
-test("soft lip motion in short greetings needs two movements, one face and clear sound",()=>{
+test("subpixel jitter is not a short greeting, even twice with loud sound",()=>{
   for(const mode of ["smart","strict"]) {
     const s = new DeskSpeech(mode,[guest]);
     const see=(t,gap,extra=[])=>s.observe([{...guest,gap},...extra],t,t+8);
@@ -120,7 +124,7 @@ test("soft lip motion in short greetings needs two movements, one face and clear
     assert.equal(s.sample(.045,90),"ready");
     see(160,.032);
     assert.equal(s.sample(.005,170),"ready");
-    assert.equal(s.sample(.045,190), mode==="smart"?"passing":"ready");
+    assert.equal(s.sample(.045,190),"ready");
     see(240,.040,[side]);
     assert.equal(s.sample(.045,250),"ready");
     see(320,.032,[side]);see(400,.040,[side]);
@@ -130,4 +134,136 @@ test("soft lip motion in short greetings needs two movements, one face and clear
     see(560,.032);see(640,.040);see(1000,.032);
     assert.equal(s.sample(.045,1010),"ready");
   }
+});
+
+test("speech arriving late cannot use old silent gestures or pre-existing background speech",()=>{
+  for(const mode of ["smart","strict"]){
+    const s=new DeskSpeech(mode,[guest]);
+    for(let t=0;t<=1500;t+=30){
+      if(t%90===0)s.observe([{...guest,gap:t<450?.02:t%180?.14:.02}],t,t+5);
+      assert.notEqual(s.sample(.08,t+10),"passing");
+    }
+    const late=new DeskSpeech(mode,[guest]);
+    for(const [t,gap] of [[0,.01],[100,.19],[200,.03],[300,.03]]){
+      late.observe([{...guest,gap}],t,t+5);
+      assert.notEqual(late.sample(0,t+10),"passing");
+    }
+    assert.equal(late.sample(.12,320),"ready");
+  }
+});
+
+test("speech is anchored at the first matching lip and sound, never the preceding delay buffer",()=>{
+  for(const mode of ["smart","strict"]){
+    const s=new DeskSpeech(mode,[guest]);
+    for(let t=0;t<600;t+=30){
+      if(t%90===0)s.observe([guest],t,t+5);
+      assert.notEqual(s.sample(.021,t+9),"passing");
+    }
+    s.observe([{...guest,gap:.19}],620,625);
+    s.sample(.097,630);s.sample(.10,660);s.sample(.09,690);
+    s.observe([{...guest,gap:.03}],710,715);
+    assert.equal(s.sample(.12,725),"passing");
+    assert.equal(s.admittedFrom(),630);
+    assert.equal(s.sample(0,750),"ready");
+    s.observe([],795,807);
+    assert.equal(s.sample(.18,810),"waiting");
+    assert.equal(s.admittedFrom(),-Infinity);
+  }
+});
+
+test("a third face, a competing mouth, stale frames and missing landmarks revoke approval",()=>{
+  for(const mode of ["smart","strict"]){
+    for(const scene of [[guest,side,{...side,cx:.18,gap:.19}],[guest,{...side,gap:.22}],
+      [{...guest,gap:undefined},side],[]]){
+      const s=new DeskSpeech(mode,[guest]);
+      frame(s,0,.02);frame(s,100,.19);s.sample(.06,120);frame(s,200,.03);
+      assert.equal(s.sample(.08,222),"passing");
+      s.observe(scene,300,306);
+      assert.notEqual(s.sample(.3,315),"passing");
+      assert.equal(s.admittedFrom(),-Infinity);
+      assert.equal(s.observe([guest],200,320),null);
+      assert.equal(s.sample(.15,340),"waiting");
+    }
+  }
+});
+test("no transfer to an approaching bystander when the primary leaves",()=>{
+  const b={...side,cx:.34,width:.29,gap:.16};
+  for(const mode of ["smart","strict"]){
+    const s=new DeskSpeech(mode,[guest,b]);
+    for(let t=0;t<300;t+=100)assert.equal(s.observe([b,guest],t,t+10)?.cx,guest.cx);
+    for(let t=300;t<1400;t+=100){
+      const next={...b,cx:.415,gap:t%200?.18:.02};
+      assert.equal(s.observe([next],t,t+10),null);
+      assert.equal(s.sample(.11,t+20),"waiting");
+    }
+    assert.equal(s.observe([guest,b],1500,1508)?.cx,guest.cx);
+    assert.notEqual(s.sample(.08,1520),"passing");
+  }
+});
+
+test("two visible speakers cannot reuse a grant after the other stops",()=>{
+  const s=new DeskSpeech("strict",[guest,side]);
+  for(let t=0;t<=800;t+=100){
+    frame(s,t,t%200?.17:.01,t%200?.15:.01);
+    assert.notEqual(s.sample(.14,t+20),"passing");
+  }
+  for(let t=900;t<=1300;t+=100){
+    frame(s,t,.01,.01);
+    assert.notEqual(s.sample(.1,t+20),"passing");
+  }
+  frame(s,1400,.02,.01);s.sample(0,1420);
+  frame(s,1500,.14,.01);s.sample(.08,1520);
+  frame(s,1600,.02,.01);
+  assert.equal(s.sample(.08,1620),"passing");
+});
+
+test("queued microphone gain never plays the 240 ms before a guest or drains across a conflict",async t=>{
+  const {DeskMicrophone}=await import("../lib/nubo-desk-microphone.ts");
+  let now=0,tick;
+  const channels=[];
+  const node=()=>({connect(other){return other},disconnect(){}});
+  class Audio {
+    state="running";
+    get currentTime(){return now/1000;}
+    createMediaStreamSource(){return node();}
+    createDelay(){return {...node(),delayTime:{}};}
+    createAnalyser(){return {...node(),getFloatTimeDomainData(buf){buf.fill(now>=190?.11:.002)}};}
+    createMediaStreamDestination(){return {...node(),stream:{getTracks(){return[]}}};}
+    createGain(){
+      const gain={
+        events:[],
+        setValueAtTime(v,time){this.events.push([time,v]);},
+        cancelScheduledValues(time){this.events=this.events.filter(([at])=>at<time);},
+        level(time){return this.events.filter(([at])=>at<=time).at(-1)?.[1]??0;}
+      };
+      channels.push(gain);
+      return {...node(),gain};
+    }
+    async resume(){}
+    async close(){}
+  }
+  const oldWindow=globalThis.window, oldAudio=globalThis.AudioContext;
+  t.after(()=>{
+    if(oldWindow===undefined)delete globalThis.window;else globalThis.window=oldWindow;
+    if(oldAudio===undefined)delete globalThis.AudioContext;else globalThis.AudioContext=oldAudio;
+  });
+  globalThis.window={setInterval(f){tick=f;return 1},clearInterval(){}};
+  globalThis.AudioContext=Audio;
+  t.mock.method(performance,"now",()=>now);
+  const s=new DeskSpeech("strict",[guest]);
+  const mic=new DeskMicrophone(s,()=>{});
+  const input={};
+  assert.notEqual(mic.attach(input),input);
+  const [gate,manual]=channels;
+  for(now=0;now<=330;now+=30){
+    if(now%90===0)frame(s,now,now===180?.19:.02);
+    tick();
+  }
+  assert.equal(gate.level(.410),0);
+  assert.equal(gate.level(.475),1);
+  assert.equal(gate.level(.600),0);
+  assert.equal(manual.level(.475),0);
+  now=360;frame(s,now,.14,.20);tick();
+  assert.equal(gate.level(.475),0);
+  mic.stop();
 });

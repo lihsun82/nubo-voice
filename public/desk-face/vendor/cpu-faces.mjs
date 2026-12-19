@@ -62,7 +62,7 @@ function intersectionOverUnion(a, b) {
   return overlap / Math.max(1e-7, a.w * a.h + b.w * b.h - overlap);
 }
 
-function regions(boxes, scores, width, height) {
+function regions(boxes, scores, width, height, limit = 2) {
   const side = Math.max(width, height), ox = (width - side)/2, oy = (height - side)/2;
   const candidates = [];
   for (let i = 0; i < scores.length; i++) {
@@ -80,7 +80,7 @@ function regions(boxes, scores, width, height) {
   }
   candidates.sort((a, b) => b.score - a.score);
   const selected = [];
-  while (candidates.length && selected.length < 2) {
+  while (candidates.length && selected.length < limit) {
     const best = candidates.shift();
     const overlaps = [best];
     for (let i = candidates.length - 1; i >= 0; i--) {
@@ -189,7 +189,9 @@ export async function createCpuFacePresenceDetector() {
       const whole = {x:width/2, y:height/2, angle:0, side:Math.max(width,height)};
       const image = ctx.getImageData(0,0,width,height);
       const [boxes, scores] = await run(model, prepareTensor(image, whole, 128, 127.5, 127.5), 128);
-      const rois = regions(boxes, scores, width, height);
+      // A third detection marks a crowd. Keep at most two landmark inferences
+      // per frame so extra faces do not starve the camera watchdog.
+      const rois = regions(boxes, scores, width, height, mouth ? 3 : 2);
       const faces = rois.map(roi => {
         const faceWidth = roi.side * .66;
         const faceHeight = faceWidth * 1.25;
@@ -201,7 +203,7 @@ export async function createCpuFacePresenceDetector() {
         };
       });
       if (mouth && landmarks) {
-        for (const [index, roi] of rois.entries()) {
+        for (const [index, roi] of rois.slice(0,2).entries()) {
           try {
             const [points, presence] = await run(landmarks, prepareTensor(image,roi,256,0,255),256);
             if (presence[0] >= .4055) {

@@ -5,7 +5,7 @@ import type { DeskMicrophone } from "@/lib/nubo-desk-microphone";
 import type { GateStatus } from "@/lib/nubo-desk-speech";
 
 const labels = {
-  zh: ["請靠近鏡頭", "請面向鏡頭說話", "收音中", "請露出嘴部", "請輪流說話", "點一下啟用收音", "按住說話"],
+  zh: ["請正對鏡頭", "已鎖定主講者，請開口", "收音中", "請露出嘴部", "已暫停收音，請輪流說話", "點一下啟用收音", "按住說話"],
   en: ["Move closer", "Face the camera to speak", "Listening", "Keep your mouth visible", "Speak one at a time", "Tap to enable audio", "Hold to talk"],
   ja: ["近づいてください", "正面を向いてお話しください", "聞いています", "口元を見せてください", "お一人ずつお話しください", "タップして音声を有効にする", "押して話す"],
   ko: ["가까이 와 주세요", "정면을 보고 말해 주세요", "듣고 있어요", "입이 보이도록 해 주세요", "한 분씩 말씀해 주세요", "눌러서 마이크 켜기", "누르고 말하기"],

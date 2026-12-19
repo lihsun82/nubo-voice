@@ -42,8 +42,8 @@ export class DeskMicrophone {
     input.connect(manual).connect(dest);
     input.connect(analyser);
     input.connect(delay).connect(gate).connect(dest);
-    let tail=-Infinity,manualEnd=-Infinity;
-    let held=false;
+    let from=Infinity, through=-Infinity, manualEnd=-Infinity;
+    let lastGrant=-Infinity, cutoff=-Infinity;
     const tick=()=>{
       if(this.context!==context) return;
       analyser.getFloatTimeDomainData(samples);
@@ -54,21 +54,38 @@ export class DeskMicrophone {
         ? this.speech.sample(rms,now) : "suspended";
       const manualVoice=status==="held" && rms>=.006;
       this.floor?.sample(status==="passing",manualVoice || (status==="passing" && this.speech.voiceNow(now)));
-      held=status==="held";
+      const held=status==="held";
       const t=context.currentTime;
       // Each path expires on the audio clock even if the main thread stalls.
       manual.gain.cancelScheduledValues(t);
-      manual.gain.setTargetAtTime(status==="held"?1:0,t,.003);
-      if(status==="held") manual.gain.setTargetAtTime(0,t+.13,.004);
-      if(status==="passing") tail=t+preRollMs/1000+.045;
-      else if(status!=="ready") tail=-Infinity;
-      // Avoid playing the final syllable twice when the manual path
-      // hands back to the delayed lip-gated track.
-      if(held) manualEnd=t+preRollMs/1000;
-      const allowed=tail>t && t>=manualEnd;
+      manual.gain.setValueAtTime(held?1:0,t);
+      if(held)manual.gain.setValueAtTime(0,t+.12);
+
+      // Assess sound now but open the delayed path only when the first
+      // approved sample reaches it. No rolling pre-speech audio is released.
+      const lag=preRollMs/1000;
+      if(held)manualEnd=t+lag;
+      const since=this.speech.admittedFrom();
+      if(status==="passing" && Number.isFinite(since)) {
+        if(since!==cutoff || now-lastGrant>100) {
+          from=Math.max(manualEnd,t+lag-Math.min(preRollMs,now-since)/1000);
+          cutoff=since;
+        }
+        lastGrant=now;
+        through=t+lag;
+      } else if(status!=="ready" || since!==cutoff) {
+        // Loss, ambiguous tracking, a competing mouth, backgrounding,
+        // or a manual press revoke even queued samples.
+        through=cutoff=lastGrant=-Infinity;
+        from=Infinity;
+      }
       gate.gain.cancelScheduledValues(t);
-      gate.gain.setTargetAtTime(allowed?1:0,t,.003);
-      if(allowed) gate.gain.setTargetAtTime(0,tail,.004);
+      const start=Math.max(t,from);
+      if(start<through) {
+        if(start>t)gate.gain.setValueAtTime(0,t);
+        gate.gain.setValueAtTime(1,start);
+        gate.gain.setValueAtTime(0,through);
+      } else gate.gain.setValueAtTime(0,t);
       if(status!==this.status) { this.status=status; this.notify(status); }
     };
     this.update=tick;
