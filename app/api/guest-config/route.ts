@@ -38,14 +38,15 @@ export async function GET(request: NextRequest) {
   // is logged in. It must never follow the shared room engine revision.
   const [config, shared, deskVoice, x1Avatar] = await Promise.all([
     readGuestConfig(), !device || device.room ? readWebVoice() : null,
-    device?.room === null ? readDeskFaceAutoWakeEnabled().then(async allowed => allowed ? (await readWebVoice()).settings : false as const).catch(() => null) : false,
+    device?.room === null ? readDeskFaceAutoWakeEnabled().then(async allowed => allowed ? (await readWebVoice()).settings : false).catch(() => null) : false,
     // The signed room pairing also covers Chrome, PWA and older X1 shells.
     // The room below must be enabled before we return anything to the client.
     device && (device.room || request.headers.get("x-nubo-surface") === "x1")
       ? readDeskAvatarSettings().catch(() => deskAvatarDefaults) : undefined,
   ]);
-  const wake=deskVoice && deskVoice.enabled;
-  const motif=(deskVoice || shared?.settings)?.studio?.motif;
+  const deskSettings=typeof deskVoice==="object" ? deskVoice : undefined;
+  const wake=deskVoice===null ? null : (deskSettings?.enabled??false);
+  const motif=(deskSettings??shared?.settings)?.studio?.motif;
   const liveDial=motif?.enabled && (wake || shared?.settings.enabled) ? motif : undefined;
   const sharedRevision = shared?.revision ?? 0;
   const liveVoice = shared?.settings.enabled ? { model: LIVE_MODEL, ...shared.settings } : null;
