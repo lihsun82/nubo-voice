@@ -38,7 +38,10 @@ export default function Trial({available}:{available:boolean}) {
     const controller=new AbortController();
     let alive=true,raf=0,last=0,bound=false;
     const fail=(s:string)=>{if(alive){stop.current();setReady(false);setError(s)}};
-    const timer=window.setTimeout(()=>fail("載入逾時，請重新開啟測試連結。"),22000);
+    // A slow response or a background tab can still finish initializing.
+    const timer=window.setTimeout(()=>{
+      if (alive && !raf) setStatus("載入時間較長，請稍候或重新整理");
+    },22000);
     function tick(ms:number){
       if(!alive)return;
       raf=requestAnimationFrame(tick);
@@ -62,7 +65,7 @@ export default function Trial({available}:{available:boolean}) {
       if(data==="failed") {clearTimeout(timer);fail("無法啟用人物，請重新開啟測試頁。");return}
       if((data!=="ready" && data!=="canvas-ready")||raf) return;
       setCompat(data==="canvas-ready");
-      clearTimeout(timer);setReady(true);raf=requestAnimationFrame(tick);
+      clearTimeout(timer);setError("");setStatus("自動示範");setReady(true);raf=requestAnimationFrame(tick);
     };
     const bind=()=>{
       if (!alive||bound||!frame.hasAttribute("srcdoc"))return;
