@@ -1,3 +1,4 @@
+import { datedOfficeEvidence, publicOffice } from "../../../lib/nubo-public-facts.ts";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { isTaichungIncumbent, readCityMayor } from "../../../lib/nubo-current-office.ts";
@@ -419,12 +420,14 @@ export async function POST(request: Request) {
     return fetchText(url.href, 4800).catch(error => { reportFailure("rss", error); return ""; });
   }));
   // A failed or uncited result must never win the race.
+  const office = local ? undefined : publicOffice(question);
   const found = await Promise.any([
     fallbackOpenAIWebSearch(question, now, options),
     fallbackGeminiGoogleSearch(question, now, options),
   ].map(async job => {
     const answer = await job;
     if (!answer) throw new Error("empty");
+    if (office && (!answer.sources.length || !datedOfficeEvidence(office, answer.text))) throw new Error("insufficient-office-evidence");
     return answer;
   })).catch(() => null);
   stop.abort();

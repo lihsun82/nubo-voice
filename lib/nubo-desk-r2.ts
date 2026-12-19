@@ -124,7 +124,7 @@ export function addDeskGaze(source: string) {
   return result;
 }
 
-// Only used on the test desk if the original GL context cannot be created.
+// Only used on the desk if the original GL context cannot be created.
 // Preserve the existing seated renderer. On the front view, confine the eye
 // shift to the eye opening and leave the rims and the face outline untouched.
 function withDeskFallback(canvasCode: string) {

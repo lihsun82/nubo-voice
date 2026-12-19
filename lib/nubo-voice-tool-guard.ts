@@ -1,4 +1,5 @@
 "use client";
+import { needsPublicLookup } from "./nubo-public-facts.ts";
 
 const RESEARCH_TIMEOUT_MS = 10_000;
 // Current-affairs searches may use a primary provider and one grounded fallback.
@@ -32,7 +33,7 @@ export function hasCurrentAffairsIntent(value: string) {
   const officeHolderQuestion = /(?:市長|縣長|總統|首長|部長|董事長|執行長).{0,12}(?:啥物?人|啥儂|佗一?位|哪一位|什麼人)|(?:啥物?人|啥儂|佗一?位|哪一位|什麼人).{0,12}(?:市長|縣長|總統|首長|部長|董事長)|(市長|縣長|總統|副總統|首相|總理|部長|局長|首長|董事長|執行長|總裁|CEO).{0,12}(是誰|誰是|哪位|姓名|誰當選|誰接任|誰上任|誰就任)|(誰是|哪位).{0,12}(市長|縣長|總統|副總統|首相|總理|部長|局長|首長|董事長|執行長|總裁|CEO)/i.test(value);
   const hokkienCurrent = /(這馬|這陣|今嘛|今仔日).{0,16}(世界|國際|台灣|臺灣|產業|市場|科技|經濟|政治|有啥|啥物|啥代誌)/i.test(value);
   const englishVolatile = /\b(today|tonight|this week|this month|this year|latest|newly elected|newly appointed|current|incumbent|recent|what.?s happening|what is happening|what.?s going on|world events|global affairs|global developments?|international affairs|international developments?|current events|news|politics|election|mayor|president|prime minister|governor|ceo|chairman|economy|economic|inflation|exchange rate|stock market|typhoon|earthquake|weather alert|art exhibition|concert|festival|opening hours|travel advisory|trend|trends|trending|outlook|industry developments|market outlook|geopolitic)\b/i.test(value);
-  return volatileTopic || officeHolderQuestion || hokkienCurrent || englishVolatile;
+  return needsPublicLookup(value) || volatileTopic || officeHolderQuestion || hokkienCurrent || englishVolatile;
 }
 
 export function shouldBlockVoiceResearch(questionValue: unknown) {
@@ -82,7 +83,7 @@ export function shouldBlockVoiceResearch(questionValue: unknown) {
     return {
       blocked: true,
       reason:
-        "這不是需要即時資料的問題。請直接回答；若無法理解就請使用者重說，不要呼叫研究工具。",
+        "未能確認查詢主題。若是延續上文，補齊已提及的職務、地點及日期再查一次。不可推測未核實的動態資訊。",
     };
   }
 
