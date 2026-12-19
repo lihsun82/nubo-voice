@@ -65,7 +65,7 @@ export class DeskSpeech {
     return null;
   }
 
-  // Returns just the matching guest for the existing independent 6 s timer.
+  // Returns just the matching guest for the configured absence timer.
   observe(faces:DeskFace[], captured:number, now:number):DeskFace|null {
     if (!Number.isFinite(captured)||captured>now+10||captured<=this.lastFrame) return this.lost();
     if (now-captured>500) {

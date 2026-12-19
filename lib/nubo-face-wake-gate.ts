@@ -165,23 +165,38 @@ export class FaceWakeGate {
 export class DeskCallPresence {
   private lastFrame = 0;
   private missingSince: number | null = null;
+  private returnedAt = -Infinity;
   private ended = false;
   start(now: number) {
     this.lastFrame = now;
     this.missingSince = null;
+    this.returnedAt = -Infinity;
     this.ended = false;
   }
   observe(faces: FacePresence[], now: number) {
     this.lastFrame = now;
     const present = faces.some(f => [f.cx,f.cy,f.width,f.height].every(Number.isFinite) &&
       f.cx >= 0 && f.cx <= 1 && f.cy >= 0 && f.cy <= 1 && f.width >= .10 && f.height >= .12);
-    if (present) this.missingSince = null;
-    else this.missingSince ??= now;
+    if (present) {
+      // A real return gets a fresh silence interval. Ignore isolated detector
+      // misses so a flickering face cannot keep an unattended call alive.
+      if (this.missingSince !== null && now - this.missingSince >= 500) this.returnedAt = now;
+      this.missingSince = null;
+    } else this.missingSince ??= now;
+  }
+  // A foreground desk has two independent clocks. While the guest is gone
+  // only check() may expire the conversation; the camera watchdog stays on.
+  defersIdle(now: number, idleMs: number) {
+    return this.ended || this.missingSince !== null || now - this.returnedAt < idleMs;
+  }
+  remaining(now: number, seconds: number) {
+    if (this.missingSince === null) return null;
+    return Math.max(0, Math.ceil((this.missingSince + seconds * 1000 - now) / 1000));
   }
   check(now: number, seconds: number) {
     if (this.ended) return null;
     const reason = now - this.lastFrame >= 2500 ? "stalled"
-      : this.missingSince !== null && now - this.missingSince >= seconds * 1000 ? "absent" : null;
+      : this.remaining(now, seconds) === 0 ? "absent" : null;
     if (reason) this.ended = true;
     return reason;
   }

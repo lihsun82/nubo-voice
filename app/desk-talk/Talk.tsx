@@ -19,6 +19,9 @@ export default function Talk(){
   const input=useRef<DeskMicrophone|null>(null);
   const [state,setState]=useState<State>("init");
   const [found,setFound]=useState(false);
+  // This isolated page has no hotel login or connection to the live settings.
+  const delay=useRef(15);
+  const [remaining,setRemaining]=useState<number|null>(null);
   const [pending,setPending]=useState(false);
   const [gate,setGate]=useState<GateStatus>("waiting");
   const [turn,setTurn]=useState<Turn>("ready");
@@ -53,7 +56,7 @@ export default function Talk(){
       clock.reset();gaze.clear();meter=0;faces=[];presence=undefined;
       words=previous="";lastFrame=-Infinity;
       if(closed)return;
-      status("idle");setPending(false);setGate("waiting");setTurn("ready");setFound(false);
+      status("idle");setRemaining(null);setPending(false);setGate("waiting");setTurn("ready");setFound(false);
       setTalking(false);setBlocked(false);setCaption("");setError(message);
     }
     function draw(t:number){
@@ -85,7 +88,7 @@ export default function Talk(){
       status("dial");setError("");
       stopCall=startLiveCall({
         player:audio,room:null,autoWake:true,language:"zh",selectedLanguage:false,
-        deskTrial:ticket,deskMic:mic,browsing:()=>false,
+        deskPresence:presence,deskTrial:ticket,deskMic:mic,browsing:()=>false,
         deskInterrupt(){if(id===attempt){clock.guest();words=previous="";setCaption("");setTalking(false)}},
         deskState(s){if(id===attempt)setTurn(s)},
         connecting(){},connected(){if(id===attempt)status("call")},
@@ -137,7 +140,10 @@ export default function Talk(){
             const fresh=now-lastFrame<500;
             gaze.observe(faces,lastFrame,now);
             const matched=input.current?.speech.observe(faces,lastFrame,now);
-            if(presence)presence.observe(matched?[matched]:[],now);
+            if(presence){
+              presence.observe(matched?[matched]:[],now);
+              if(matched)setRemaining(null);
+            }
             const valid=fresh && (input.current ? !!matched : faces.length===1 && faces[0].width>=.16 &&
               faces[0].height>=.18 && Math.abs(faces[0].cx-.5)<=.32 && faces[0].cy>=.12 && faces[0].cy<=.9);
             setFound(valid);
@@ -155,8 +161,12 @@ export default function Talk(){
           const now=performance.now();
           if(now-seen>limit)return fail();
           if(queuedUntil && now>=queuedUntil){queuedUntil=0;setPending(false);setFound(false)}
-          if(presence?.check(now,6))end("未偵測到原本的使用者，通話已結束。");
-        },250);
+          if(!presence)return;
+          const reason=presence.check(now,delay.current);
+          if(reason==="stalled")return end("鏡頭畫面中斷，通話已結束。");
+          if(reason==="absent")return end(`已連續 ${delay.current} 秒未偵測到主講者，通話已結束。`);
+          setRemaining(presence.remaining(now,delay.current));
+        },100);
       }catch{fail()}
     }
     lab.current={arm,call,end,play:()=>void audio.play().then(()=>setBlocked(false)).catch(()=>{})};
@@ -186,9 +196,9 @@ export default function Talk(){
   const connected=state==="call";
   const title=state==="init"?(error?"無法啟動":"正在載入 NUBO"):state==="idle"?"試著打斷 NUBO":
     state==="camera"?(found?"已偵測到人臉":"請一人正對鏡頭"):state==="dial"?"正在接通":
-    !found?"請回到鏡頭前":turn==="listening"?"我在聽":turn==="pause"?"等你說完":turn==="waiting"?"已暫停，等你開口":talking?"NUBO 說話中":"請說話";
+    !found?(remaining===null?"請回到鏡頭前":`請回到鏡頭前 · ${remaining} 秒`):turn==="listening"?"我在聽":turn==="pause"?"等你說完":turn==="waiting"?"已暫停，等你開口":talking?"NUBO 說話中":"請說話";
   return <main id="desk-talk"><article>
-    <header><b>AINUBO <small>X1</small></b><span>櫃檯插話測試　R3</span></header>
+    <header><b>AINUBO <small>X1</small></b><span>櫃檯插話測試　R3.1</span></header>
     <div className="portrait"><iframe title="NUBO 櫃檯人物" sandbox="allow-scripts" ref={frame} referrerPolicy="no-referrer"/></div>
     <section>
       <h1 aria-live="polite">{title}</h1>
@@ -196,6 +206,11 @@ export default function Talk(){
         state==="camera"?"請保持臉和嘴巴入鏡，開始通話後允許麥克風。":"說「嗯，繼續」聽後半段，再試「先等一下」或「早餐幾點？」")}</p>
       {connected&&input.current&&<NuboDeskMicControl input={input.current} status={gate}/>}
       {blocked&&<button type="button" onClick={()=>lab.current?.play()}>啟用喇叭</button>}
+      {state==="idle"&&<label style={{display:"block",marginBottom:12}}>離鏡後自動掛斷　<select
+        style={{font:"inherit",padding:"3px 8px",borderRadius:8}} defaultValue={delay.current}
+        onChange={e=>{delay.current=Number(e.currentTarget.value)}}>
+        {Array.from({length:13},(_,i)=><option key={i} value={i+3}>{i+3} 秒</option>)}
+      </select></label>}
       {state==="idle"&&<button type="button" onClick={()=>lab.current?.arm()}>開啟鏡頭</button>}
       {state==="camera"&&<button type="button" disabled={!found||pending} onClick={()=>lab.current?.call()}>{pending?"正在確認人臉…":"開始通話"}</button>}
       {state!=="init"&&state!=="idle"&&<button className="end" type="button" onClick={()=>lab.current?.end()}>{connected?"結束通話":"取消"}</button>}

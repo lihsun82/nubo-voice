@@ -28,7 +28,9 @@ function gatherIce(peer: RTCPeerConnection, signal: AbortSignal) {
 
 
 import type { DeskMicrophone } from "./nubo-desk-microphone";
+import type { DeskCallPresence } from "./nubo-face-wake-gate";
 type LiveCall = {
+  deskPresence?: DeskCallPresence;
   deskMic?: DeskMicrophone;
   deskInterrupt?: () => void;
   deskState?: (state:"listening"|"pause"|"ready"|"waiting")=>void;
@@ -232,15 +234,20 @@ export function startLiveCall(call: LiveCall) {
     const limit = call.autoWake && !heardGuest ? Math.min(15_000, configured) : configured;
     if (ended || closing || !ready || !peer) return;
     if (call.browsing() || inFlight > 0) { lastActivity = Date.now(); return; }
-    if (Date.now() - lastActivity < limit) return;
+    // Re-check after asynchronous stats, including rejection. A guest may
+    // have left or returned while the browser was sampling audio.
+    const idleDue = () => !ended && !closing && !inFlight &&
+      Date.now() - lastActivity >= limit &&
+      !(room === null && call.deskPresence?.defersIdle(performance.now(), limit));
+    if (!idleDue()) return;
     void peer.getStats().then(stats => {
       let active = false;
       stats.forEach(report => {
         if (report.kind === "audio" && report.audioLevel > 0.035) active = true;
       });
       if (active) lastActivity = Date.now();
-      if (Date.now() - lastActivity >= limit && !inFlight && !call.browsing()) stop();
-    }).catch(() => { if (Date.now() - lastActivity >= limit && !inFlight) stop(); });
+      if (idleDue() && !call.browsing()) stop();
+    }).catch(() => { if (idleDue()) stop(); });
   }
 
   async function connect() {
