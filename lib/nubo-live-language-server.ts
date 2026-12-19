@@ -1,9 +1,10 @@
 import WebSocket from "ws";
+import { deskSignals, type DeskSignal } from "./nubo-desk-turn.ts";
 import { liveLanguageHint, liveLanguageTracker, liveLanguageContext } from "./nubo-live-language.ts";
 import { randomUUID } from "node:crypto";
 import type { LanguagePreference, NuboKioskLanguage } from "./nubo-spoken-language.ts";
 
-type Menu = { owner: string; choose: (value: LanguagePreference) => boolean };
+type Menu = { owner: string; floor?:(key:DeskSignal,seq:number)=>boolean; choose: (value: LanguagePreference) => boolean };
 const menus = new Map<string, Menu>();
 
 // An opaque call handle is scoped to the authenticated device and removed on close.
@@ -12,10 +13,17 @@ export function setLiveLanguage(handle: string, owner: string, choice: LanguageP
   return menu?.owner === owner && menu.choose(choice);
 }
 
-// Automatic changes use a short, silent observation on the existing server
-// connection. Only a manual menu action can send a new spoken instruction.
+// Ordered control messages for an authenticated, paired front desk. The
+// application chooses the exact instruction, no transcript is interpolated.
+export function setDeskFloor(handle:string, owner:string, key:unknown, seq:unknown) {
+  const menu=menus.get(handle);
+  if (!menu || menu.owner!==owner || typeof key!=="string" || !Object.hasOwn(deskSignals,key) ||
+      typeof seq!=="number" || !Number.isSafeInteger(seq) || seq<=0 || seq>2048) return false;
+  return !!menu.floor?.(key as DeskSignal,seq);
+}
+
 export function attachLiveLanguage(id: unknown, key: string, connect = (url: string, options: WebSocket.ClientOptions) =>
-  new WebSocket(url, options), owner = "", initial?: NuboKioskLanguage) {
+  new WebSocket(url, options), owner = "", initial?: NuboKioskLanguage, desk=false) {
   if (typeof id !== "string" || !id || id.length > 512) return;
   try {
     const socket = connect("wss://api.openai.com/v1/live/sessions/" + encodeURIComponent(id) + "/attach", {
@@ -26,7 +34,28 @@ export function attachLiveLanguage(id: unknown, key: string, connect = (url: str
     const auto = initial && owner ? liveLanguageTracker(initial) : undefined;
     let cues = 0, disabled = false;
 
-    if (owner) menus.set(handle, { owner, choose: choice => {
+    let last=0, pending:DeskSignal|undefined;
+    const direct=(mode:DeskSignal)=>{
+      if(socket.readyState!==WebSocket.OPEN) return false;
+      try {
+        socket.send(JSON.stringify({type:"session.instructions.append",delegation_id:null,
+          event_id:"desk_floor_"+last,content:deskSignals[mode]}));
+        return true;
+      } catch {return false;}
+    };
+    if(desk) socket.once("open",()=>{
+      if(pending)direct(pending);
+      pending=undefined;
+    });
+    if (owner) menus.set(handle, { owner,
+      floor:desk ? (mode,seq)=>{
+        if (seq<=last || socket.readyState>WebSocket.OPEN) return false;
+        last=seq;
+        if(socket.readyState===WebSocket.OPEN) return direct(mode);
+        pending=mode;
+        return true;
+      } : undefined,
+      choose: choice => {
       if (socket.readyState !== WebSocket.OPEN || count >= 64) return false;
       const content = choice === "auto" ? "Resume following the guest's spoken language. No extra reply."
         : choice === "nan" ? "Guest selected Taiwanese Hokkien (台語). Use natural Tâi-gí even for Mandarin-looking captions until another language is requested or clearly spoken in a different language. Do not start a reply."

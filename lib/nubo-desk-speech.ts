@@ -120,6 +120,10 @@ export class DeskSpeech {
     return face;
   }
 
+  // An open gate can include a short tail. Only a fresh voice sample
+  // should extend the interrupt clock.
+  voiceNow(now:number) { return this.canHold && now===this.lastVoice; }
+
   press(down:boolean,now:number) {
     if (down && !this.down && this.mode==="smart" && this.target && now-this.seen<850) {
       this.heldUntil=now+12000;

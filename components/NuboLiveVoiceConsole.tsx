@@ -167,6 +167,16 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
       getNuboGuestConfigSnapshot().roomWakeEnabled && getNuboGuestConfigSnapshot().wake201;
     const stop = startLiveCall({
       player, room, language, autoWake, deskMic: guard ?? undefined, browsing: () => browsing.current,
+      deskInterrupt: guard ? () => {
+        if(stopping)return;
+        handoff.interrupt();
+        avatar.current?.guest();
+        setTranscript("");
+        if(lastSpeaker==="assistant") {
+          clearTimeout(flushTimer);
+          words="";lastSpeaker="";
+        }
+      } : undefined,
       selectedLanguage: getNuboKioskLanguage().preference === language,
       instant:instant.current, wakeMic:roomWake ? takeMic?.() : undefined,
       openingText(text) {

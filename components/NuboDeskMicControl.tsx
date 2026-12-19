@@ -19,7 +19,16 @@ export function NuboDeskMicControl({input,status}:{input:DeskMicrophone;status:G
   useEffect(()=>{
     const release=()=>input.hold(false);
     window.addEventListener("blur",release);
-    return ()=>{window.removeEventListener("blur",release);release();};
+    window.addEventListener("pointerup",release);
+    window.addEventListener("pointercancel",release);
+    document.addEventListener("visibilitychange",release);
+    return ()=>{
+      window.removeEventListener("blur",release);
+      window.removeEventListener("pointerup",release);
+      window.removeEventListener("pointercancel",release);
+      document.removeEventListener("visibilitychange",release);
+      release();
+    };
   },[input]);
   const style:React.CSSProperties={touchAction:"none",userSelect:"none",WebkitTouchCallout:"none",
     color:"#102b37",background:open?"#76e4c9":"#f1ddb0",border:"none",borderRadius:24,
@@ -32,8 +41,8 @@ export function NuboDeskMicControl({input,status}:{input:DeskMicrophone;status:G
         {input.speech.mode==="smart" && <button type="button" style={style}
           onPointerDown={e=>{
             if(!e.isPrimary||e.button!==0) return;
-            e.currentTarget.setPointerCapture(e.pointerId);
             input.hold(true);
+            try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* WebView: window also releases */ }
           }}
           onPointerUp={()=>input.hold(false)} onPointerCancel={()=>input.hold(false)}
           onLostPointerCapture={()=>input.hold(false)} onBlur={()=>input.hold(false)}
