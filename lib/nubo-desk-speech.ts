@@ -27,6 +27,7 @@ export class DeskSpeech {
   private seen = -Infinity;
   private previous: number | undefined;
   private lastMove = -Infinity;
+  private repeatedMove = -Infinity;
   private smallMove = -Infinity;
   private smallConfirmed = -Infinity;
   private lastVoice = -Infinity;
@@ -54,7 +55,7 @@ export class DeskSpeech {
   private clearMotion() {
     this.previous=undefined;
     this.smallMove=this.smallConfirmed=-Infinity;
-    this.lastMove=this.confirmed=this.lastVoice=-Infinity;
+    this.lastMove=this.repeatedMove=this.confirmed=this.lastVoice=-Infinity;
   }
 
   private lost() {
@@ -113,6 +114,7 @@ export class DeskSpeech {
     this.previous=gap;
     if (motion) {
       const repeat=captured-this.lastMove<=395;
+      if (repeat) this.repeatedMove=captured;
       this.lastMove=captured;
       // Strict mode needs two recent movements and a quiet secondary face.
       if (!strict || (repeat && now-this.competing>360)) this.confirmed=captured;
@@ -123,6 +125,13 @@ export class DeskSpeech {
   // An open gate can include a short tail. Only a fresh voice sample
   // should extend the interrupt clock.
   voiceNow(now:number) { return this.canHold && now===this.lastVoice; }
+
+  // Only used while the assistant is speaking. A lone mouth opening or a
+  // stale match cannot turn loudspeaker leakage into a request to interrupt.
+  canInterrupt(now:number) {
+    return this.canHold && this.landmarks && now-this.seen<=240 &&
+      now-this.repeatedMove<=240;
+  }
 
   press(down:boolean,now:number) {
     if (down && !this.down && this.mode==="smart" && this.target && now-this.seen<850) {

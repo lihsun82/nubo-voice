@@ -53,14 +53,17 @@ export class DeskMicrophone {
       const status=context.state==="running"
         ? this.speech.sample(rms,now) : "suspended";
       const manualVoice=status==="held" && rms>=.006;
-      this.floor?.sample(status==="passing",manualVoice || (status==="passing" && this.speech.voiceNow(now)));
+      const confirmed=this.floor?.sample(status==="passing",
+        manualVoice || (status==="passing" && this.speech.voiceNow(now)),
+        this.speech.canInterrupt(now)) ?? true;
       held=status==="held";
       const t=context.currentTime;
       // Each path expires on the audio clock even if the main thread stalls.
       manual.gain.cancelScheduledValues(t);
       manual.gain.setTargetAtTime(status==="held"?1:0,t,.003);
       if(status==="held") manual.gain.setTargetAtTime(0,t+.13,.004);
-      if(status==="passing") tail=t+preRollMs/1000+.045;
+      if(!confirmed) tail=-Infinity;
+      else if(status==="passing") tail=t+preRollMs/1000+.045;
       else if(status!=="ready") tail=-Infinity;
       // Avoid playing the final syllable twice when the manual path
       // hands back to the delayed lip-gated track.
@@ -69,7 +72,8 @@ export class DeskMicrophone {
       gate.gain.cancelScheduledValues(t);
       gate.gain.setTargetAtTime(allowed?1:0,t,.003);
       if(allowed) gate.gain.setTargetAtTime(0,tail,.004);
-      if(status!==this.status) { this.status=status; this.notify(status); }
+      const shown=status==="passing" && !confirmed ? "ready" : status;
+      if(shown!==this.status) { this.status=shown; this.notify(shown); }
     };
     this.update=tick;
     const id=window.setInterval(tick,30);

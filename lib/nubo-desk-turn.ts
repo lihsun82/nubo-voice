@@ -27,8 +27,9 @@ export function deskIntent(text:string):Intent {
 
 export type DeskFloor = {
   press:(down:boolean)=>void;
-  sample:(passing:boolean, voice:boolean)=>void;
-  input:(fragment:string)=>void;
+  // False keeps the delayed mic closed or rejects a stale guest caption.
+  sample:(passing:boolean, voice:boolean, repeatedMotion:boolean)=>boolean;
+  input:(fragment:string)=>boolean;
   output:()=>void;
   remote:(level:number|undefined)=>void;
   quiet:()=>boolean;
@@ -45,6 +46,7 @@ type Hooks={
 export function deskFloor(h:Hooks):DeskFloor {
   const now=h.now ?? (()=>performance.now());
   let lastOutput=-Infinity, lastVoice=-Infinity, lastPass=-Infinity;
+  let candidateSince=-Infinity;
   let parked=false, down=false, active=false, closed=false, resume=false, voice=false, owned=false, waiting=false;
   let fragment="", quietAt=0, generation=0;
   let timer:ReturnType<typeof setTimeout>|undefined, safety:ReturnType<typeof setTimeout>|undefined;
@@ -55,11 +57,11 @@ export function deskFloor(h:Hooks):DeskFloor {
     if(left>0) { timer=setTimeout(settle,Math.ceil(left));return; }
     const intent=deskIntent(fragment);
     const mode:DeskSignal=intent==="wait"?"wait":intent==="latest"?"latest":
-      !fragment && voice?"latest":resume?"resume":"ready";
+      resume?"resume":!fragment && voice?"latest":"ready";
     active=false;timer=undefined;
     waiting=false;
     lastOutput=-Infinity;
-    lastPass=-Infinity;
+    lastPass=candidateSince=-Infinity;
     lastVoice=-Infinity;
     parked=mode==="wait";
     if (!parked) {
@@ -78,6 +80,7 @@ export function deskFloor(h:Hooks):DeskFloor {
   function start() {
     if(active||closed)return;
     if(!parked) resume=playing();
+    lastPass=candidateSince=-Infinity;
     parked=false;
     active=true;
     voice=false;
@@ -106,14 +109,28 @@ export function deskFloor(h:Hooks):DeskFloor {
   }
   return {
     press,
-    sample(passing, audible){
-      if(closed)return;
+    sample(passing, audible, repeatedMotion){
+      if(closed)return false;
       const t=now();
-      if(passing && audible){
-        if(!active && (parked || playing()) && t-lastPass<=160 && t>lastPass) start();
+      if(!active && playing()){
+        // Confirm a barge-in inside the 240ms pre-roll. Don't mute, send
+        // LISTEN, or feed speculative audio to the remote turn detector.
+        if(!passing || !audible){
+          lastPass=candidateSince=-Infinity;
+          return false;
+        }
+        if(t<=lastPass || t-lastPass>85) candidateSince=t;
         lastPass=t;
-      } else lastPass=-Infinity;
-      if (!active) return;
+        if(t-candidateSince<150 || !repeatedMotion) return false;
+        start();
+      } else if(!active){
+        // Normal listening and follow-ups after an explicit pause retain
+        // their original sensitivity.
+        candidateSince=-Infinity;
+        if(parked && passing && audible && t-lastPass<=160 && t>lastPass) start();
+        lastPass=parked && passing && audible ? t : -Infinity;
+      }
+      if (!active) return true;
       if(audible && (passing || down)){
         voice=true;lastVoice=t;
         if(waiting) {waiting=false;h.state?.("listening");}
@@ -121,15 +138,19 @@ export function deskFloor(h:Hooks):DeskFloor {
       } else if(!down && !waiting && t-lastVoice>140) {
         waiting=true;h.state?.("pause");
       }
+      return true;
     },
     input(delta){
-      if(closed || !delta.trim())return;
-      if(!active && (parked || playing()))start();
-      if(!active)return;
+      // A delayed transcription from the previous turn is not a new voice.
+      if(closed || (!active && playing())) return false;
+      if(!delta.trim()) return true;
+      if(!active && parked)start();
+      if(!active)return true;
       fragment=(fragment+delta).slice(-240);
       // Fresh microphone evidence wins over ASR latency. For a late first
       // caption reserve a brief tail without resetting a full second.
       if(!down && now()-lastVoice>400) schedule(Math.max(quietAt,now()-700));
+      return true;
     },
     output(){ if(!closed&&!active&&!parked) lastOutput=now(); },
     remote(level){ if(!closed&&!active&&!parked && (level??0)>.004) lastOutput=now(); },

@@ -277,14 +277,14 @@ export default function Talk(){
       (waitingExit?"請先離開鏡頭":limited?"自動迎賓暫停":found?"正在確認下一位":"等候下一位"):
     !found?(remaining===null?"請回到鏡頭前":`請回到鏡頭前 · ${remaining} 秒`):turn==="listening"?"我在聽":turn==="pause"?"等你說完":turn==="waiting"?"已暫停，等你開口":talking?"NUBO 說話中":"請說話";
   return <main id="desk-talk"><article>
-    <header><b>AINUBO <small>X1</small></b><span>櫃檯迎賓測試　R3.2</span></header>
+    <header><b>AINUBO <small>X1</small></b><span>櫃檯播音測試　2.01.9V</span></header>
     <div className="portrait"><iframe title="NUBO 櫃檯人物" sandbox="allow-scripts" ref={frame} referrerPolicy="no-referrer"/></div>
     <section>
       <h1 aria-live="polite">{title}</h1>
       <p className="transcript" role="status">{error || caption || (connected?"按住說話，或面向鏡頭直接插話。":
         state==="standby"?(limited?"連續兩次無人回應，請按下方按鈕通話。":"麥克風已關閉。鏡頭短暫無人後，下一位正對鏡頭即可自動通話。"):
         state==="closing"?"正在結束上一通，麥克風已關閉。":state==="dial"?"正在建立新的語音通話。":
-        state==="camera"?"首次請按開始通話。之後鏡頭會待命，換人時自動開啟麥克風。":"可測試插話與換人迎賓。通話後鏡頭待命 90 秒，下一位入鏡會自動撥號。")}</p>
+        state==="camera"?"首次請按開始通話。之後鏡頭會待命，換人時自動開啟麥克風。":"回覆中短暫轉頭，確認 NUBO 說完後再提問。通話後鏡頭待命 90 秒，下一位入鏡會自動撥號。")}</p>
       {triggerMs!==null && (connected || state==="dial") && <p className="timing">入鏡至啟動 {triggerMs} 毫秒{voiceMs!==null && `　至語音約 ${voiceMs} 毫秒`}</p>}
       {connected&&input.current&&<NuboDeskMicControl input={input.current} status={gate}/>}
       {blocked&&<button type="button" onClick={()=>lab.current?.play()}>啟用喇叭</button>}

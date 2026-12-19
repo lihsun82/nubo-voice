@@ -330,11 +330,11 @@ export function startLiveCall(call: LiveCall) {
           captionIds.add(event.event_id);
           if (captionIds.size > 256) captionIds.delete(captionIds.values().next().value!);
         }
+        if (event.type === "session.input_transcript.delta" && floor && !floor.input(event.delta)) return;
         lastActivity = Date.now();
         if (event.delta.trim()) opening?.interrupt();
         if (event.type === "session.input_transcript.delta" && event.delta.trim()) {
           heardGuest=true;
-          floor?.input(event.delta);
           if (floor && screenHold) {
             guestWords=(guestWords+event.delta).slice(-200);
             if (deskIntent(guestWords)!=="resume") {
