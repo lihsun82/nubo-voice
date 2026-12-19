@@ -65,7 +65,7 @@ export class DeskSpeech {
     return null;
   }
 
-  // Returns just the matching guest for the existing independent 6 s timer.
+  // Returns just the matching guest for the configured absence timer.
   observe(faces:DeskFace[], captured:number, now:number):DeskFace|null {
     if (!Number.isFinite(captured)||captured>now+10||captured<=this.lastFrame) return this.lost();
     if (now-captured>500) {
@@ -119,6 +119,10 @@ export class DeskSpeech {
     }
     return face;
   }
+
+  // An open gate can include a short tail. Only a fresh voice sample
+  // should extend the interrupt clock.
+  voiceNow(now:number) { return this.canHold && now===this.lastVoice; }
 
   press(down:boolean,now:number) {
     if (down && !this.down && this.mode==="smart" && this.target && now-this.seen<850) {

@@ -1,3 +1,4 @@
+import { deskFloor, deskIntent, type DeskSignal } from "./nubo-desk-turn";
 import { createPublicCheck } from "./nubo-live-public-check";
 import { monitorLivePlayback, type VoiceGap } from "./nubo-live-playback";
 import { openInstantAudio, type InstantAudio, type OpeningMode } from "./nubo-instant-opening";
@@ -27,8 +28,12 @@ function gatherIce(peer: RTCPeerConnection, signal: AbortSignal) {
 
 
 import type { DeskMicrophone } from "./nubo-desk-microphone";
+import type { DeskCallPresence } from "./nubo-face-wake-gate";
 type LiveCall = {
+  deskPresence?: DeskCallPresence;
   deskMic?: DeskMicrophone;
+  deskInterrupt?: () => void;
+  deskState?: (state:"listening"|"pause"|"ready"|"waiting")=>void;
   player: HTMLAudioElement;
   room: string | null;
   language: NuboKioskLanguage;
@@ -93,6 +98,47 @@ export function startLiveCall(call: LiveCall) {
   const captionIds = new Set<string>();
   const connectionError = "語音連線中斷，請重新撥打。";
 
+  let order=0;
+  let turnRevision=0;
+  let screenHold=false;
+  let guestWords="";
+  function cue(mode:DeskSignal) {
+    if(!ready || ended || closing) return;
+    lastActivity=Date.now();
+    const seq=++order;
+    if (languageHandle) {
+      // Keep privileged instructions on the trusted connection. The UI
+      // supplies a bounded enum, never a prompt or guest transcript.
+      const transmit=async (retry:boolean):Promise<void>=>{
+        if (ended || closing || seq!==order) return;
+        try {
+          const status=await fetch("/api/web-voice",{
+            method:"PATCH",cache:"no-store",redirect:"error",
+            headers:{"Content-Type":"application/json","X-Nubo-Web-App":"1"},
+            body:JSON.stringify({handle:languageHandle,floor:mode,seq}),
+            signal:AbortSignal.any([abort.signal,AbortSignal.timeout(3000)]),
+          });
+          if (status.ok || status.status!==409) return;
+        } catch { /* A missed cue cannot be allowed to disconnect the guest. */ }
+        if(retry && seq===order && !ended && !closing) {
+          window.setTimeout(()=>void transmit(false),180);
+        }
+      };
+      void transmit(true);
+    }
+  }
+  const floor=room===null && call.deskMic ? deskFloor({
+    player,signal:cue,state:call.deskState,
+    interrupt(){
+      opening?.interrupt();
+      call.remoteLevel?.(0,false);
+      call.deskInterrupt?.();
+      screenHold=true;
+      guestWords="";
+      checks.output();
+    }
+  }) : undefined;
+  if(call.deskMic && floor) call.deskMic.floor=floor;
   let factSequence = 0;
   const checks = createPublicCheck(async question => {
     if (!ready || ended || closing) return;
@@ -100,18 +146,20 @@ export function startLiveCall(call: LiveCall) {
     try { return await call.execute("research_now", {question}, "public_check_"+ ++factSequence); }
     finally { inFlight--; lastActivity=Date.now(); }
   }, content => {
-    if (ready && !ended && !closing) send({type:"session.commentary.append", delegation_id:null,
+    if (!floor?.quiet() && ready && !ended && !closing) send({type:"session.commentary.append", delegation_id:null,
       event_id:"fact_result_"+ ++factSequence, content});
   });
 
   function silence() {
     checks.close();
+    if(floor) player.pause();
+    floor?.close();
     opening?.stop();
     meter?.stop();
     meter = undefined;
     call.deskMic?.stop();
     microphone?.getTracks().forEach(track => track.stop());
-    player.pause();
+    if(!floor) player.pause();
     player.srcObject = null;
   }
 
@@ -152,6 +200,7 @@ export function startLiveCall(call: LiveCall) {
     const id = item.call_id;
     if (!id || typeof id !== "string" || completed.has(id) || !ready || ended || closing) return;
     completed.add(id);
+    const revision=turnRevision;
     inFlight++;
     let output = '{"ok":false,"error":"tool_unavailable"}';
     try {
@@ -167,6 +216,9 @@ export function startLiveCall(call: LiveCall) {
     } catch { /* Keep private tool errors out of the call. */ }
     finally { inFlight--; lastActivity = Date.now(); }
     if (ended || closing) return;
+    if (floor && revision!==turnRevision && /^(research_now|search_nearby|get_weather|get_guest_guide|get_current_time|travel_plan)$/.test(item.name)) {
+      output=JSON.stringify({superseded:true,instruction:"Ignore this outdated lookup. Only follow the guest’s latest question."});
+    }
     const accepted = send({ type: "response.item.create", item: { type: "function_call_output", call_id: id, output } });
     if (!accepted || !send({ type: "response.create" })) finish(connectionError, true);
   }
@@ -179,15 +231,20 @@ export function startLiveCall(call: LiveCall) {
     const limit = call.autoWake && !heardGuest ? Math.min(15_000, configured) : configured;
     if (ended || closing || !ready || !peer) return;
     if (call.browsing() || inFlight > 0) { lastActivity = Date.now(); return; }
-    if (Date.now() - lastActivity < limit) return;
+    // Re-check after asynchronous stats, including rejection. A guest may
+    // have left or returned while the browser was sampling audio.
+    const idleDue = () => !ended && !closing && !inFlight &&
+      Date.now() - lastActivity >= limit &&
+      !(room === null && call.deskPresence?.defersIdle(performance.now(), limit));
+    if (!idleDue()) return;
     void peer.getStats().then(stats => {
       let active = false;
       stats.forEach(report => {
         if (report.kind === "audio" && report.audioLevel > 0.035) active = true;
       });
       if (active) lastActivity = Date.now();
-      if (Date.now() - lastActivity >= limit && !inFlight && !call.browsing()) stop();
-    }).catch(() => { if (Date.now() - lastActivity >= limit && !inFlight) stop(); });
+      if (idleDue() && !call.browsing()) stop();
+    }).catch(() => { if (idleDue()) stop(); });
   }
 
   async function connect() {
@@ -255,12 +312,13 @@ export function startLiveCall(call: LiveCall) {
         opening?.accepted();
         call.connected();
         meter = monitorLivePlayback(pc, player, call.playback, call.timing, (level, playable) => {
+          floor?.remote(level);
           call.remoteLevel?.(level, playable);
         },call.inputLevel);
       } else if (event?.type === "error" || event?.type === "session.error") {
         // Optional silent context must never tear down a healthy primary call.
         if (event.type === "error" && typeof event.error?.client_event_id === "string" &&
-            /^(language_cue_|fact_result_)/.test(event.error.client_event_id)) return;
+            /^(language_cue_|fact_result_|desk_floor_)/.test(event.error.client_event_id)) return;
         finish("語音服務暫時無法使用。", true);
       } else if (ready && (event?.type === "session.input_transcript.delta" ||
                    event?.type === "session.output_transcript.delta") && typeof event.delta === "string" && event.delta) {
@@ -271,8 +329,21 @@ export function startLiveCall(call: LiveCall) {
         }
         lastActivity = Date.now();
         if (event.delta.trim()) opening?.interrupt();
-        if (event.type === "session.input_transcript.delta" && event.delta.trim()) heardGuest = true;
+        if (event.type === "session.input_transcript.delta" && event.delta.trim()) {
+          heardGuest=true;
+          floor?.input(event.delta);
+          if (floor && screenHold) {
+            guestWords=(guestWords+event.delta).slice(-200);
+            if (deskIntent(guestWords)!=="resume") {
+              screenHold=false;
+              turnRevision++;
+            }
+          }
+        }
         if (event.type === "session.output_transcript.delta") {
+          if (floor?.quiet()) return;
+          screenHold=false;
+          if(event.delta.trim()) floor?.output();
           meter?.caption();
           if (event.delta.trim()) checks.output();
         } else checks.input(event.delta, event.start_ms, event.end_ms);

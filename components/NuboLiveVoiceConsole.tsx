@@ -8,7 +8,7 @@ import { DeskSpeech, type DeskFace, type DeskMicMode, type GateStatus } from "@/
 import { NuboDeskMicControl } from "@/components/NuboDeskMicControl";
 import { NuboConciergeKiosk } from "@/components/NuboConciergeKiosk";
 import { recordNuboConnection, recordNuboQuestion, recordDeskQuiet, recordDeskSuppression } from "@/components/NuboQuestionHistory";
-import { FaceWakeGate } from "@/lib/nubo-face-wake-gate";
+import { DeskCallPresence, FaceWakeGate } from "@/lib/nubo-face-wake-gate";
 import { executeNuboBrowserTool } from "@/lib/browser-nubo-tools-line";
 import { getNuboGuestConfigSnapshot } from "@/lib/nubo-guest-features";
 import { readGuestGuide } from "@/lib/nubo-kiosk-session";
@@ -60,6 +60,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
   const [deskHangups, setDeskHangups] = useState(0);
   const [gaze] = useState(() => new DeskGaze());
   const [deskGate] = useState(() => new FaceWakeGate());
+  const [deskPresence] = useState(() => new DeskCallPresence());
   const isDesk = deskFaceAutoWakeEnabled && room === null;
   const instant = useRef<InstantAudio | undefined>(undefined);
   const {voiceLanguage,preference} = useNuboKioskLanguage();
@@ -166,7 +167,18 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
     const pilot = room==="201" && getNuboGuestConfigSnapshot().room?.roomNumber===room &&
       getNuboGuestConfigSnapshot().roomWakeEnabled && getNuboGuestConfigSnapshot().wake201;
     const stop = startLiveCall({
+      deskPresence: isDesk ? deskPresence : undefined,
       player, room, language, autoWake, deskMic: guard ?? undefined, browsing: () => browsing.current,
+      deskInterrupt: guard ? () => {
+        if(stopping)return;
+        handoff.interrupt();
+        avatar.current?.guest();
+        setTranscript("");
+        if(lastSpeaker==="assistant") {
+          clearTimeout(flushTimer);
+          words="";lastSpeaker="";
+        }
+      } : undefined,
       selectedLanguage: getNuboKioskLanguage().preference === language,
       instant:instant.current, wakeMic:roomWake ? takeMic?.() : undefined,
       openingText(text) {
@@ -358,7 +370,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
   }
 
   return <div data-nubo-web-call="live" data-instant-response={paired ? "2.2" : undefined} style={{ display: "contents" }}>
-    {deskFaceAutoWakeEnabled && room === null && <NuboDeskFaceWake enabled gate={deskGate} gaze={gaze}
+    {deskFaceAutoWakeEnabled && room === null && <NuboDeskFaceWake enabled presence={deskPresence} gate={deskGate} gaze={gaze}
       onSuppressed={recordDeskSuppression} manualHangups={deskHangups} preferences={preferences}
       busy={state !== "idle" && state !== "error"} onLeave={() => active.current?.()} mic={mic} nextMode={nextMode}
       onWake={faces => toggle(getNuboKioskLanguage().voiceLanguage, true, faces)} />}

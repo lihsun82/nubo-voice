@@ -1,9 +1,11 @@
+import type {DeskFloor} from "./nubo-desk-turn.ts";
 import { DeskSpeech, preRollMs, type GateStatus } from "./nubo-desk-speech.ts";
 
 // The original microphone track is never attached to RTCPeerConnection in
 // either guarded mode. Only delayed, gated audio leaves the local graph.
 export class DeskMicrophone {
   readonly speech: DeskSpeech;
+  floor?:DeskFloor;
   private context: AudioContext | null = null;
   private stopAudio?: () => void;
   private status?: GateStatus;
@@ -17,6 +19,7 @@ export class DeskMicrophone {
   resume() { void this.context?.resume().catch(()=>{}); }
 
   hold(down:boolean) {
+    if(this.speech.mode==="smart") this.floor?.press(down);
     if(down) this.resume();
     this.speech.press(down,performance.now());
     this.update?.();
@@ -39,14 +42,19 @@ export class DeskMicrophone {
     input.connect(manual).connect(dest);
     input.connect(analyser);
     input.connect(delay).connect(gate).connect(dest);
-    let tail=-Infinity;
+    let tail=-Infinity,manualEnd=-Infinity;
+    let held=false;
     const tick=()=>{
       if(this.context!==context) return;
       analyser.getFloatTimeDomainData(samples);
       let power=0;
       for (const x of samples) power+=x*x;
+      const rms=Math.sqrt(power/samples.length), now=performance.now();
       const status=context.state==="running"
-        ? this.speech.sample(Math.sqrt(power/samples.length),performance.now()) : "suspended";
+        ? this.speech.sample(rms,now) : "suspended";
+      const manualVoice=status==="held" && rms>=.006;
+      this.floor?.sample(status==="passing",manualVoice || (status==="passing" && this.speech.voiceNow(now)));
+      held=status==="held";
       const t=context.currentTime;
       // Each path expires on the audio clock even if the main thread stalls.
       manual.gain.cancelScheduledValues(t);
@@ -54,7 +62,10 @@ export class DeskMicrophone {
       if(status==="held") manual.gain.setTargetAtTime(0,t+.13,.004);
       if(status==="passing") tail=t+preRollMs/1000+.045;
       else if(status!=="ready") tail=-Infinity;
-      const allowed=tail>t;
+      // Avoid playing the final syllable twice when the manual path
+      // hands back to the delayed lip-gated track.
+      if(held) manualEnd=t+preRollMs/1000;
+      const allowed=tail>t && t>=manualEnd;
       gate.gain.cancelScheduledValues(t);
       gate.gain.setTargetAtTime(allowed?1:0,t,.003);
       if(allowed) gate.gain.setTargetAtTime(0,tail,.004);
@@ -72,6 +83,7 @@ export class DeskMicrophone {
     return dest.stream;
   }
   stop() {
+    this.floor?.close(); this.floor=undefined;
     this.stopAudio?.();
     this.stopAudio=this.update=undefined;
     const ctx=this.context;

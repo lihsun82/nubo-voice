@@ -19,11 +19,12 @@ export type FaceWakeUpdate = {
   wake: boolean;
   status: FaceWakeStatus;
   candidate: FacePresence | null;
+  arrivalAt?: number;
 };
 
 type Track = { face: FacePresence; t: number };
 type Approach = Track & {
-  start: number; n: number; checked: number; initialWidth: number;
+  start: number; n: number; checked: number;
   reference?: Track; confirmed: boolean; moved: boolean;
 };
 const repeatWindow = 120_000;
@@ -34,91 +35,93 @@ function eligible(f: FacePresence) {
 function distance(a: FacePresence,b: FacePresence) {
   return Math.hypot(a.cx-b.cx,a.cy-b.cy);
 }
-// Ephemeral geometry only. A call freezes the previous position until idle.
+// No identity or persistent face profile. A fresh sequence of empty frames
+// separates visits even when two guests stand in exactly the same spot.
+const emptyMs = 420;
+const maxFrameGap = 350;
+const handoffMs = 420;
 export class FaceWakeGate {
+  private phase: "first" | "occupied" | "next" = "first";
   private lastWake = -Infinity;
   private resumeAt = -Infinity;
   private lastFrame = -Infinity;
-  private manualUntil = -Infinity;
-  private greeted: FacePresence | null = null;
-  // Coarse position, scale and timing only. Never persist or send face data.
-  private quiet: Track[] = [];
+  private emptySince = Infinity;
+  private emptyFrames = 0;
+  private pending: Approach | null = null;
+  private greeted = false;
   private quietEnds: number[] = [];
   private lastNotice = -Infinity;
 
+  // A stopped camera, missing frames or a suspended tab are not an exit.
+  interrupted() {
+    this.pending = null;
+    this.emptyFrames = 0;
+    this.emptySince = Infinity;
+  }
+  private clearView(now: number) {
+    return this.emptyFrames>=4 && this.lastFrame-this.emptySince>=emptyMs &&
+      now-this.lastFrame<=maxFrameGap;
+  }
+  get waitingForExit() { return this.phase==="occupied"; }
+  limited(now: number) { return this.quietEnds.length>=2 && now-this.quietEnds[0]<repeatWindow; }
+
   finishGreeting(now: number, heard: boolean) {
-    const face = this.greeted;
-    this.greeted = null;
-    if (heard) {
-      this.quiet = [];
-      this.quietEnds = [];
-    } else if (face) {
-      this.quiet = [...this.quiet.slice(-3), {face,t:now}];
-      this.quietEnds = [...this.quietEnds.slice(-1), now];
-    }
+    if (heard) this.quietEnds = [];
+    else if (this.greeted) this.quietEnds = [...this.quietEnds.slice(-1), now];
+    this.greeted = false;
+    this.pending = null;
+    // Preserve an exit already confirmed at the configured hang-up deadline.
+    if (this.clearView(now)) this.phase = "next";
+    else if (this.phase!=="next") this.phase = "occupied";
+    this.resumeAt = Math.max(this.resumeAt, now);
+  }
+
+  afterAbsence(now:number) {
+    // Missing the tracked speaker does not mean a bystander left the frame.
+    this.phase = this.clearView(now) ? "next" : "occupied";
     this.resumeAt = Math.max(this.resumeAt, now);
     this.pending = null;
   }
 
-  // A real departure releases the arrival lock, not the quiet-call history.
-  afterAbsence(now:number, guarded:boolean) {
-    this.previous = this.pending = null;
-    this.manualBusyAt = guarded ? now : null;
-    this.resumeAt = Math.max(this.resumeAt, now);
-  }
-
-  // Only a deliberate press on the desk hang-up button permits the same
-  // position to trigger again. Automatic hang-ups keep the departure lock.
   afterManualHangup(now: number) {
     this.finishGreeting(now, true);
-    this.previous = null;
-    this.pending = null;
-    this.manualBusyAt = null;
-    this.resumeAt = now + 5000;
-    this.manualUntil = this.resumeAt + 10_000;
   }
-  private previous: Track | null = null;
-  private pending: Approach | null = null;
-  private manualBusyAt: number | null = null;
 
-  update(faces: FacePresence[], now: number, busy = false): FaceWakeUpdate {
+  update(faces: FacePresence[], now: number, busy = false, notBefore = -Infinity): FaceWakeUpdate {
     const valid = faces.filter(eligible);
     const candidate = [...valid].sort((a,b) => b.width*b.height-a.width*a.height)[0] ?? null;
-    const result = (status: FaceWakeStatus,wake=false) => ({status,wake,candidate});
-    if (!Number.isFinite(now) || now<=this.lastFrame) return result("clearing");
+    const result = (status: FaceWakeStatus, wake=false) => ({status,wake,candidate});
+    if (!Number.isFinite(now) || now<=this.lastFrame || now<this.resumeAt) return result("clearing");
+    if (now-this.lastFrame>maxFrameGap) this.interrupted();
     this.lastFrame=now;
+    if (faces.length===0) {
+      if (this.emptyFrames===0) this.emptySince=now;
+      this.emptyFrames++;
+    } else {
+      this.emptyFrames=0;
+      this.emptySince=Infinity;
+    }
     if (busy) {
+      this.phase="occupied";
       this.pending=null;
-      if (this.previous) this.previous.t=now;
-      else this.manualBusyAt=now;
       return result("busy");
     }
-    if (now < this.resumeAt) return result("clearing");
-    if (this.manualBusyAt !== null) {
-      if (now-this.manualBusyAt < 3000) {
-        if (candidate) {
-          this.previous={face:candidate,t:now};
-          this.manualBusyAt=null;
-        }
-        return result(candidate ? "locked" : "clearing");
-      }
-      this.manualBusyAt=null;
+    if (this.phase==="occupied") {
+      if (!this.clearView(now)) return result(candidate ? "locked" : "clearing");
+      this.phase="next";
     }
-    if (this.previous && now-this.previous.t>=3000) this.previous=null;
-    if (this.pending && now-this.pending.t>550) this.pending=null;
-    if (!candidate) return result(this.previous ? "clearing" : "waiting");
+    const handoff=this.phase==="next";
+    // Do not pool evidence across a miss or a group. Never open audio based
+    // on one landmark, static imagery or a single pass through the frame.
+    if (!candidate || (handoff && faces.length!==1)) {
+      this.pending=null;
+      return result("waiting");
+    }
     const p=this.pending;
     const next=p && valid.find(f=>distance(f,p.face)<=.19 && Math.abs(f.width/p.face.width-1)<.5);
-    const old=this.previous;
-    const close=old && valid.find(f=>distance(f,old.face)<.24);
-    if (close && (!next || valid.length>1)) {
-      this.previous={face:close,t:now};
-      this.pending=null;
-      return result("locked");
-    }
     const c:Approach=this.pending=p && next
       ? {...p,face:next,t:now,n:p.n+1}
-      : {face:candidate,t:now,start:now,n:1,confirmed:false,moved:false,checked:-Infinity,initialWidth:candidate.width};
+      : {face:candidate,t:now,start:now,n:1,confirmed:false,moved:false,checked:-Infinity};
     // Compare verified frames only. A still image can pass both models.
     // Small shifts in pose or scale count too; no speech or gesture required.
     const gap=c.face.gap;
@@ -134,29 +137,22 @@ export class FaceWakeGate {
       }
       c.checked = now;
     }
-    if (now-c.start<1000 || c.n<5 || now-this.lastWake<4000 ||
-        !c.confirmed || now-c.checked>500 || (!c.moved && now>this.manualUntil)) return result("approaching");
-    this.quiet=this.quiet.filter(q=>now-q.t<repeatWindow);
-    this.quietEnds=this.quietEnds.filter(t=>now-t<repeatWindow);
-    const same=this.quiet.find(q=>distance(c.face,q.face)<.16 &&
-      Math.abs(Math.log(c.face.width/q.face.width))<.29);
-    // A new guest walking closer can use the same spot. After two unanswered
-    // calls even a moving pattern must wait. The manual call path stays open.
-    const approaching=c.face.width>=c.initialWidth*1.25;
-    if ((same && !approaching) || this.quietEnds.length>=2) {
-      if (same) same.t=now;
+    if (now-c.start<(handoff ? handoffMs : 1000) || c.n<(handoff ? 4 : 5) ||
+        now-this.lastWake<4000 || now<notBefore || !c.confirmed || !c.moved ||
+        now-c.checked>(handoff ? 260 : 500)) return result("approaching");
+    // One silent guest must not block the next person. Two unanswered
+    // automatic calls still require a button press or expiry of the window.
+    if (this.limited(now)) {
       this.pending=null;
       if (now-this.lastNotice<15_000) return result("locked");
       this.lastNotice=now;
       return result("suppressed");
     }
-    const {cx,cy,width,height}=c.face;
-    this.greeted={cx,cy,width,height};
-    this.manualUntil=-Infinity;
-    this.previous={face:c.face,t:now};
+    this.phase="occupied";
+    this.greeted=true;
     this.lastWake=now;
     this.pending=null;
-    return result("locked",true);
+    return {...result("locked",true),arrivalAt:c.start};
   }
 }
 
@@ -165,23 +161,38 @@ export class FaceWakeGate {
 export class DeskCallPresence {
   private lastFrame = 0;
   private missingSince: number | null = null;
+  private returnedAt = -Infinity;
   private ended = false;
   start(now: number) {
     this.lastFrame = now;
     this.missingSince = null;
+    this.returnedAt = -Infinity;
     this.ended = false;
   }
   observe(faces: FacePresence[], now: number) {
     this.lastFrame = now;
     const present = faces.some(f => [f.cx,f.cy,f.width,f.height].every(Number.isFinite) &&
       f.cx >= 0 && f.cx <= 1 && f.cy >= 0 && f.cy <= 1 && f.width >= .10 && f.height >= .12);
-    if (present) this.missingSince = null;
-    else this.missingSince ??= now;
+    if (present) {
+      // A real return gets a fresh silence interval. Ignore isolated detector
+      // misses so a flickering face cannot keep an unattended call alive.
+      if (this.missingSince !== null && now - this.missingSince >= 500) this.returnedAt = now;
+      this.missingSince = null;
+    } else this.missingSince ??= now;
+  }
+  // A foreground desk has two independent clocks. While the guest is gone
+  // only check() may expire the conversation; the camera watchdog stays on.
+  defersIdle(now: number, idleMs: number) {
+    return this.ended || this.missingSince !== null || now - this.returnedAt < idleMs;
+  }
+  remaining(now: number, seconds: number) {
+    if (this.missingSince === null) return null;
+    return Math.max(0, Math.ceil((this.missingSince + seconds * 1000 - now) / 1000));
   }
   check(now: number, seconds: number) {
     if (this.ended) return null;
     const reason = now - this.lastFrame >= 2500 ? "stalled"
-      : this.missingSince !== null && now - this.missingSince >= seconds * 1000 ? "absent" : null;
+      : this.remaining(now, seconds) === 0 ? "absent" : null;
     if (reason) this.ended = true;
     return reason;
   }

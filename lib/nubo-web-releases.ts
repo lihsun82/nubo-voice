@@ -40,6 +40,7 @@ const releases = [
 // 2026-12-17 2.01.3V 手動選擇語言後，接通即用所選語言問候。
 // 2026-12-19 2.01.4V 客房按鍵及喚醒皆由通話聲線完整迎賓。
 // 2026-12-19 2.01.5V 櫃檯 R2 人物跟隨，客房及櫃檯同步查證指定日期的公開資訊。
+// 2026-12-19 2.01.6V 櫃檯 R3.2 換人快速迎賓、離鏡倒數與插話接續。
 // Keep the hotfix on 2.01 distinct from the separate 2.02 and 2.03 releases.
 const release = ((baseVersion + releases.length - 2) / 100).toFixed(2);
-export const NUBO_WEB_VERSION = release + (release === "2.01" ? ".5V" : "V");
+export const NUBO_WEB_VERSION = release + (release === "2.01" ? ".6V" : "V");
