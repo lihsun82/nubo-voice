@@ -110,7 +110,7 @@ export function deskFloor(h:Hooks):DeskFloor {
       if(closed)return;
       const t=now();
       if(passing && audible){
-        if(!active && (parked || playing()) && t-lastPass<=85 && t>lastPass) start();
+        if(!active && (parked || playing()) && t-lastPass<=160 && t>lastPass) start();
         lastPass=t;
       } else lastPass=-Infinity;
       if (!active) return;

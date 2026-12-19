@@ -16,12 +16,22 @@ export async function POST(req:Request) {
   try {
     const r2=addDeskGaze(await unseal());
     if (!r2) throw new Error("V5 version");
+    // Software GL competes with mouth tracking and audio on slow devices.
+    // Keep R2 on GPU, use its existing canvas renderer on software-only GL.
+    const program=r2.code.replace("async function loadRenderer(){",`async function loadRenderer(){
+      const probe=document.createElement("canvas").getContext("webgl",{failIfMajorPerformanceCaveat:true});
+      if(!probe)throw Error("software graphics");
+      const info=probe.getExtension("WEBGL_debug_renderer_info");
+      const cpu=info && /swiftshader|llvmpipe|software rasterizer/i.test(probe.getParameter(info.UNMASKED_RENDERER_WEBGL)||"");
+      probe.getExtension("WEBGL_lose_context")?.loseContext();
+      if(cpu)throw Error("software graphics");
+    `);
     const nonce=randomBytes(18).toString("base64");
     const policy="default-src 'none'; base-uri 'none'; form-action 'none'; img-src data:; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'";
     const body=`<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><title>NUBO V5 R2</title>
       <style nonce="${nonce}">html,body,canvas{margin:0;width:100%;height:100%;overflow:hidden;background:transparent;display:block}</style>
       <canvas id="avatar" width="600" height="600"></canvas>
-      <script nonce="${nonce}">${r2.code}\n${r2.renderer}</script></html>`;
+      <script nonce="${nonce}">${program}\n${r2.renderer}</script></html>`;
     return new Response(body,{headers:{...headers,"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":policy+"; frame-ancestors 'self'"}});
   } catch {
     return new Response(null,{status:503,headers});

@@ -19,6 +19,7 @@ export default function Talk(){
   const input=useRef<DeskMicrophone|null>(null);
   const [state,setState]=useState<State>("init");
   const [found,setFound]=useState(false);
+  const [pending,setPending]=useState(false);
   const [gate,setGate]=useState<GateStatus>("waiting");
   const [turn,setTurn]=useState<Turn>("ready");
   const [talking,setTalking]=useState(false);
@@ -38,10 +39,10 @@ export default function Talk(){
     let raf=0,scan=0,guard=0,expiry=0,attempt=0,lastFrame=-Infinity,lastDraw=-Infinity;
     let faces:DeskFace[]=[], meter=0, meterAt=-Infinity, closed=false, phase:State="init";
     let previous="", words="", lastText=-Infinity;
-    let presence:DeskCallPresence|undefined;
+    let presence:DeskCallPresence|undefined,queuedUntil=0;
     function status(s:State){phase=s;if(!closed)setState(s)}
     function end(message=""){
-      attempt++;
+      attempt++;queuedUntil=0;
       clearTimeout(scan);clearTimeout(expiry);clearInterval(guard);
       const hang=stopCall;stopCall=undefined;
       const w=worker;worker=undefined;w?.terminate();
@@ -52,7 +53,7 @@ export default function Talk(){
       clock.reset();gaze.clear();meter=0;faces=[];presence=undefined;
       words=previous="";lastFrame=-Infinity;
       if(closed)return;
-      status("idle");setGate("waiting");setTurn("ready");setFound(false);
+      status("idle");setPending(false);setGate("waiting");setTurn("ready");setFound(false);
       setTalking(false);setBlocked(false);setCaption("");setError(message);
     }
     function draw(t:number){
@@ -66,7 +67,15 @@ export default function Talk(){
         mouthSpeed:80,mouthAmount:100,gestures:true});
     }
     function call(){
-      if(phase!=="camera"|| faces.length!==1 || performance.now()-lastFrame>500)return;
+      if(phase!=="camera")return;
+      // A tap can arrive during a long render. Keep it only for the next
+      // fresh single-person observation. Never open a stale microphone.
+      if(faces.length!==1 || performance.now()-lastFrame>=500){
+        queuedUntil=performance.now()+2400;
+        setPending(true);
+        return;
+      }
+      queuedUntil=0;setPending(false);
       const id=attempt;
       const mic=input.current=new DeskMicrophone(new DeskSpeech("smart",faces),s=>{
         if(id===attempt)setGate(s);
@@ -129,8 +138,13 @@ export default function Talk(){
             gaze.observe(faces,lastFrame,now);
             const matched=input.current?.speech.observe(faces,lastFrame,now);
             if(presence)presence.observe(matched?[matched]:[],now);
-            setFound(fresh && (input.current ? !!matched : faces.length===1 && faces[0].width>=.16 &&
-              faces[0].height>=.18 && Math.abs(faces[0].cx-.5)<=.32));
+            const valid=fresh && (input.current ? !!matched : faces.length===1 && faces[0].width>=.16 &&
+              faces[0].height>=.18 && Math.abs(faces[0].cx-.5)<=.32 && faces[0].cy>=.12 && faces[0].cy<=.9);
+            setFound(valid);
+            if (queuedUntil && valid && now<queuedUntil)call();
+            else if(queuedUntil && (faces.length!==1 || now>=queuedUntil)){
+              queuedUntil=0;setPending(false);
+            }
           }
           scan=window.setTimeout(capture,65);
         };
@@ -140,6 +154,7 @@ export default function Talk(){
           if(id!==attempt)return;
           const now=performance.now();
           if(now-seen>limit)return fail();
+          if(queuedUntil && now>=queuedUntil){queuedUntil=0;setPending(false);setFound(false)}
           if(presence?.check(now,6))end("未偵測到原本的使用者，通話已結束。");
         },250);
       }catch{fail()}
@@ -182,7 +197,7 @@ export default function Talk(){
       {connected&&input.current&&<NuboDeskMicControl input={input.current} status={gate}/>}
       {blocked&&<button type="button" onClick={()=>lab.current?.play()}>啟用喇叭</button>}
       {state==="idle"&&<button type="button" onClick={()=>lab.current?.arm()}>開啟鏡頭</button>}
-      {state==="camera"&&<button type="button" disabled={!found} onClick={()=>lab.current?.call()}>開始通話</button>}
+      {state==="camera"&&<button type="button" disabled={!found||pending} onClick={()=>lab.current?.call()}>{pending?"正在確認人臉…":"開始通話"}</button>}
       {state!=="init"&&state!=="idle"&&<button className="end" type="button" onClick={()=>lab.current?.end()}>{connected?"結束通話":"取消"}</button>}
       <footer>鏡頭只在本機追蹤，通話語音由雲端處理。<br/>每次最多 3 分鐘，不會送出實際服務需求。</footer>
     </section><audio ref={player} autoPlay hidden/>

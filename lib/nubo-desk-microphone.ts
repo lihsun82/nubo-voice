@@ -54,7 +54,6 @@ export class DeskMicrophone {
         ? this.speech.sample(rms,now) : "suspended";
       const manualVoice=status==="held" && rms>=.006;
       this.floor?.sample(status==="passing",manualVoice || (status==="passing" && this.speech.voiceNow(now)));
-      if(held && status!=="held") this.floor?.press(false);
       held=status==="held";
       const t=context.currentTime;
       // Each path expires on the audio clock even if the main thread stalls.
