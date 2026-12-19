@@ -18,3 +18,5 @@
 #r2 .primary{background:#bfe7d0;color:#142722;font-weight:600}#r2 button:disabled{opacity:.6}
 #r2 footer{font-size:12px;color:#acc8bb;text-align:center;margin-top:14px}
 @media(max-width:470px){#r2 article{border-radius:0}#r2 header{height:52px}}
+#r2 iframe{color-scheme:normal!important;background:transparent!important}
+#r2 button.primary{background:#bfe7d0!important;color:#132d24!important}

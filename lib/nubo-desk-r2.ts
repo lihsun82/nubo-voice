@@ -1,3 +1,4 @@
+import { avatarCanvas } from "./nubo-avatar-canvas.ts";
 import { createDecipheriv } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -115,9 +116,32 @@ export function addDeskGaze(source: string) {
     .replace(access,"['part','following','camera'")
     .replace(draw,draw+"gl.uniform1f(U.following,v.following?1:0);");
   const renderer = deskRenderer
+    .replace("loadRenderer().catch(async () => {",'loadRenderer().catch(async error => { console.warn("[desk-r2] GL fallback", String(error?.message || "unavailable").slice(0,100));')
     .replace("let surface=canvas;",()=>rig+"\nconst gaze=gazeRig();\nlet surface=canvas;")
     .replace("render(current);","render(gaze.apply(current,mode,t,lag<420 ? state.target : null));");
-  const result = {code,renderer};
+  const result = {code,renderer:withDeskFallback(avatarCanvas)+"\n"+renderer};
   cached = {source,result};
   return result;
+}
+
+// Only used on the test desk if the original GL context cannot be created.
+// Preserve the existing seated renderer. On the front view, confine the eye
+// shift to the eye opening and leave the rims and the face outline untouched.
+function withDeskFallback(canvasCode: string) {
+  return canvasCode.replace("      blinkAt(474,", () => String.raw`      if (p.following) {
+        function irisShift(x,y,tilt,blink) {
+          if(blink>.4)return;
+          ctx.save();
+          ctx.translate(x,y);ctx.rotate(tilt);
+          ctx.beginPath();ctx.ellipse(0,0,23,7.5,0,0,2*Math.PI);ctx.clip();
+          ctx.rotate(-tilt);ctx.translate(-x,-y);
+          ctx.globalAlpha=Math.max(0,1-blink*2.5);
+          const dx=4.2*p.E[2],dy=2*p.M[2]+dx*tilt*.6;
+          ctx.drawImage(front,x-34,y-17,68,34,x-34+dx,y-17+dy,68,34);
+          ctx.restore();
+        }
+        irisShift(474,289,.17,p.E[0]);
+        irisShift(614,295,-.04,p.E[1]);
+      }
+      blinkAt(474,`);
 }

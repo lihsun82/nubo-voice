@@ -12,6 +12,7 @@ type Mode = "demo" | "touch" | "camera";
 export default function Trial({available}:{available:boolean}) {
   const surface=useRef<HTMLIFrameElement>(null);
   const [ready,setReady]=useState(false);
+  const [compat,setCompat]=useState(false);
   const [error,setError]=useState("");
   const [status,setStatus]=useState("正在載入櫃檯人物");
   const [mode,setMode]=useState<Mode>("demo");
@@ -58,8 +59,9 @@ export default function Trial({available}:{available:boolean}) {
     }
     port1.onmessage=({data})=>{
       if (!alive) return;
-      if(data==="failed") {clearTimeout(timer);fail("無法顯示 WebGL 人物，請改用 Chrome 開啟。");return}
-      if(data!=="ready"||raf) return;
+      if(data==="failed") {clearTimeout(timer);fail("無法啟用人物，請重新開啟測試頁。");return}
+      if((data!=="ready" && data!=="canvas-ready")||raf) return;
+      setCompat(data==="canvas-ready");
       clearTimeout(timer);setReady(true);raf=requestAnimationFrame(tick);
     };
     const bind=()=>{
@@ -135,7 +137,7 @@ export default function Trial({available}:{available:boolean}) {
   }
   return <main id="r2">
     <article>
-      <header><b>AINUBO <small>X1</small></b><span>櫃檯測試　V5 R2</span></header>
+      <header><b>AINUBO <small>X1</small></b><span>櫃檯測試　V5 R2{compat?" · 相容模式":""}</span></header>
       <div className="portrait" onPointerDown={e=>{if(!ready)return;switchMode("touch");e.currentTarget.setPointerCapture(e.pointerId);aim(e)}}
         onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))aim(e)}}>
         <iframe ref={surface} sandbox="allow-scripts" referrerPolicy="no-referrer" title="NUBO R2 櫃檯人物"/>
