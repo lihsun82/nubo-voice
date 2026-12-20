@@ -3,7 +3,7 @@ import { z } from "zod";
 import { getAdminSession, isSameOriginAdminWrite } from "@/lib/nubo-admin-auth";
 import { DEFAULT_DELIVERY } from "@/lib/nubo-web-voice";
 import { webVoiceSchema } from "@/lib/nubo-web-voice-server";
-import { previewAudio } from "@/lib/nubo-voice-demo";
+import { previewResponse } from "@/lib/nubo-voice-demo";
 
 export const runtime="nodejs";
 const headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"};
@@ -26,9 +26,8 @@ export async function POST(req:NextRequest) {
   ++active;starts.push(now);
   try {
     const {settings,sample}=result.data;
-    const bytes=await previewAudio(key,{...settings,delivery:settings.delivery??DEFAULT_DELIVERY},sample,req.signal);
-    return new NextResponse(bytes,{headers:{...headers,"Content-Type":"audio/wav"}});
+    return await previewResponse(key,{...settings,delivery:settings.delivery??DEFAULT_DELIVERY},sample,req,()=>{--active;});
   } catch {
     return fail(502,"本次未取得試聽音訊，請稍後重試或換一款聲線。");
-  } finally {--active;}
+  }
 }

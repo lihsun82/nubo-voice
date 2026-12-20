@@ -1,3 +1,5 @@
+import { songDirections, type HumOptions } from "./nubo-live-song.ts";
+export { CURVES, SYLLABLES, humDirection } from "./nubo-live-song.ts";
 export const LIVE_MODEL = "gpt-live-1.1";
 export const LIVE_OPTIONS = {
   gleam: "Sol 風格 · Gleam 美式女聲",
@@ -109,8 +111,6 @@ export const MANNER = {
   natural:"沿用原風格", relaxed:"自然閒聊", concierge:"專業禮賓", warm:"溫暖陪伴",
   bright:"明快活潑", calm:"安定舒緩", whisper:"耳語", host:"播報", story:"說故事",
 };
-export const CURVES = { arch:"先升後降", rise:"逐音上行", fall:"逐音下行", wave:"高低交替", free:"自由發揮" };
-export const SYLLABLES = { mm:"嗯", oo:"嗚", la:"啦" };
 export const TIMBRES = { bell:"玻璃鈴", felt:"柔和琴音", pure:"純音", wood:"木琴" };
 export const NOTES = ["C4","D4","E4","F4","G4","A4","B4","C5","D5","E5","F5","G5","A5","B5","C6"] as const;
 export type Motif = {enabled:boolean; notes:number[]; bpm:number; volume:number; timbre:keyof typeof TIMBRES};
@@ -119,7 +119,7 @@ export type Studio = {
   style: Record<(typeof STYLE)[number]["key"],number>;
   manner:keyof typeof MANNER; brand:"auto"|"syllables"|"spell";
   desk:ResponsePace; room:ResponsePace;
-  hum:{enabled:boolean; shape:keyof typeof CURVES; syllable:keyof typeof SYLLABLES; seconds:number};
+  hum:HumOptions;
   motif:Motif;
 };
 export const STUDIO:Studio = {
@@ -140,9 +140,6 @@ export const WEB_DEFAULTS: WebVoiceSettings = { ...LIVE_DEFAULTS, enabled: true,
 
 export type ActiveLiveVoice = LiveSettings & { model: typeof LIVE_MODEL };
 
-export function humDirection(hum:Studio["hum"]) {
-  return "只用「"+SYLLABLES[hum.syllable]+"」輕哼約 "+hum.seconds+" 秒的原創短旋律，音調"+CURVES[hum.shape]+"，無伴奏，不加解說，不模仿現有歌曲。";
-}
 export function voiceDirections(settings:LiveSettings,preview=false) {
   const {voice,speed,perceivedPitch,brightness,cadence,studio=STUDIO}=settings;
   const result = [
@@ -159,7 +156,7 @@ export function voiceDirections(settings:LiveSettings,preview=false) {
   if(tuning.length)result.push("以下微調優先於一般語氣描述，"+tuning.join("、")+"。保留語言聲調、問句語意與數字清晰度。遇緊急或客訴時清楚平穩，不帶笑或耳語。");
   if(studio.brand==="syllables")result.push("品牌 NUBO 請連讀為兩個音節 Nu-bo（努波），不要分開拼字母，其他詞維持原文。");
   if(studio.brand==="spell")result.push("品牌 NUBO 請逐一念出四個英文字母 N U B O，其他詞維持原文。");
-  if(!preview && studio.hum.enabled)result.push("僅在旅客明確請你即興哼旋律時，"+humDirection(studio.hum)+"不可主動哼唱，不改迎賓、點歌或工具流程。旅客開口立刻停止。");
+  if(!preview)result.push(...songDirections(studio.hum));
   return result;
 }
 export function replyPace(settings:LiveSettings,desk:boolean) {

@@ -44,6 +44,8 @@ const releases = [
 // 2026-12-19 2.01.7V 後台語音、接話時機、試聽與旋律。
 // 2026-12-20 2.01.10V 櫃檯 Vision 2.0 嘴型追蹤、旁人聲音抑制與本機試收音。
 // 2026-12-20 2.01.11V 已配對櫃檯後台加入 Vision 2.1.2 雙眼光束與本機視線校正。
+// 2026-12-20 2.01.12V 區分原創短歌、無詞哼唱、詢問能力與客房點播。
+// 2026-12-20 2.01.13V 後台迎賓語與即興哼唱串流試聽、分開顯示狀態及本機重播。
 // Keep the hotfix on 2.01 distinct from the separate 2.02 and 2.03 releases.
 const release = ((baseVersion + releases.length - 2) / 100).toFixed(2);
-export const NUBO_WEB_VERSION = release + (release === "2.01" ? ".11V" : "V");
+export const NUBO_WEB_VERSION = release + (release === "2.01" ? ".13V" : "V");
