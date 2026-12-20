@@ -6,6 +6,8 @@ import { DeskSpeech, preRollMs, type GateStatus } from "./nubo-desk-speech.ts";
 export class DeskMicrophone {
   readonly speech: DeskSpeech;
   floor?:DeskFloor;
+  // Optional local display. Borrowed buffer, valid only during this tick.
+  onMeter?:(wave:Float32Array, rms:number, open:boolean, status:GateStatus)=>void;
   private context: AudioContext | null = null;
   private stopAudio?: () => void;
   private status?: GateStatus;
@@ -73,6 +75,10 @@ export class DeskMicrophone {
       gate.gain.setTargetAtTime(allowed?1:0,t,.003);
       if(allowed) gate.gain.setTargetAtTime(0,tail,.004);
       const shown=status==="passing" && !confirmed ? "ready" : status;
+      if(this.onMeter) {
+        try {this.onMeter(samples,rms,allowed||held,shown);}
+        catch { this.onMeter=undefined; } // a failed display cannot stop a call
+      }
       if(shown!==this.status) { this.status=shown; this.notify(shown); }
     };
     this.update=tick;
@@ -88,6 +94,7 @@ export class DeskMicrophone {
   }
   stop() {
     this.floor?.close(); this.floor=undefined;
+    this.onMeter=undefined;
     this.stopAudio?.();
     this.stopAudio=this.update=undefined;
     const ctx=this.context;
