@@ -196,7 +196,7 @@ export async function createCpuFacePresenceDetector() {
   }
   return {
     prepareMouth,
-    async detect(bitmap, mouth = false, contours = false) {
+    async detect(bitmap, mouth = false, contours = false, onSingleMesh = undefined) {
       if (mouth) void prepareMouth();
       const scale = Math.min(1, 320 / Math.max(bitmap.width, bitmap.height));
       const width = Math.max(1, Math.round(bitmap.width * scale));
@@ -230,6 +230,8 @@ export async function createCpuFacePresenceDetector() {
               if (summary) {
                 faces[index].gap = summary.gap;
                 if (contours) Object.assign(faces[index],lipGeometry(points,roi,width,height));
+                // Optional local preview only. Keep eye data out of the speech and wake inputs.
+                if (contours && rois.length===1 && onSingleMesh) onSingleMesh(points,roi,width,height);
               }
             }
           } catch { /* Keep presence, withhold automatic audio for this frame. */ }

@@ -1,8 +1,10 @@
+import {LookTracker,quiet,type EyeSignal,type Point,type Reading} from "./look.ts";
+import {BeamMotion} from "./beams.ts";
 import type {Tracked, VisionSpeech} from "../../../lib/nubo-desk-vision.ts";
 import type {DeskMicrophone} from "../../../lib/nubo-desk-microphone.ts";
 
-type Info={faces:number; points:number; fps:number; sync:number|null; evidence:string; reason:string; db:number|null; open:boolean};
-export const idle:Info={faces:0,points:0,fps:0,sync:null,evidence:"待測",reason:"尚未收音",db:null,open:false};
+type Info={look:Reading;faces:number; points:number; fps:number; sync:number|null; evidence:string; reason:string; db:number|null; open:boolean};
+export const idle:Info={look:quiet("等待開啟"),faces:0,points:0,fps:0,sync:null,evidence:"待測",reason:"尚未收音",db:null,open:false};
 const mint="#78f4ca", ice="#a3dcff", amber="#ffd395";
 function clear(canvas:HTMLCanvasElement|null) {
   if(!canvas)return;
@@ -30,6 +32,11 @@ function lip(ctx:CanvasRenderingContext2D,points:[number,number][],size:number,g
 }
 
 export class Monitor {
+  readonly tracker=new LookTracker();
+  private readonly motion?:BeamMotion;
+  constructor({beams=false}={}){if(beams)this.motion=new BeamMotion()}
+  overlay:HTMLCanvasElement|null=null;
+  private eyeAt=-Infinity;
   view:HTMLCanvasElement|null=null;
   detail:HTMLCanvasElement|null=null;
   trace:HTMLCanvasElement|null=null;
@@ -38,9 +45,23 @@ export class Monitor {
   private peaks:number[]=[];
   private info={...idle};
   publish:(info:Info)=>void=()=>{};
+  toggleEyes(enabled:boolean){
+    this.tracker.enabled=enabled;
+    this.clearEyes(enabled?"等待入鏡":"已關閉");
+  }
+  expireEyes(now:number){
+    if(this.tracker.enabled && this.eyeAt!==-Infinity && now-this.eyeAt>=500)
+      this.clearEyes("等待新畫面");
+  }
+  private clearEyes(label:string){
+    this.motion?.stop();
+    this.tracker.reset();this.eyeAt=-Infinity;
+    clear(this.overlay);this.info.look=quiet(label);this.publish({...this.info});
+  }
   reset(){
     this.clearMic();this.history=[];this.info={...idle};
-    clear(this.view);clear(this.detail);this.last=0;this.publish({...this.info});
+    clear(this.view);clear(this.detail);this.last=0;
+    this.clearEyes(this.tracker.enabled?"等待開啟":"已關閉");
   }
   clearMic(){
     this.peaks=[];clear(this.trace);
@@ -75,7 +96,7 @@ export class Monitor {
       this.refresh(performance.now());
     };
   }
-  draw(bitmap:ImageBitmap|HTMLVideoElement,faces:Tracked[],primary:Tracked|null,now:number) {
+  draw(bitmap:ImageBitmap|HTMLVideoElement,faces:Tracked[],primary:Tracked|null,now:number,eyes?:EyeSignal,captured=now) {
     const canvas=this.view,ctx=canvas?.getContext("2d");
     if(!canvas||!ctx)return;
     const w=canvas.width,h=canvas.height;
@@ -112,8 +133,41 @@ export class Monitor {
       }
       ctx.shadowColor="#081f26";ctx.shadowBlur=3;lip(ctx,points,2.1);ctx.shadowBlur=0;
     }
+    this.eyeAt=captured;
+    const look=this.info.look=this.tracker.observe(captured,faces.length,primary,eyes);
+    const layer=this.overlay?.getContext("2d");
+    if(this.motion && layer && eyes && (look.vector || look.transition)){
+      this.motion.update(layer,eyes.centres.map(project),look,now,captured);
+    }else{
+      this.motion?.stop();
+      clear(this.overlay);
+      if(!this.motion && layer && eyes && look.vector)drawLook(layer,eyes.centres.map(project),look);
+    }
     this.history.push(now);this.history=this.history.filter(t=>now-t<1000);
     this.info.faces=faces.length;this.info.fps=this.history.length;
     this.refresh(now);
   }
+}
+
+// Render on a separate canvas so a stale frame or a switched-off overlay
+// cannot leave an old gaze ray on the preview.
+function drawLook(ctx:CanvasRenderingContext2D,eyes:Point[],reading:Reading){
+  const [a,b]=eyes,[x,y]=reading.vector!;
+  const ox=(a[0]+b[0])/2,oy=(a[1]+b[1])/2;
+  const colour=reading.label==="正前方"?mint:"#ffcf70";
+  ctx.save();ctx.lineWidth=3;ctx.strokeStyle=colour;ctx.fillStyle=colour;
+  ctx.shadowColor="#04222c";ctx.shadowBlur=5;
+  for(const [cx,cy] of eyes){
+    ctx.beginPath();ctx.arc(cx,cy,6,0,Math.PI*2);ctx.stroke();
+    ctx.beginPath();ctx.arc(cx,cy,2,0,Math.PI*2);ctx.fill();
+  }
+  if(reading.label!=="正前方"){
+    const k=Math.min(82,155/Math.hypot(x,y));
+    const tx=Math.max(17,Math.min(ctx.canvas.width-17,ox+x*k));
+    const ty=Math.max(17,Math.min(ctx.canvas.height-17,oy+y*k));
+    ctx.beginPath();ctx.moveTo(ox,oy);ctx.lineTo(tx,ty);ctx.stroke();
+    ctx.beginPath();ctx.arc(tx,ty,13,0,Math.PI*2);ctx.stroke();
+    ctx.beginPath();ctx.arc(tx,ty,4,0,Math.PI*2);ctx.fill();
+  }
+  ctx.restore();
 }
