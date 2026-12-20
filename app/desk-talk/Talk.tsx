@@ -15,7 +15,7 @@ import "./vision/panel.css";
 type State="local"|"request"|"init"|"idle"|"camera"|"dial"|"call"|"closing"|"standby";
 type Turn="ready"|"listening"|"pause"|"waiting";
 type Lab={listen:()=>void;back:()=>void;arm:()=>void;call:()=>void;standby:()=>void;end:()=>void;play:()=>void};
-export default function Talk({vision=false}:{vision?:boolean}){
+export default function Talk({vision=false,localOnly=false}:{vision?:boolean;localOnly?:boolean}){
   const [monitor]=useState(()=>new Monitor());
   const [info,setInfo]=useState(idle);
   const [prefs,setPrefs]=useState<Tuning>({...defaults});
@@ -47,8 +47,8 @@ export default function Talk({vision=false}:{vision?:boolean}){
   useEffect(()=>{
     if(vision)monitor.publish=setInfo;
     let preview:MediaStream|undefined;
-    const ticket=location.hash.slice(1), portrait=frame.current, audio=player.current!;
-    if(!portrait||!audio||!/^[0-9a-f]{48}$/.test(ticket)){
+    const ticket=localOnly?"":location.hash.slice(1), portrait=frame.current, audio=player.current!;
+    if(!portrait||!audio||(!localOnly&&!/^[0-9a-f]{48}$/.test(ticket))){
       setError("請使用對話中的完整測試連結重新開啟。");return;
     }
     const {port1,port2}=new MessageChannel();
@@ -152,7 +152,7 @@ export default function Talk({vision=false}:{vision?:boolean}){
       }catch{if(id===round)end("無法取得麥克風，請確認瀏覽器權限後重試。")}
     }
     function call(arrivalAt?:number){
-      if(document.hidden || (phase!=="camera" && phase!=="standby") || stopCall)return;
+      if(localOnly || document.hidden || (phase!=="camera" && phase!=="standby") || stopCall)return;
       if(performance.now()<allowAt && arrivalAt===undefined){
         setError("測試站有四秒撥號間隔，請稍後再試。");return;
       }
@@ -223,7 +223,7 @@ export default function Talk({vision=false}:{vision?:boolean}){
         camera=stream;
         stream.getVideoTracks()[0].onended=fail;
         video.srcObject=stream;await video.play();if(id!==attempt)return;
-        const w=worker=new Worker(vision?"/desk-face/engine/vision-worker.js?v=20":"/desk-face/engine/wake-worker.js");
+        const w=worker=new Worker(vision?"/desk-face/engine/vision-worker.js?v=21":"/desk-face/engine/wake-worker.js");
         let seen=performance.now(),limit=30000,videoTime=-1;
         const capture=async()=>{
           if(id!==attempt)return;
@@ -235,7 +235,7 @@ export default function Talk({vision=false}:{vision?:boolean}){
             videoTime=video.currentTime;
             const t=performance.now(), bitmap=await createImageBitmap(video);
             if(id!==attempt){bitmap.close();return;}
-            w.postMessage({kind:"frame",t,bitmap,mouth:true},[bitmap]);
+            w.postMessage({kind:"frame",t,bitmap,mouth:true,gaze:vision&&monitor.tracker.enabled},[bitmap]);
           }catch{fail()}
         };
         w.onerror=fail;
@@ -259,7 +259,7 @@ export default function Talk({vision=false}:{vision?:boolean}){
               faces[0].height>=.18 && Math.abs(faces[0].cx-.5)<=.32 && faces[0].cy>=.12 && faces[0].cy<=.9);
             if(vision){
               const main=fresh?(input.current?matched:valid?faces[0]:null):null;
-              try{monitor.draw(data.bitmap??video,faces as Tracked[],main??null,now);}
+              try{monitor.draw(data.bitmap??video,faces as Tracked[],main??null,now,fresh?data.eyes:undefined,lastFrame);}
               catch{monitor.reset();}
               finally{data.bitmap?.close();}
             }
@@ -285,6 +285,7 @@ export default function Talk({vision=false}:{vision?:boolean}){
           if(id!==attempt)return;
           const now=performance.now();
           if(now-seen>limit)return fail();
+          if(vision)monitor.expireEyes(now);
           if(queuedUntil && now>=queuedUntil){queuedUntil=0;setPending(false);setFound(false)}
           if(!presence)return;
           const reason=presence.check(now,delay.current);
@@ -303,6 +304,15 @@ export default function Talk({vision=false}:{vision?:boolean}){
     const leave=()=>{if(phase!=="init"&&phase!=="idle")end("離開頁面已結束通話並關閉鏡頭。")};
     const hide=()=>{if(document.hidden)leave()};
     window.addEventListener("pagehide",leave);document.addEventListener("visibilitychange",hide);
+    // The local-only entry never loads the private portrait or a live session.
+    if(localOnly){
+      status("idle");
+      return ()=>{
+        closed=true;monitor.publish=()=>{};lab.current=null;end();
+        window.removeEventListener("pagehide",leave);document.removeEventListener("visibilitychange",hide);
+        port1.close();port2.close();
+      };
+    }
     const timeout=window.setTimeout(()=>{if(!closed&&!raf)setError("載入較久，請重新整理。")},30000);
     port1.onmessage=({data})=>{
       if(closed||raf)return;
@@ -322,7 +332,7 @@ export default function Talk({vision=false}:{vision?:boolean}){
       window.removeEventListener("pagehide",leave);document.removeEventListener("visibilitychange",hide);
       portrait.removeEventListener("load",bind);port1.close();port2.close();
     };
-  },[monitor,vision]);
+  },[monitor,vision,localOnly]);
   const connected=state==="call";
   const title=state==="init"?(error?"無法啟動":"正在載入 NUBO"):state==="idle"?"試著打斷 NUBO":
     state==="camera"?(found?"已偵測到人臉":"請一人正對鏡頭"):state==="dial"?"正在接通":
@@ -336,23 +346,34 @@ export default function Talk({vision=false}:{vision?:boolean}){
     const active=info.open&&listening;
     const stage=state==="init"?error?"無法開啟":"準備中":!camera?"鏡頭已關閉":local?"本機試收音":state==="request"?"請允許麥克風":
       connected?talking?"NUBO 回覆中":"語音已接通":state==="dial"?"連線中":state==="standby"?"等候下一位":state==="closing"?"結束通話中":found?"已偵測到人臉":"鏡頭已啟動";
-    const hint=error||(!camera?"開啟前鏡頭，讓一人正對畫面。先在本機試收音，再與 NUBO 對話。":
+    const hint=error||(localOnly?(
+      !camera?"開啟前鏡頭後，按「校正正視」並看著鏡頭約兩秒。":
+      local?"試著邊說話邊移開視線，觀察下方的收音波形。":
+      !monitor.tracker.enabled?"視線顯示已關閉，仍可測試嘴型與收音。":
+      info.look.busy?"保持頭部穩定，請一直看著鏡頭。":
+      info.faces>1?"請一人入鏡。多人同框時不判斷視線。":
+      !info.look.ready?"請靠近鏡頭，讓雙眼清楚入鏡，並保持正面光線。":
+      !info.look.calibrated?"按「校正正視」後看鏡頭約兩秒。預覽 90 秒後自動關閉。":
+      "頭部保持不動，試著看左、右和下方，觀察方向與秒數。"
+    ):!camera?"開啟前鏡頭，讓一人正對畫面。先在本機試收音，再與 NUBO 對話。":
       local?"請輪流說話。觀察旁人出聲時，收音指示是否維持關閉。":
       state==="camera"?found?"選擇本機測試或雲端通話。":"請一人靠近鏡頭，讓嘴部清楚入鏡。":
       state==="standby"?"通話已結束，鏡頭待命 90 秒。下一位入鏡時會自動撥號。":
       state==="request"?"本機模式不會建立語音連線。":caption||title);
     const statusText=remaining!==null?"離鏡 "+remaining+" 秒後結束":(listening?info.reason:camera?found?"位置已確認":"尋找主講者":"等待開啟");
+    const look=info.look, show=monitor.tracker.enabled;
     return <main id="vision-lab">
       <div className="vl-wrap">
         <header className="vl-head">
           <div className="vl-word"><svg width="29" height="29" viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M3 11V7a4 4 0 0 1 4-4h4m10 0h4a4 4 0 0 1 4 4v4m0 10v4a4 4 0 0 1-4 4h-4m-10 0H7a4 4 0 0 1-4-4v-4M9 14v4m5-9v14m5-11v8m5-6v4" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"/></svg>
-          <h1>NUBO <span>Vision 2.0</span></h1></div>
-          <span className="vl-tag">櫃檯測試版</span>
+          <h1>NUBO <span>Vision 2.1</span></h1></div>
+          <span className="vl-tag">{localOnly?"櫃檯本機測試":"櫃檯測試版"}</span>
         </header>
         <div className="vl-grid">
           <div className="vl-main">
             <div className="vl-view">
               <canvas ref={el=>{monitor.view=el}} width="800" height="600" aria-label="鏡像預覽與主講者臉部及嘴唇追蹤"/>
+              <canvas className="vl-eyes" ref={el=>{monitor.overlay=el}} width="800" height="600" aria-hidden="true"/>
               {!camera&&<div className="vl-guide" aria-hidden="true"><svg width="124" height="145" viewBox="0 0 124 145" fill="none">
                 <g stroke="currentColor" strokeLinecap="round" strokeWidth="2">
                   <path d="M2 22V7a5 5 0 0 1 5-5h15m80 0h15a5 5 0 0 1 5 5v15m0 101v15a5 5 0 0 1-5 5h-15m-80 0H7a5 5 0 0 1-5-5v-15"/>
@@ -364,10 +385,31 @@ export default function Talk({vision=false}:{vision?:boolean}){
               {camera&&<span className="vl-fps">{info.faces} 人 · {info.fps} FPS</span>}
               <div className="vl-bar">{camera?statusText:"影像僅在本機處理"}</div>
             </div>
+            <section className="vl-card vl-look" aria-label="訪客視線">
+              <div className="vl-row">
+                <h2>視線方向</h2>
+                <label>顯示估計<input type="checkbox" role="switch" checked={show}
+                  onChange={e=>monitor.toggleEyes(e.target.checked)}/></label>
+              </div>
+              {show&&<>
+                <div className="vl-reading">
+                  <div className="vl-dial" aria-hidden="true">{look.vector&&<b
+                    style={{transform:"translate("+Math.min(20,Math.max(-20,look.vector[0]*12))+"px,"+
+                      Math.min(20,Math.max(-20,look.vector[1]*12))+"px)"}}/>}</div>
+                  <div><strong className={look.vector?look.label==="正前方"?"active":"vl-away":""}>
+                    {camera?look.label:"等待開啟"}
+                  </strong>
+                  <p>{look.vector?"持續 "+look.seconds.toFixed(1)+" 秒 · ":""}{look.calibrated?"已校正":look.busy?"請維持正視":"未校正"}</p></div>
+                  <button disabled={!camera||!look.ready||look.busy}
+                    onClick={()=>monitor.tracker.calibrate(performance.now())}>{look.calibrated?"重新校正":"校正正視"}</button>
+                </div>
+                <p className="vl-note">方向以鏡像畫面為準，黃線只示意偏移方向。視線不控制收音、迎賓或掛斷。</p>
+              </>}
+            </section>
             <section className="vl-card vl-action">
-              <div className="vl-line">
-                <div className="vl-avatar"><iframe title="NUBO 櫃檯人物" sandbox="allow-scripts" ref={frame} referrerPolicy="no-referrer"/></div>
-                <div><h2>{local?"只在本機分析":connected?talking?"NUBO 正在說話":title:"櫃檯語音測試"}</h2>
+              <div className={localOnly?"vl-line vl-local":"vl-line"}>
+                <div className="vl-avatar" hidden={localOnly}><iframe title="NUBO 櫃檯人物" sandbox="allow-scripts" ref={frame} referrerPolicy="no-referrer"/></div>
+                <div><h2>{local?"只在本機分析":localOnly?"視線與嘴型測試":connected?talking?"NUBO 正在說話":title:"櫃檯語音測試"}</h2>
                 <p role="status" className={error?"vl-warn":""}>{hint}</p></div>
               </div>
               {triggerMs!==null&&(connected||state==="dial")&&<p className="vl-note">換人啟動 {triggerMs} 毫秒{voiceMs!==null?" · 首次播音 "+voiceMs+" 毫秒":""}</p>}
@@ -377,7 +419,7 @@ export default function Talk({vision=false}:{vision?:boolean}){
                 {!camera&&<button className="vl-mainbtn" disabled={state!=="idle"} onClick={()=>lab.current?.arm()}>
                   <svg width="21" height="19" viewBox="0 0 24 20" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M3 5h4l2-3h6l2 3h4a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/><circle cx="12" cy="11" r="4"/></svg>開啟鏡頭</button>}
                 {state==="camera"&&<button className="vl-mainbtn" disabled={!found||pending} onClick={()=>lab.current?.listen()}>本機試收音</button>}
-                {warm&&<button className={state==="standby"?"vl-mainbtn":""} disabled={!found||pending} onClick={()=>lab.current?.call()}>{pending?"確認人臉中":"開始雲端通話"}</button>}
+                {warm&&!localOnly&&<button className={state==="standby"?"vl-mainbtn":""} disabled={!found||pending} onClick={()=>lab.current?.call()}>{pending?"確認人臉中":"開始雲端通話"}</button>}
                 {local&&<button className="vl-mainbtn" onClick={()=>lab.current?.back()}>停止試收音</button>}
                 {connected&&<button className="vl-mainbtn" onClick={()=>lab.current?.standby()}>掛斷並待命</button>}
                 {camera&&<button className="vl-close" onClick={()=>lab.current?.end()}>{listening?"結束並關閉鏡頭":paused||state==="dial"?"取消並關閉":"關閉鏡頭"}</button>}
@@ -401,7 +443,7 @@ export default function Talk({vision=false}:{vision?:boolean}){
             <details className="vl-card vl-controls" open>
               <summary>收音設定<span>僅本次測試</span></summary>
               <div className="vl-seg" role="group" aria-label="切換收音方式">{(["vision","original"] as const).map((mode,i)=>
-                <button key={mode} aria-pressed={prefs.mode===mode} onClick={()=>adjust({mode})}>{i?"原版智慧":"Vision 2.0"}</button>)}</div>
+                <button key={mode} aria-pressed={prefs.mode===mode} onClick={()=>adjust({mode})}>{i?"原版智慧":"Vision 2.0 收音"}</button>)}</div>
               {prefs.mode==="vision"?<>
                 <label>收音靈敏度<select value={prefs.sensitivity} onChange={e=>adjust({sensitivity:e.target.value as Tuning["sensitivity"]})}>
                 <option value="soft">高 · 輕聲</option><option value="normal">標準</option><option value="noisy">低 · 嘈雜</option></select></label>
@@ -413,7 +455,7 @@ export default function Talk({vision=false}:{vision?:boolean}){
             </details>
           </div>
         </div>
-        <footer>本機試收音不傳送影音。雲端通話只送出放行的聲音，每通最多 3 分鐘，不會發送旅客服務通知。離開頁面即關閉鏡頭。</footer>
+        <footer>{localOnly?"影像、視線與試收音只在本機處理，不會錄製或上傳。切換分頁或離開即停止測試。":"本機試收音不傳送影音。雲端通話只送出放行的聲音，每通最多 3 分鐘，不會發送旅客服務通知。離開頁面即關閉鏡頭。"}</footer>
       </div><audio ref={player} autoPlay hidden/>
     </main>;
   }

@@ -60,9 +60,9 @@
 #vision-lab .vl-seg button[aria-pressed=true]{color:#97f4d4;background:#1b423f;border-radius:10px}
 #vision-lab label{min-height:44px;margin-top:8px;font-size:14px}
 #vision-lab select{padding:8px 10px;font-size:14px}
-#vision-lab input[role=switch]{appearance:none;width:45px;height:26px;border-radius:20px;background:#506878;cursor:pointer;padding:3px;margin:0}
+#vision-lab input[role=switch]{appearance:none;width:45px;height:26px;border-radius:20px;background:#506878!important;cursor:pointer;padding:3px;margin:0}
 #vision-lab input[role=switch]:before{content:"";display:block;width:20px;height:20px;border-radius:50%;background:white}
-#vision-lab input[role=switch]:checked{background:#70dfbf}
+#vision-lab input[role=switch]:checked{background:#70dfbf!important}
 #vision-lab input[role=switch]:checked:before{transform:translateX(19px);background:#11392f}
 #vision-lab .vl-controls p{margin-top:0}
 #vision-lab footer{padding:18px 2px 26px;font-size:12px}
@@ -87,4 +87,22 @@
  #vision-lab .vl-lips{margin:6px 0 10px}
  #vision-lab .vl-stats{margin-top:10px;padding:9px 0}
  #vision-lab .vl-view canvas{object-fit:contain}
+}
+
+#vision-lab .vl-eyes{position:absolute;inset:0;pointer-events:none}
+#vision-lab .vl-line.vl-local{grid-template-columns:1fr}
+#vision-lab .vl-look{padding-block:12px 15px}
+#vision-lab .vl-look label{margin:0;min-height:36px;color:#c3dae5;font-size:13px}
+#vision-lab .vl-reading{display:grid;grid-template-columns:auto 1fr auto;gap:13px;align-items:center;margin-top:7px}
+#vision-lab .vl-reading strong{display:block;font-size:18px;line-height:1.35;font-weight:650}
+#vision-lab .vl-away{color:#ffcf70}
+#vision-lab .vl-reading p{font-size:13px;font-variant-numeric:tabular-nums;color:#a6c0d1;margin-top:3px}
+#vision-lab .vl-dial{width:58px;height:58px;border:1px solid #426274;border-radius:50%;display:grid;place-items:center;background:linear-gradient(#2e485d,#2e485d) center/1px 100% no-repeat,linear-gradient(#2e485d,#2e485d) center/100% 1px no-repeat,radial-gradient(circle,#183938 28%,#35595b 30%,#091c2b 32%)}
+#vision-lab .vl-dial b{grid-area:1/1;display:block;width:10px;height:10px;border-radius:50%;background:#9affdf;box-shadow:0 0 12px #79f2c69e;transition:transform 110ms linear}
+@media(max-width:420px){
+  #vision-lab .vl-reading{gap:9px}
+  #vision-lab .vl-reading strong{font-size:16px}
+  #vision-lab .vl-reading p{font-size:12px}
+  #vision-lab .vl-look button{font-size:13px}
+  #vision-lab .vl-dial{width:52px;height:52px}
 }
