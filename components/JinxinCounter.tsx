@@ -36,6 +36,8 @@ function Panel({view, guide, connected, cue, hangup, restart, play, error, demo,
   const [seconds, setSeconds] = useState(180);
   const [retry, setRetry] = useState(0);
   const [again, setAgain] = useState(0);
+  const [withoutVoice, setWithoutVoice] = useState(false);
+  useEffect(()=>{if (!view.stopped) setWithoutVoice(false);}, [view.stopped]);
   const [pending, setPending] = useState(true);
   const [cueFailed, setCueFailed] = useState(false);
   const latest = useRef(cue);
@@ -106,7 +108,7 @@ function Panel({view, guide, connected, cue, hangup, restart, play, error, demo,
     guide.close();
   }
   function gesture(e: React.SyntheticEvent) {
-    if (e.isTrusted) guide.action();
+    if (e.isTrusted && !("repeat" in e && e.repeat)) guide.action();
   }
   const idle = seconds < 31;
   const label = view.stopped ? "語音已關閉" : silent ? "僅看畫面 · 未收音" : connected ? "收音中" : "語音連線中";
@@ -119,6 +121,7 @@ function Panel({view, guide, connected, cue, hangup, restart, play, error, demo,
       {(trial || idle) && !view.stopped && <span className={styles.time} data-warn={idle}>閒置剩 {seconds} 秒</span>}
       <span className={styles.space}/>
       {play && !view.stopped && <button onClick={play}>開啟聲音</button>}
+      {view.stopped && withoutVoice && <button onClick={restart}>啟動語音</button>}
       {!view.stopped && !silent && <button onClick={hangup}>關閉收音</button>}
       <button onClick={exit}>結束並返回</button>
     </header>
@@ -126,10 +129,11 @@ function Panel({view, guide, connected, cue, hangup, restart, play, error, demo,
       <iframe ref={frame} key={retry} title="錦新館自助機" referrerPolicy="no-referrer"
         allow="microphone 'none'; camera 'none'; geolocation 'none'"
         src={demo ? "/desk-guide/demo" : target}/>
-      {view.stopped && <div className={styles.cover}>
-        <strong>{error || "已停止收音"}</strong>
+      {view.stopped && !withoutVoice && <div className={styles.cover}>
+        <strong>{error || (silent?"模擬操作已暫停":"已停止收音")}</strong>
         <p>操作進度以自助機為準。請勿重複付款或領卡。</p>
         <button onClick={restart}>{silent?"繼續模擬操作":"繼續語音引導"}</button>
+        {!silent && <button onClick={()=>setWithoutVoice(true)}>只操作自助機</button>}
         <button onClick={exit}>返回 NUBO</button>
       </div>}
     </div>

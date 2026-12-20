@@ -34,7 +34,9 @@ export default function Trial(){
   const player = useRef<HTMLAudioElement>(null);
   const call = useRef<ReturnType<typeof startLiveCall>|null>(null);
   const secret = useRef("");
+  const clearTurn=useRef<(() => void)|null>(null);
   function stop(){
+    clearTurn.current?.();
     guide.silence();
     if(call.current){setState("closing"); call.current();}
   }
@@ -57,12 +59,13 @@ export default function Trial(){
 
   function start(visit?:Visit) {
     if(document.hidden || !secret.current || !player.current || state==="closing")return;
-    if(call.current){if(visit)guide.start(visit);return;}
+    if(call.current){if(visit && state==="live")guide.start(visit);return;}
     if(visit)guide.start(visit);
     setSilent(false);setBlocked(false);setError("");setNotice("");setState("connecting");
     let phrase="", ended=false;
     let flush: number | undefined;
     const farewell=createLiveFarewellGate(stop);
+    clearTurn.current=()=>{ended=true;clearTimeout(flush);phrase="";};
     function finishTurn(){
       clearTimeout(flush);
       if(ended||!phrase)return;
@@ -80,12 +83,13 @@ export default function Trial(){
         if(ended)return;
         if(who==="assistant")return finishTurn();
         farewell.input(delta);
+        if(ended)return;
         phrase=(phrase+delta).slice(-600);
         clearTimeout(flush);
         flush=window.setTimeout(finishTurn,1200);
       },
       finished(message){
-        ended=true;clearTimeout(flush);phrase="";farewell.dispose();
+        clearTurn.current?.();clearTurn.current=null;farewell.dispose();
         guide.silence();call.current=null;setState("idle");setBlocked(false);
         setError(message || "");setNotice("收音已關閉");
       }
@@ -94,7 +98,7 @@ export default function Trial(){
   }
   function play(){void player.current?.play().then(()=>setBlocked(false)).catch(()=>setBlocked(true));}
   function walkthrough(){
-    if(call.current || !demo)return;
+    if(call.current || !demo || checking)return;
     setSilent(true);setError("");guide.start("choose");
   }
   const busy=state==="connecting"||state==="closing";
@@ -104,22 +108,22 @@ export default function Trial(){
       <h1>自助櫃檯語音引導</h1>
       <p>啟動後試說「我要辦理入住」或「我要訂房」。每次操作或說話後，閒置時間會重新計算。</p>
       <div className={css.tabs} role="group" aria-label="選擇測試畫面">
-        <button disabled={state!=="idle"} aria-pressed={demo} onClick={()=>setDemo(true)}>模擬自助機</button>
+        <button disabled={state!=="idle"||checking} aria-pressed={demo} onClick={()=>setDemo(true)}>模擬自助機</button>
         <button disabled={state!=="idle" || !access || checking} aria-pressed={!demo} onClick={selectCounter}>錦新館原網址</button>
       </div>
       {demo ? <p className={css.note}>使用示範資料，無實際訂單、付款、製卡或客務通知。</p>
         : <p className={css.warn}>即將顯示實際機台。只在館內測試首頁與導引，請勿輸入個資、送單、付款或領卡。</p>}
       <div className={css.actions}>
         {state==="live" ? <button className={css.primary} onClick={stop}>結束語音</button>
-          : <button className={css.primary} disabled={!access||busy} onClick={()=>start()}>
+          : <button className={css.primary} disabled={!access||busy||checking} onClick={()=>start()}>
             {state==="connecting"?"連線中…":state==="closing"?"正在關閉…":"啟動 NUBO 語音"}</button>}
         {state==="connecting" && <button onClick={stop}>取消</button>}
         {blocked && <button onClick={play}>開啟聲音</button>}
-        {demo && state==="idle" && <button onClick={walkthrough}>只看操作畫面</button>}
+        {demo && state==="idle" && <button disabled={checking} onClick={walkthrough}>只看操作畫面</button>}
       </div>
       {access && <div className={css.links}>
-        <button disabled={busy} onClick={()=>start("checkin")}>我要辦理入住</button>
-        <button disabled={busy} onClick={()=>start("booking")}>我要訂房</button>
+        <button disabled={busy||checking} onClick={()=>start("checkin")}>我要辦理入住</button>
+        <button disabled={busy||checking} onClick={()=>start("booking")}>我要訂房</button>
       </div>}
       <p className={css.status} role="status">{error || (!access?"語音測試請使用專屬連結，可先查看模擬畫面。":state==="live"?"收音中　"+(notice||"請直接說出需求"):notice||"尚未啟用麥克風")}</p>
       <footer>閒置 3 分鐘關閉收音 · 可隨時手動結束 · 請勿口述個資</footer>

@@ -11,6 +11,11 @@ test('route only committed booking and check-in requests, including guest langua
  for (const [kind,examples] of Object.entries(cases)) for(const s of examples)
    assert.equal(visitRequest(s),kind==='reject'?null:kind,s);
 });
+test('distinguish new reservations, existing reservations and clarification questions',()=>{
+  for (const s of ['預訂','預訂房間','我想預訂房間','我要預訂','我只想要訂一間房','請幫我預訂房間']) assert.equal(visitRequest(s),'booking',s);
+  for (const s of ['我有預約','我預約好了','我之前在Booking訂房了','我已經有預訂','我預訂了房間']) assert.equal(visitRequest(s),'checkin',s);
+  for (const s of ['我有訂房嗎？','我之前訂房了嗎','Do I have a reservation?','我只想問訂房','只是想問入住時間','我沒有預約']) assert.equal(visitRequest(s),null,s);
+});
 function clock(t){
   t.mock.timers.enable({apis:['Date','setTimeout'],now:10000});
   const g=new CounterGuide();let ends=0;g.onTimeout=()=>{ends++};g.start('checkin');

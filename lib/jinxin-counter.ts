@@ -8,17 +8,24 @@ export type Visit = "booking" | "checkin" | "choose";
 // assistant text, a partial sentence, a rate lookup or a cancelled request.
 export function visitRequest(text: string): Visit | null {
   const q = cleanPhrase(text);
-  if (!q || withdrawn(q) || /別開|不開|不[辦办]|先不|不用|不[訂订]|別[訂订]|還沒要|先問|只問|只想|只是|舉例|假如|如果|翻譯|改期|改[訂订]|修改|更改|取消|退[訂订]|退房|延後|查詢訂單|找不到|查[訂订]房|查房價|休息|空房|有房嗎|有房间吗|check.out|change my|do not|don't|not (?:yet|checking|booking)|what if|just (?:ask|checking)|how much|available|キャンセル|취소|không muốn/iu.test(q)) return null;
+  if (!q || withdrawn(q) || /別開|不開|不[辦办]|先不|不用|不[訂订]|別[訂订]|還沒要|先問|只問|只想(?:問|看|知|查|確認|了解)|只是(?:問|想問|查|看看|想知道)|舉例|假如|如果|翻譯|改期|改[訂订]|修改|更改|取消|退[訂订]|退房|延後|查詢訂單|找不到|查[訂订]房|查房價|休息|空房|有房嗎|有房間嗎|有房间吗|check.out|change my|do not|don't|not (?:yet|checking|booking)|what if|just (?:ask|checking)|how much|available|キャンセル|취소|không muốn/iu.test(q)) return null;
   const launch = /(?:打開|開啟|幫我開|進入|打开|开启|open|show me).{0,12}(?:自助|訂房|订房|入住|check[ -]?in|book(?:ing)?|kiosk)/iu.test(q);
   if (!launch && (isInformation(q) || /(?:想|要|先|單純|打算)(?:請)?問|(?:查|查詢|查查|確認|核對|更改|修改).{0,6}(?:訂房|訂單|预订|入住日期)|[訂订]房(?:紀錄|記錄|條件|折扣|優惠|規則|編號)|折扣|房價|房价|能提前|可以提早|已經入住|已经入住|打個比方|quote|checking (?:prices|rates)|look up|check my (?:booking|reservation)|price|already checked in/iu.test(q))) return null;
   if (/(?:沒有|沒有先|沒|尚未|未|还没|没有)(?:事先|先)?[預预]?[訂订](?:房|位|單|单)?|(?:no|without a) reservation/iu.test(q))
     return /想|我要|請幫|現場|入住|walk.in|book a room|check.in/iu.test(q) ? "booking" : null;
-  if (/^(?:你好|您好|我|我們|我已|已|剛剛|已經|已经|在|透過|有|booking(?:\.com)?|agoda|\s)*(?:[訂订]好了|[預预][訂订](?:好了)?|[訂订]了房|[訂订]房了|已[訂订]房|有[預预][訂订])(?:間|房間|房)?[\s\p{P}]*$/iu.test(q)) return "checkin";
+  // "預訂房間" requests a new room. "我有預訂" refers to an existing stay.
+  // Keep compound prefixes bounded, and reject questions about past bookings.
+  const direct = q.replace(/^(?:(?:你好|您好|哈囉|nubo|請|麻煩)[\s,，]*){1,4}/iu, "").replace(/[\s\p{P}]+$/u, "");
+  if (/(?:有|有沒有|是否|之前|已經|[訂订]了).{0,14}(?:[預预][訂订約约]|[訂订]房|[訂订]好|[訂订]了房)(?:了)?(?:嗎|吗|呢)$|(?:do i|do we) have (?:a )?(?:reservation|booking)/iu.test(direct)) return null;
+  if (/^(?:我|我們)?(?:還|还)?(?:沒有|没有|沒|未)(?:事先|先)?[預预][約约]$/u.test(direct)) return null;
+  if (/^(?:我|我們)?(?:想要|想|需要|要|來|欲|幫我|帮我)?(?:現在|現場|直接)?(?:[預预][訂订](?:房|房間|房间)?|[預预][約约](?:房|房間|房间)|[訂订]房)$/u.test(direct)) return "booking";
+  if (/^(?:我(?:們)?|已(?:經|经)?|剛剛|之前|在|透過|有|booking(?:\.com)?|agoda|\s){0,12}(?:[訂订]好了|[預预][訂订約约](?:好|好了|了)|[訂订]了房|[訂订]房了|已[訂订]房|有[預预][訂订約约])(?:間|房間|房)?$/iu.test(direct) ||
+      /^(?:我(?:們)?)?(?:有|已[經经]?|已[經经]?有)[預预][訂订約约](?:房間|房|了)?$/u.test(direct)) return "checkin";
   if (/(?:我|我們|本人|已經|已经|已|之前|有).{0,6}(?:已[經经]?訂|[訂订]好(?:了)?房|[訂订]了房|有[預预]?[訂订](?:房|單|单)?|[預预][訂订]好了)|^有[訂订]房|(?:i|we) (?:have|already have|made) (?:a )?(?:booking|reservation)|already booked|予約(?:済み|しました|しています)|예약했|đã đặt phòng/iu.test(q)) return "checkin";
   if (/(?:想|要|欲|幫我|帮我|需要).{0,7}(?:住[一兩二三四\d]晚|[預预][約约].{0,8}房)|\b(?:reserve|book)\s+(?:a |one |two |the )?(?:(?:double|twin|single|family|hotel|guest|standard)\s+){0,2}rooms?\b/iu.test(q)) return "booking";
   if (launch) return /入住|check[ -]?in/iu.test(q) ? "checkin" : /[訂订]房|book/iu.test(q) ? "booking" : "choose";
   if (/^(?:現場|现场|我要現場)[訂订]房[。！! ]*$/u.test(q) || /(?:我想|我要|幫我|我欲|阮欲|想要).{0,8}(?:訂|订|定)(?:房|.{0,8}[間间].{0,5}房)/u.test(q)) return "booking";
-  if (/^(?:請|我|我們|我來|想要|我要|我欲|阮欲|可以|可以幫我|麻煩|幫我|現在|辦理|辦|自助|來)*(?:入住|報到|check[ -]?in)(?:一下|好嗎|嗎|謝謝|please)?[\p{P} ]*$/iu.test(q)) return "checkin";
+  if (/^(?:請|我|我們|我來|想要|我要|我欲|阮欲|可以|可以幫我|麻煩|幫我|現在|辦理|辦|自助|來){0,9}(?:入住|報到|check[ -]?in)(?:一下|好嗎|嗎|謝謝|please)?[\p{P} ]*$/iu.test(q)) return "checkin";
   if (/(?:チェックイン|チェック・イン)(?:お願い|したい|します)|체크인(?:할| 하| 부탁)|(?:muốn|xin) nhận phòng/iu.test(q)) return "checkin";
   if (/予約したい|予約をお願い|예약하고 싶|(?:muốn|xin) đặt phòng/iu.test(q)) return "booking";
   const need = staffNeeds(q).find(n => n.kind === "booking" || n.kind === "checkin");
