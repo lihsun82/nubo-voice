@@ -5,27 +5,48 @@ import { humDirection, LIVE_MODEL, STUDIO, voiceDirections, type WebVoiceSetting
 
 export type Sample = keyof typeof NUBO_SELECTED_GREETINGS | "hum";
 const languages = { zh:"Taiwan Mandarin", nan:"Taiwanese Hokkien", ja:"Japanese", ko:"Korean", vi:"Vietnamese", en:"English" };
-export function sampleSession(s:WebVoiceSettings, sample:Sample) {
-  const text=sample==="hum" ? humDirection((s.studio??STUDIO).hum)+" 現在立刻開始，直接發出哼唱聲一次，不說任何話，然後安靜。"
+export function sampleSession(s:WebVoiceSettings, sample:Sample, retry=false) {
+  const text=sample==="hum" ? humDirection((s.studio??STUDIO).hum)+" 現在開始這次哼唱，唱完就停。"
     : "Begin speaking now. Read this greeting exactly once in "+languages[sample]+", no introduction: <say>"+NUBO_SELECTED_GREETINGS[sample]+"</say>";
+  // Seed the same fixed request as the lab, without a live microphone.
+  const request=sample==="hum"?"請哼一段原創旋律給我聽。":"Please say the welcome message.";
   return {model:LIVE_MODEL,store:false,
-    instructions:[...voiceDirections(s,true),"Perform the requested short voice sample immediately, once. Then stay silent. No tools or other conversation."].join("\n"),
+    instructions:[...voiceDirections(s,true),sample==="hum"
+      ? "你是 NUBO。即興哼唱試聽已開始。聽到哼一段的要求，直接用指定音節唱出旋律一次，無歌詞、無口白。"
+      : "Perform the requested greeting immediately, once. Then stay silent. No tools or other conversation."].join("\n"),
     audio:{format:{type:"audio/pcm",rate:24000},output:{voice:s.voice}},
-    input:[{type:"message",role:"developer",content:[{type:"input_text",text}]}]};
+    input:[
+      ...(sample==="hum"||retry?[{type:"message",role:"user",content:[{type:"input_text",text:request}]}]:[]),
+      {type:"message",role:"developer",content:[{type:"input_text",text}]}
+    ]};
 }
 
 // A short, server-owned session. No microphone, guest history, tools, room
 // context, client instructions, or persistent audio file.
-export function previewAudio(key:string,settings:WebVoiceSettings,sample:Sample,signal:AbortSignal,
-  emit?:(data:Uint8Array)=>void,connect=(url:string,options:WebSocket.ClientOptions)=>new WebSocket(url,options)) {
+class NoPreviewAudio extends Error {}
+type Connect=(url:string,options:WebSocket.ClientOptions)=>WebSocket;
+
+export async function previewAudio(key:string,settings:WebVoiceSettings,sample:Sample,signal:AbortSignal,
+  emit?:(data:Uint8Array)=>void,connect:Connect=(url,options)=>new WebSocket(url,options)) {
+  try{return await attempt(key,settings,sample,signal,emit,connect,false);}
+  catch(error){
+    // Only silent starts may retry, never user stops, refusals, transport
+    // errors, rate limits, or any stream that has already delivered audio.
+    if(!(error instanceof NoPreviewAudio)||signal.aborted)throw error;
+    return attempt(key,settings,sample,signal,emit,connect,true);
+  }
+}
+
+function attempt(key:string,settings:WebVoiceSettings,sample:Sample,signal:AbortSignal,
+  emit:((data:Uint8Array)=>void)|undefined,connect:Connect,retry:boolean) {
   return new Promise<Uint8Array<ArrayBuffer>>((resolve,reject)=>{
     signal.throwIfAborted();
     const socket=connect("wss://api.openai.com/v1/live/sessions",{
       headers:{Authorization:"Bearer "+key},handshakeTimeout:6000,perMessageDeflate:false,maxPayload:1<<20,
     });
     const chunks:Buffer[]=[];
-    const session=sampleSession(settings,sample);
-    let size=0, lastSound=0, started=0, done=false, reminded=false, voiced=0;
+    const session=sampleSession(settings,sample,retry);
+    let size=0, lastSound=0, started=0, done=false, voiced=0;
     const silence=JSON.stringify({type:"session.input_audio.append",audio:Buffer.alloc(4800).toString("base64")});
     const clock=setInterval(()=>{
       if(done||!started||socket.readyState!==WebSocket.OPEN)return;
@@ -33,20 +54,16 @@ export function previewAudio(key:string,settings:WebVoiceSettings,sample:Sample,
       if(lastSound && now-lastSound>1050){finish(true);return;}
       if(socket.bufferedAmount>=64000)return;
       try{
-        if(!lastSound&&!reminded&&now-started>=5500){
-          reminded=true;
-          socket.send(JSON.stringify({type:"session.instructions.append",event_id:"preview_once",delegation_id:null,
-            content:session.input[0].content[0].text}));
-        }
         socket.send(silence);
       }catch{finish(false);}
     },100);
-    const limit=setTimeout(()=>finish(!!lastSound),24000);
+    const silentStart=setTimeout(()=>{if(!lastSound)finish(false,!!started);},retry?10000:6500);
+    const limit=setTimeout(()=>finish(!!lastSound),22500);
     const cancel=()=>finish(false);
-    function finish(success:boolean) {
+    function finish(success:boolean,silent=false) {
       if(done)return;
       done=true;
-      clearTimeout(limit);clearInterval(clock);signal.removeEventListener("abort",cancel);
+      clearTimeout(limit);clearTimeout(silentStart);clearInterval(clock);signal.removeEventListener("abort",cancel);
       if(started && socket.readyState===WebSocket.OPEN) {
         socket.send(JSON.stringify({type:"session.close"}));
         const cleanup=setTimeout(()=>socket.terminate(),1800);
@@ -54,7 +71,7 @@ export function previewAudio(key:string,settings:WebVoiceSettings,sample:Sample,
         socket.once("close",()=>clearTimeout(cleanup));
       } else socket.terminate();
       if(success&&lastSound&&size>=4800&&voiced>=100)resolve(previewWav(Buffer.concat(chunks)));
-      else reject(new Error("preview unavailable"));
+      else reject(silent?new NoPreviewAudio():new Error("preview unavailable"));
     }
     signal.addEventListener("abort",cancel,{once:true});
     socket.on("error",cancel);
@@ -67,7 +84,6 @@ export function previewAudio(key:string,settings:WebVoiceSettings,sample:Sample,
         const ev=JSON.parse(raw.toString());
         if(ev.type==="session.closed"){socket.close();finish(true);return;}
         if(done)return;
-        if(ev.type==="error"&&ev.error?.client_event_id==="preview_once")return;
         if(ev.type==="error"||ev.type==="session.error"){finish(false);return;}
         if(ev.type==="session.started")started=Date.now();
         if(ev.type!=="session.output_audio.delta"||!started)return;
