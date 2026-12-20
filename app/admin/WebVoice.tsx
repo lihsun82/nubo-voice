@@ -242,13 +242,13 @@ export default function WebVoice() {
         </fieldset>
       </details>
       <details className={styles.advanced}>
-        <summary>即興哼唱　<small>{hum.enabled?"旅客提出要求時":"未啟用"} · 實驗功能</small></summary>
+        <summary>即興哼唱與短歌　<small>{hum.enabled?"旅客提出要求時":"未啟用"} · 實驗功能</small></summary>
         <fieldset disabled={saving} className={styles.tuning}>
-          <p>請模型試著哼出原創短旋律，可能只發出語音，無法保證音準、節拍或長度。可先試聽，開啟後也不會主動在迎賓時哼唱。</p>
+          <p>開啟後，旅客說「唱首歌」時試唱一句原創短歌，說「哼一段」時才使用下方音節。試聽只示範哼唱。迎賓不主動唱，實際音高、節拍和長度可能有差異。</p>
           <div className={styles.grid}>
             <label>旅客通話
               <select value={+hum.enabled} onChange={e=>sing({enabled:e.target.value==="1"})}>
-                <option value="0">不加入哼唱指令</option><option value="1">旅客明確要求時才哼唱</option>
+                <option value="0">不加入哼唱或短歌指令</option><option value="1">旅客明確要求時才哼唱或唱短歌</option>
               </select></label>
             <label>旋律走向<select value={hum.shape} onChange={e=>sing({shape:e.target.value as typeof hum.shape})}>{choices(CURVES)}</select></label>
             <label>哼唱音節<select value={hum.syllable} onChange={e=>sing({syllable:e.target.value as typeof hum.syllable})}>{choices(SYLLABLES)}</select></label>

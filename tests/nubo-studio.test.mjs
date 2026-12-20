@@ -58,3 +58,20 @@ test("motifs are deterministic, bounded and distinct, with silent endpoints",()=
   assert.equal(seen.size,4);
   for(const notes of [[],[0],[1,1.5],[-1,2],[0,15],Array(9).fill(0)])assert.throws(()=>renderMotif({...source,notes}));
 });
+
+test("live calls use the saved singing mode but previews and the welcome stay separate",()=>{
+  const active=structuredClone(WEB_DEFAULTS);
+  Object.assign(active.studio.hum,{enabled:true,shape:"wave",seconds:4,syllable:"mm"});
+  active.voice="gleam";
+  const main=voiceDirections(active).join("\n");
+  assert.match(main,/唱首歌給我聽.*約 4 秒.*高低交替/);
+  assert.match(main,/哼一段.*「嗯」輕哼約 4 秒/);
+  assert.doesNotMatch(voiceDirections(active,true).join(""),/唱首歌|哼一段/);
+  const greeting=sampleSession(active,"zh"),sample=sampleSession(active,"hum");
+  assert.doesNotMatch(JSON.stringify(greeting),/即興短歌|唱首歌|輕哼/);
+  assert.match(sample.input[0].content[0].text,/「嗯」輕哼約 4 秒.*高低交替/);
+  assert.equal(sample.audio.output.voice,"gleam");
+  assert.doesNotMatch(JSON.stringify(sample),/唱首歌給我聽/);
+  active.studio.hum.enabled=false;
+  assert.doesNotMatch(voiceDirections(active).join(""),/唱首歌|哼一段|即興短歌/);
+});
