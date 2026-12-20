@@ -355,7 +355,7 @@ export default function Talk({vision=false,localOnly=false}:{vision?:boolean;loc
       !info.look.ready?"請靠近鏡頭，讓雙眼清楚入鏡，並保持正面光線。":
       !info.look.calibrated?"按「校正正視」後看鏡頭約兩秒。預覽 90 秒後自動關閉。":
       "頭部保持不動，試著看左、右和下方，觀察方向與秒數。"
-    ):!camera?"開啟前鏡頭，讓一人正對畫面。先在本機試收音，再與 NUBO 對話。":
+    ):!camera?"開啟鏡頭，一人入鏡後按「開始雲端通話」，試說「唱首歌給我聽」或「哼一段」。":
       local?"請輪流說話。觀察旁人出聲時，收音指示是否維持關閉。":
       state==="camera"?found?"選擇本機測試或雲端通話。":"請一人靠近鏡頭，讓嘴部清楚入鏡。":
       state==="standby"?"通話已結束，鏡頭待命 90 秒。下一位入鏡時會自動撥號。":
@@ -368,7 +368,7 @@ export default function Talk({vision=false,localOnly=false}:{vision?:boolean;loc
         <header className="vl-head">
           <div className="vl-word"><svg width="29" height="29" viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M3 11V7a4 4 0 0 1 4-4h4m10 0h4a4 4 0 0 1 4 4v4m0 10v4a4 4 0 0 1-4 4h-4m-10 0H7a4 4 0 0 1-4-4v-4M9 14v4m5-9v14m5-11v8m5-6v4" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"/></svg>
           <h1>NUBO <span>Vision {localOnly?"2.1.2":"2.1"}</span></h1></div>
-          <span className="vl-tag">{localOnly?"櫃檯本機測試":"櫃檯測試版"}</span>
+          <span className="vl-tag">{localOnly?"櫃檯本機測試":"原創短歌測試"}</span>
         </header>
         <div className="vl-grid">
           <div className="vl-main">
