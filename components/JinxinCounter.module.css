@@ -1,0 +1,41 @@
+.panel[open] {
+  position: fixed; inset: 0; display: grid; grid-template-rows: auto minmax(0,1fr) auto;
+  width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none;
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); margin: 0;
+  background: #103932; color: #f7fbf9; border: none; overflow: hidden;
+  font: 500 16px/1.45 system-ui,"Noto Sans TC",sans-serif; box-sizing: border-box;
+}
+.panel::backdrop { background: #103932 }
+.bar, .controls {display:flex; align-items:center; flex-wrap:wrap; gap:10px; padding:9px clamp(12px,2.3vw,40px)}
+.bar strong {font-weight:700; letter-spacing:.08em}
+.bar small {color:#d5eddf; font-size:.82em}
+.space {flex:1}
+.state {display:flex; align-items:center; gap:7px}
+.state::before {content:""; display:inline-block; border-radius:50%; width:9px; height:9px; background:#b2beb9}
+.state[data-live="true"]::before {background:#85fbc7; box-shadow:0 0 0 4px #85fbc721}
+.time {font-variant-numeric:tabular-nums; color:#c6e7dc; font-size:.9em}
+.time[data-warn="true"] {color:#ffde98}
+.panel button,.panel select {cursor:pointer; padding:8px 15px; color:inherit; border:1px solid #ffffff61; border-radius:13px; background:#ffffff0c; font:inherit; min-height:44px}
+.panel button:focus-visible,.panel select:focus-visible {outline:3px solid #edbb64; outline-offset:2px}
+.bar button:last-child, .cover button {background:#e6f4ec; color:#16433c}
+.panel button:hover {filter:brightness(.95)}
+.content {position:relative; overflow:hidden; background:#faf9f7}
+.content iframe {width:100%; height:100%; display:block; border:0}
+.cover {position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; padding:24px; text-align:center; background:#103932; overflow:auto}
+.cover strong {font-size:1.4rem}
+.cover p {margin:0}
+.controls {background:#edf5f1; border-top:1px solid #d8e4df; color:#16433c}
+.cue {display:flex; align-items:baseline; flex-wrap:wrap; column-gap:14px; flex:1 1 300px}
+.cue b {font-size:.89em; color:#326f60}
+.cue span {font-size:clamp(16px,1.45vw,22px); font-weight:600}
+.cue small {color:#965021}
+.controls button,.controls select {background:#fff; border-color:#95b6ac; color:#103932}
+@media (max-width:700px), (max-height:560px) {
+  .panel[open] {font-size:13px}
+  .bar,.controls {padding:6px 10px; gap:6px}
+  .panel button,.panel select {font-size:13px; min-height:38px; padding:5px 9px}
+  .bar strong {font-size:12px}
+  .time {order:5}
+  .cue {line-height:1.35; flex-basis:205px}
+  .cue span {font-size:15px}
+}

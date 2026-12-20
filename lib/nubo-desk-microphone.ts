@@ -6,6 +6,7 @@ import { DeskSpeech, preRollMs, type GateStatus } from "./nubo-desk-speech.ts";
 export class DeskMicrophone {
   readonly speech: DeskSpeech;
   floor?:DeskFloor;
+  counterActive?: () => boolean;
   // Optional local display. Borrowed buffer, valid only during this tick.
   onMeter?:(wave:Float32Array, rms:number, open:boolean, status:GateStatus)=>void;
   private context: AudioContext | null = null;
@@ -52,6 +53,17 @@ export class DeskMicrophone {
       let power=0;
       for (const x of samples) power+=x*x;
       const rms=Math.sqrt(power/samples.length), now=performance.now();
+      // One audio path. Preserve echo and noise suppression, skip only
+      // the face gate while the same visible desk owns the guide.
+      if (this.counterActive?.()) {
+        const t = context.currentTime;
+        gate.gain.cancelScheduledValues(t);
+        gate.gain.setTargetAtTime(0,t,.003);
+        manual.gain.cancelScheduledValues(t);
+        manual.gain.setTargetAtTime(1,t,.003);
+        manual.gain.setTargetAtTime(0,t+.25,.004);
+        return;
+      }
       const status=context.state==="running"
         ? this.speech.sample(rms,now) : "suspended";
       const manualVoice=status==="held" && rms>=.006;
@@ -95,6 +107,7 @@ export class DeskMicrophone {
   stop() {
     this.floor?.close(); this.floor=undefined;
     this.onMeter=undefined;
+    this.counterActive=undefined;
     this.stopAudio?.();
     this.stopAudio=this.update=undefined;
     const ctx=this.context;

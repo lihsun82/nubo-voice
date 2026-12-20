@@ -29,13 +29,16 @@ function gatherIce(peer: RTCPeerConnection, signal: AbortSignal) {
 
 import type { DeskMicrophone } from "./nubo-desk-microphone";
 import type { DeskCallPresence } from "./nubo-face-wake-gate";
+import { nextAction, type CounterGuide, type GuideView } from "./jinxin-counter";
 type LiveCall = {
+  counter?: CounterGuide;
   deskPresence?: DeskCallPresence;
   deskMic?: DeskMicrophone;
   deskInterrupt?: () => void;
   deskState?: (state:"listening"|"pause"|"ready"|"waiting")=>void;
   // Independent sandbox only; no paired session or hotel tools.
   deskTrial?: string;
+  guideTrial?: string;
   player: HTMLAudioElement;
   room: string | null;
   language: NuboKioskLanguage;
@@ -60,6 +63,8 @@ type LiveCall = {
 
 export function startLiveCall(call: LiveCall) {
   const { player, room, language } = call;
+  const counter = room === null ? call.counter : undefined;
+  const guiding = () => counter?.active() === true;
   const abort = new AbortController();
   let languageHandle: string | null = null;
   // Prepare the offer after the first ring. Keep media disconnected until
@@ -104,7 +109,8 @@ export function startLiveCall(call: LiveCall) {
   let turnRevision=0;
   let screenHold=false;
   let guestWords="";
-  const trial=room===null && !!call.deskMic ? call.deskTrial : undefined;
+  const guideTrial = counter && !call.deskMic ? call.guideTrial : undefined;
+  const trial = guideTrial || (room===null && !!call.deskMic ? call.deskTrial : undefined);
   function cue(mode:DeskSignal) {
     if(!ready || ended || closing) return;
     lastActivity=Date.now();
@@ -141,7 +147,15 @@ export function startLiveCall(call: LiveCall) {
       checks.output();
     }
   }) : undefined;
-  if(call.deskMic && floor) call.deskMic.floor=floor;
+  if(call.deskMic && floor) {
+    call.deskMic.floor=floor;
+    // Looking down at the scanner must not silence a guest.
+    call.deskMic.counterActive=guiding;
+  }
+  const releaseFloor = counter?.subscribe(() => {
+    if (guiding()) floor?.close();
+  });
+  if (guiding()) floor?.close();
   let factSequence = 0;
   const checks = createPublicCheck(async question => {
     if (!ready || ended || closing) return;
@@ -154,6 +168,7 @@ export function startLiveCall(call: LiveCall) {
   });
 
   function silence() {
+    releaseFloor?.();
     checks.close();
     if(floor) player.pause();
     floor?.close();
@@ -233,10 +248,11 @@ export function startLiveCall(call: LiveCall) {
     const configured = getNuboGuestConfigSnapshot().idleSeconds * 1000;
     const limit = call.autoWake && !heardGuest ? Math.min(15_000, configured) : configured;
     if (ended || closing || !ready || !peer) return;
+    if (guiding()) return;
     if (call.browsing() || inFlight > 0) { lastActivity = Date.now(); return; }
     // Re-check after asynchronous stats, including rejection. A guest may
     // have left or returned while the browser was sampling audio.
-    const idleDue = () => !ended && !closing && !inFlight &&
+    const idleDue = () => !ended && !closing && !inFlight && !guiding() &&
       Date.now() - lastActivity >= limit &&
       !(room === null && call.deskPresence?.defersIdle(performance.now(), limit));
     if (!idleDue()) return;
@@ -321,7 +337,7 @@ export function startLiveCall(call: LiveCall) {
       } else if (event?.type === "error" || event?.type === "session.error") {
         // Optional silent context must never tear down a healthy primary call.
         if (event.type === "error" && typeof event.error?.client_event_id === "string" &&
-            /^(language_cue_|fact_result_|desk_floor_)/.test(event.error.client_event_id)) return;
+            /^(language_cue_|fact_result_|desk_floor_|counter_step_)/.test(event.error.client_event_id)) return;
         finish("語音服務暫時無法使用。", true);
       } else if (ready && (event?.type === "session.input_transcript.delta" ||
                    event?.type === "session.output_transcript.delta") && typeof event.delta === "string" && event.delta) {
@@ -330,11 +346,12 @@ export function startLiveCall(call: LiveCall) {
           captionIds.add(event.event_id);
           if (captionIds.size > 256) captionIds.delete(captionIds.values().next().value!);
         }
-        if (event.type === "session.input_transcript.delta" && floor && !floor.input(event.delta)) return;
+        if (event.type === "session.input_transcript.delta" && floor && !guiding() && !floor.input(event.delta)) return;
         lastActivity = Date.now();
         if (event.delta.trim()) opening?.interrupt();
         if (event.type === "session.input_transcript.delta" && event.delta.trim()) {
           heardGuest=true;
+          counter?.input(event.delta);
           if (floor && screenHold) {
             guestWords=(guestWords+event.delta).slice(-200);
             if (deskIntent(guestWords)!=="resume") {
@@ -370,10 +387,11 @@ export function startLiveCall(call: LiveCall) {
     openingMode=deskWelcome && opening ? await opening.select() : selected ?? "cloud";
     if (ended || closing) return;
     if(opening && !call.autoWake) void dial.then(()=>opening?.afterRings(openingMode));
-    const response = await fetch(trial ? "/desk-talk/session" : "/api/web-voice", {
+    const response = await fetch(guideTrial ? "/desk-guide/session" : trial ? "/desk-talk/session" : "/api/web-voice", {
       method: "POST", cache: "no-store", redirect: "error", signal: abort.signal,
       headers: { "Content-Type": "application/json", "X-Nubo-Web-App": "1",
         ...(trial ? {"X-Nubo-Desk-Trial":trial} : {}),
+        ...(guideTrial && guiding() ? {"X-Nubo-Guide-Open":"1"} : {}),
         ...(call.selectedLanguage ? {"X-Nubo-Selected-Language":language} : {}),
         ...(openingMode!=="cloud" ? {"X-Nubo-Opening":openingMode} : {}),
         ...(deskWelcome ? {"X-Nubo-Desk-Speaker":"live-v2"} : {}),
@@ -410,5 +428,11 @@ export function startLiveCall(call: LiveCall) {
     });
     return response.ok && !ended && !closing;
   }
-  return Object.assign(stop, { chooseLanguage });
+  let counterSeq = 0;
+  function guideStep(view: GuideView) {
+    if (!ready || closing || ended || !guiding() || counter?.read() !== view) return false;
+    return send({type:"session.commentary.append", delegation_id:null,
+      event_id:"counter_step_" + ++counterSeq, content:nextAction(view)});
+  }
+  return Object.assign(stop, { chooseLanguage, guideStep });
 }
