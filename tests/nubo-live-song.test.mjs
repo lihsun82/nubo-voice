@@ -18,6 +18,7 @@ test("performance and wordless humming share only the selected timing and contou
     assert.equal(prompt.split("約 "+seconds+" 秒").length,3);
     assert.equal(prompt.split("音調"+CURVES[shape]).length,3);
     assert.equal(prompt.split("只用「"+SYLLABLES[syllable]+"」").length,2);
+    assert.ok(prompt.includes("只唱約 "+(seconds*2)+" 個音節"));
     assert.match(prompt,/唱首歌給我聽.*清唱一句原創短歌/);
   }
 });
@@ -25,6 +26,7 @@ test("capability questions, stop, repeat and explicit playback have separate gui
   const rules=songDirections(live).join("\n");
   assert.match(rules,/你會唱歌嗎.*等對方邀請/);
   assert.match(rules,/再唱一首.*換新詞新曲/);
+  assert.match(rules,/唱或哼完這一句就安靜等候/);
   assert.match(rules,/旅客插話立刻停.*別唱了.*不續唱/);
   assert.match(rules,/指定你唱既有作品.*原創/);
   assert.match(songHandoff(live).join(""),/不叫用播放器.*明確點播/);

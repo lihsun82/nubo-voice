@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import SongPreview from "./SongPreview";
 import { DeskLipClock } from "@/lib/nubo-v5-timing";
 import { DeskGaze } from "@/lib/nubo-desk-gaze";
 import { DeskSpeech, type DeskFace, type GateStatus } from "@/lib/nubo-desk-speech";
@@ -29,6 +30,7 @@ export default function Talk({vision=false,localOnly=false}:{vision?:boolean;loc
   const lab=useRef<Lab|null>(null);
   const input=useRef<DeskMicrophone|null>(null);
   const [state,setState]=useState<State>("init");
+  const [sampling,setSampling]=useState(false);
   const [found,setFound]=useState(false);
   // This isolated page has no hotel login or connection to the live settings.
   const delay=useRef(15);
@@ -419,7 +421,7 @@ export default function Talk({vision=false,localOnly=false}:{vision?:boolean;loc
               {listening&&input.current&&<NuboDeskMicControl input={input.current} status={gate}/>}
               {blocked&&<button type="button" onClick={()=>lab.current?.play()}>啟用喇叭</button>}
               <div className="vl-buttons">
-                {!camera&&<button className="vl-mainbtn" disabled={state!=="idle"} onClick={()=>lab.current?.arm()}>
+                {!camera&&<button className="vl-mainbtn" disabled={state!=="idle"||sampling} onClick={()=>lab.current?.arm()}>
                   <svg width="21" height="19" viewBox="0 0 24 20" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M3 5h4l2-3h6l2 3h4a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/><circle cx="12" cy="11" r="4"/></svg>開啟鏡頭</button>}
                 {state==="camera"&&<button className="vl-mainbtn" disabled={!found||pending} onClick={()=>lab.current?.listen()}>本機試收音</button>}
                 {warm&&!localOnly&&<button className={state==="standby"?"vl-mainbtn":""} disabled={!found||pending} onClick={()=>lab.current?.call()}>{pending?"確認人臉中":"開始雲端通話"}</button>}
@@ -427,6 +429,7 @@ export default function Talk({vision=false,localOnly=false}:{vision?:boolean;loc
                 {connected&&<button className="vl-mainbtn" onClick={()=>lab.current?.standby()}>掛斷並待命</button>}
                 {camera&&<button className="vl-close" onClick={()=>lab.current?.end()}>{listening?"結束並關閉鏡頭":paused||state==="dial"?"取消並關閉":"關閉鏡頭"}</button>}
               </div>
+              {!localOnly&&!camera&&<SongPreview ready={state==="idle"} onBusy={setSampling}/>}
             </section>
           </div>
           <div className="vl-side">
