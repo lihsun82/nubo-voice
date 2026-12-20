@@ -14,10 +14,54 @@ export function beamTarget([a,b]:Point[], [x,y]:Point, front:boolean, w:number,h
   return [ox+x*t,oy+y*t];
 }
 
-export function drawBeams(ctx:CanvasRenderingContext2D,eyes:Point[],look:Reading){
-  if(!look.vector || eyes.length!==2)return;
-  const front=look.label==="正前方", tint=front?"#42e5ff":"#ffb12e";
-  const [x,y]=beamTarget(eyes,look.vector,front,ctx.canvas.width,ctx.canvas.height);
+function targetFor(ctx:CanvasRenderingContext2D,eyes:Point[],look:Reading){
+  const vector=look.vector??look.transition?.vector;
+  if(!vector || eyes.length!==2)return;
+  // Do not pull a left-to-right sweep up to the symbolic lens on the
+  // brief crossing of the neutral zone. Wait for a confirmed forward gaze.
+  return beamTarget(eyes,vector,look.label==="正前方",ctx.canvas.width,ctx.canvas.height);
+}
+
+// Keep the origins on the current camera frame. Only the endpoint moves
+// between measurements. There is no prediction beyond the observed target.
+export class BeamMotion {
+  private frame?:number;
+  private position?:Point;
+
+  stop(){
+    if(this.frame!==undefined)cancelAnimationFrame(this.frame);
+    this.frame=undefined;
+    this.position=undefined;
+  }
+
+  update(ctx:CanvasRenderingContext2D,eyes:Point[],look:Reading,now:number,captured:number){
+    const previous=this.position;
+    this.stop();
+    const target=targetFor(ctx,eyes,look);
+    if(!target)return;
+    const start=previous??target;
+    const dx=target[0]-start[0],dy=target[1]-start[1];
+    const animate=Math.hypot(dx,dy)>1 && typeof requestAnimationFrame==="function";
+    const paint=(time:number)=>{
+      this.frame=undefined;
+      ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height);
+      if(time-captured>=500){this.position=undefined;return}
+      const t=animate?Math.min(1,Math.max(0,(time-now)/80)):1;
+      const k=t*(2-t);
+      this.position=[start[0]+k*dx,start[1]+k*dy];
+      drawBeams(ctx,eyes,look,this.position);
+      if(t<1)this.frame=requestAnimationFrame(paint);
+    };
+    paint(now);
+  }
+}
+
+export function drawBeams(ctx:CanvasRenderingContext2D,eyes:Point[],look:Reading,target=targetFor(ctx,eyes,look)){
+  if(!target)return;
+  const front=look.label==="正前方";
+  // Keep the last confirmed colour through rapid changes of candidate.
+  const tint=(look.transition?.from??look.label)==="正前方"?"#42e5ff":"#ffb12e";
+  const [x,y]=target;
   const ring=(cx:number,cy:number,r:number,fill=false)=>{
     ctx.beginPath();ctx.arc(cx,cy,r,0,2*Math.PI);
     if(fill)ctx.fill();else ctx.stroke();

@@ -6,6 +6,9 @@ type Direction="正前方"|"偏左"|"偏右"|"偏上"|"偏下";
 export type Reading={
   label:string;seconds:number;calibrated:boolean;busy:boolean;
   vector:Point|null;ready:boolean;
+  // Live display data during a turn. The direction and its dwell time
+  // remain unconfirmed until the existing stability window has elapsed.
+  transition?:{vector:Point;from:Direction};
 };
 export function quiet(label:string):Reading {
   return {label,seconds:0,calibrated:false,busy:false,vector:null,ready:false};
@@ -93,7 +96,11 @@ export class LookTracker {
     this.smooth=v;
     const next=direction(v,this.stable);
     if(next!==this.candidate){this.since=now;this.candidate=next}
-    if(now-this.since<145)return {...quiet("確認方向中"),calibrated:!!this.baseline,ready:true};
+    if(now-this.since<145){
+      const reading={...quiet("確認方向中"),calibrated:!!this.baseline,ready:true};
+      // release() drops the lock on missing eyes, a new visitor or calibration.
+      return this.stable?{...reading,transition:{vector:v,from:this.stable}}:reading;
+    }
     this.stable=next;
     return {label:next,seconds:Math.floor((now-this.since)/100)/10,vector:v,
       calibrated:!!this.baseline,busy:false,ready:true};

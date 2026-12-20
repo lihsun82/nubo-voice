@@ -308,7 +308,7 @@ export default function Talk({vision=false,localOnly=false}:{vision?:boolean;loc
     if(localOnly){
       status("idle");
       return ()=>{
-        closed=true;monitor.publish=()=>{};lab.current=null;end();
+        closed=true;monitor.publish=()=>{};lab.current=null;end();monitor.reset();
         window.removeEventListener("pagehide",leave);document.removeEventListener("visibilitychange",hide);
         port1.close();port2.close();
       };
@@ -362,11 +362,12 @@ export default function Talk({vision=false,localOnly=false}:{vision?:boolean;loc
       state==="request"?"本機模式不會建立語音連線。":caption||title);
     const statusText=remaining!==null?"離鏡 "+remaining+" 秒後結束":(listening?info.reason:camera?found?"位置已確認":"尋找主講者":"等待開啟");
     const look=info.look, show=monitor.tracker.enabled;
+    const pointer=look.vector??(localOnly?look.transition?.vector:null);
     return <main id="vision-lab">
       <div className="vl-wrap">
         <header className="vl-head">
           <div className="vl-word"><svg width="29" height="29" viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M3 11V7a4 4 0 0 1 4-4h4m10 0h4a4 4 0 0 1 4 4v4m0 10v4a4 4 0 0 1-4 4h-4m-10 0H7a4 4 0 0 1-4-4v-4M9 14v4m5-9v14m5-11v8m5-6v4" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"/></svg>
-          <h1>NUBO <span>Vision {localOnly?"2.1.1":"2.1"}</span></h1></div>
+          <h1>NUBO <span>Vision {localOnly?"2.1.2":"2.1"}</span></h1></div>
           <span className="vl-tag">{localOnly?"櫃檯本機測試":"櫃檯測試版"}</span>
         </header>
         <div className="vl-grid">
@@ -393,9 +394,9 @@ export default function Talk({vision=false,localOnly=false}:{vision?:boolean;loc
               </div>
               {show&&<>
                 <div className="vl-reading">
-                  <div className="vl-dial" aria-hidden="true">{look.vector&&<b
-                    style={{transform:"translate("+Math.min(20,Math.max(-20,look.vector[0]*12))+"px,"+
-                      Math.min(20,Math.max(-20,look.vector[1]*12))+"px)"}}/>}</div>
+                  <div className="vl-dial" aria-hidden="true">{pointer&&<b
+                    style={{transform:"translate("+Math.min(20,Math.max(-20,pointer[0]*12))+"px,"+
+                      Math.min(20,Math.max(-20,pointer[1]*12))+"px)"}}/>}</div>
                   <div><strong className={look.vector?look.label==="正前方"?"active":"vl-away":""}>
                     {camera?look.label:"等待開啟"}
                   </strong>

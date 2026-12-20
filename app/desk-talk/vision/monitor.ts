@@ -1,5 +1,5 @@
 import {LookTracker,quiet,type EyeSignal,type Point,type Reading} from "./look.ts";
-import {drawBeams} from "./beams.ts";
+import {BeamMotion} from "./beams.ts";
 import type {Tracked, VisionSpeech} from "./speaker.ts";
 import type {DeskMicrophone} from "../../../lib/nubo-desk-microphone.ts";
 
@@ -33,8 +33,8 @@ function lip(ctx:CanvasRenderingContext2D,points:[number,number][],size:number,g
 
 export class Monitor {
   readonly tracker=new LookTracker();
-  private readonly beams:boolean;
-  constructor({beams=false}={}){this.beams=beams}
+  private readonly motion?:BeamMotion;
+  constructor({beams=false}={}){if(beams)this.motion=new BeamMotion()}
   overlay:HTMLCanvasElement|null=null;
   private eyeAt=-Infinity;
   view:HTMLCanvasElement|null=null;
@@ -54,6 +54,7 @@ export class Monitor {
       this.clearEyes("等待新畫面");
   }
   private clearEyes(label:string){
+    this.motion?.stop();
     this.tracker.reset();this.eyeAt=-Infinity;
     clear(this.overlay);this.info.look=quiet(label);this.publish({...this.info});
   }
@@ -133,13 +134,14 @@ export class Monitor {
       ctx.shadowColor="#081f26";ctx.shadowBlur=3;lip(ctx,points,2.1);ctx.shadowBlur=0;
     }
     this.eyeAt=captured;
-    clear(this.overlay);
     const look=this.info.look=this.tracker.observe(captured,faces.length,primary,eyes);
     const layer=this.overlay?.getContext("2d");
-    if(layer && eyes && look.vector){
-      const origins=eyes.centres.map(project);
-      if(this.beams)drawBeams(layer,origins,look);
-      else drawLook(layer,origins,look);
+    if(this.motion && layer && eyes && (look.vector || look.transition)){
+      this.motion.update(layer,eyes.centres.map(project),look,now,captured);
+    }else{
+      this.motion?.stop();
+      clear(this.overlay);
+      if(!this.motion && layer && eyes && look.vector)drawLook(layer,eyes.centres.map(project),look);
     }
     this.history.push(now);this.history=this.history.filter(t=>now-t<1000);
     this.info.faces=faces.length;this.info.fps=this.history.length;
