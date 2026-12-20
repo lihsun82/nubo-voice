@@ -1,5 +1,6 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
+import {previewBackup} from "../../lib/nubo-preview-pcm.ts";
 import {playPreview,PreviewError} from "../../lib/nubo-preview-player.ts";
 import {playMotif} from "../../lib/nubo-signature-tone.ts";
 import {STUDIO,type WebVoiceSettings} from "../../lib/nubo-web-voice.ts";
@@ -19,7 +20,8 @@ export function useVoicePreview(settings:WebVoiceSettings|null,saving:boolean,lo
   const [playing,setPlaying]=useState(false);
   const [seconds,setSeconds]=useState(0);
   const [messages,setMessages]=useState<Record<string,string>>({});
-  const [clips,setClips]=useState<Record<string,Uint8Array<ArrayBuffer>>>({});
+  const [clips,setClips]=useState<Record<string,{data:Uint8Array<ArrayBuffer>;backup:boolean}>>({});
+  const [backupPlaying,setBackupPlaying]=useState(false);
   const tell=(id:string,text:string)=>setMessages(m=>({...m,[id]:text}));
   function cancel(reason:string){
     const current=job.current;
@@ -51,6 +53,8 @@ export function useVoicePreview(settings:WebVoiceSettings|null,saving:boolean,lo
     const controller=new AbortController();
     const current=job.current={id,controller};
     const {signal}=controller;
+    let backup=replay&&!!clips[id]?.backup;
+    setBackupPlaying(backup);
     setActive(id);setSeconds(0);setPlaying(false);tell(id,"");
     const timer=window.setTimeout(()=>{
       if(job.current===current)cancel("連線逾時，請重新試聽。");
@@ -61,7 +65,7 @@ export function useVoicePreview(settings:WebVoiceSettings|null,saving:boolean,lo
         await playMotif((settings.studio??STUDIO).motif,signal);
       }else if(replay&&clips[id]){
         // Native playback is independent of the Web Audio output path.
-        const url=URL.createObjectURL(new Blob([clips[id]],{type:"audio/wav"}));
+        const url=URL.createObjectURL(new Blob([clips[id].data],{type:backup?"audio/mpeg":"audio/wav"}));
         const player=new Audio(url);
         try{
           await new Promise<void>((resolve,reject)=>{
@@ -74,10 +78,11 @@ export function useVoicePreview(settings:WebVoiceSettings|null,saving:boolean,lo
         }finally{player.pause();player.removeAttribute("src");URL.revokeObjectURL(url);}
       }else{
         await playPreview(s=>load(settings,id,s),signal,
-          ()=>{if(job.current===current)setPlaying(true)},
-          wav=>{if(job.current===current)setClips(c=>({...c,[id]:wav}))});
+          isBackup=>{if(job.current===current){setBackupPlaying(isBackup);setPlaying(true)}},
+          (data,isBackup)=>{if(job.current===current){backup=isBackup;setClips(c=>({...c,[id]:{data,backup}}))}},
+          previewBackup(settings.voice,id,(settings.studio??STUDIO).hum));
       }
-      if(job.current===current)tell(id,id==="motif"?"播放完畢。":"播放完畢。重播不使用額度。");
+      if(job.current===current)tell(id,backup?"已播放 Gleam 備用範例，未套用本次語調微調。":id==="motif"?"播放完畢。":"播放完畢。重播不使用額度。");
     }catch(e){
       if(job.current===current)tell(id,e instanceof PreviewError?e.message:
         replay?"無法重播，請檢查分頁靜音及喇叭設定。":"試聽中斷，請檢查網路或音訊權限再試。");
@@ -93,12 +98,12 @@ export function useVoicePreview(settings:WebVoiceSettings|null,saving:boolean,lo
         {mine?(playing?"播放中":"準備中…"):"▶　"+label}
       </button>
       {mine&&<button type="button" onClick={()=>cancel("已手動停止試聽。")}>■　停止試聽</button>}
-      {!active&&clips[id]&&<button type="button" disabled={saving} onClick={()=>void start(id,true)}>重播{label.replace("試聽","")}</button>}
+      {!active&&clips[id]&&<button type="button" disabled={saving} onClick={()=>void start(id,true)}>重播{clips[id].backup?"備用範例 · ":""}{label.replace("試聽","")}</button>}
     </>;
   }
   function feedback(id:string){
     const name=id==="hum"?"即興哼唱":id==="motif"?"品牌旋律":"迎賓語";
-    const message=active===id?(playing?"正在播放"+name+"…":"正在準備"+name+"，已等候 "+seconds+" 秒。收到聲音就會播放。"):messages[id];
+    const message=active===id?(playing?backupPlaying?"正在播放 Gleam 備用範例…":"正在播放"+name+"…":"正在準備"+name+"，已等候 "+seconds+" 秒。收到聲音就會播放。"):messages[id];
     return <p role="status" className={styles.feedback}>{message}</p>;
   }
   return {control,feedback,active,reset,cancel};

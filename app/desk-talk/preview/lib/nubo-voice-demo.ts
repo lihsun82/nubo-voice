@@ -1,5 +1,5 @@
 import WebSocket from "ws";
-import { maxPreviewBytes, previewWav } from "./nubo-preview-pcm.ts";
+import { maxPreviewBytes, previewWav, previewBackup } from "./nubo-preview-pcm.ts";
 import { NUBO_SELECTED_GREETINGS } from "../../../../lib/nubo-greetings.ts";
 import { humDirection, LIVE_MODEL, STUDIO, voiceDirections, type WebVoiceSettings } from "./nubo-web-voice.ts";
 
@@ -57,7 +57,8 @@ function attempt(key:string,settings:WebVoiceSettings,sample:Sample,signal:Abort
         socket.send(silence);
       }catch{finish(false);}
     },100);
-    const silentStart=setTimeout(()=>{if(!lastSound)finish(false,!!started);},retry?10000:6500);
+    const hasBackup=emit && previewBackup(settings.voice,sample,(settings.studio??STUDIO).hum);
+    const silentStart=setTimeout(()=>{if(!lastSound)finish(false,!!started);},hasBackup?(retry?4800:3700):(retry?10000:6500));
     const limit=setTimeout(()=>finish(!!lastSound),22500);
     const cancel=()=>finish(false);
     function finish(success:boolean,silent=false) {

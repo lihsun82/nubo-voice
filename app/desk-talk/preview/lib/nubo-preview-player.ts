@@ -2,13 +2,14 @@ import {previewBuffer,previewRate} from "./nubo-preview-pcm.ts";
 
 export class PreviewError extends Error {}
 export async function playPreview(request:(signal:AbortSignal)=>Promise<Response>,signal:AbortSignal,
-  onPlaying:()=>void,onReady:(wav:Uint8Array<ArrayBuffer>)=>void) {
+  onPlaying:(backup:boolean)=>void,onReady:(wav:Uint8Array<ArrayBuffer>,backup:boolean)=>void,
+  backupUrl?:string) {
   signal.throwIfAborted();
   const ctx=new AudioContext({latencyHint:"interactive"});
   const abort=()=>{if(ctx.state!=="closed")void ctx.close().catch(()=>{});};
   signal.addEventListener("abort",abort,{once:true});
   let timer:ReturnType<typeof setTimeout>|undefined;
-  let last:Promise<void>|undefined,at=0,playing=false;
+  let last:Promise<void>|undefined,at=0,playing=false,backup=false;
   // Start each packet on the same audio clock, with a small jitter buffer.
   function queue(buffer:AudioBuffer){
     signal.throwIfAborted();
@@ -20,7 +21,7 @@ export async function playPreview(request:(signal:AbortSignal)=>Promise<Response
     });
     at=Math.max(ctx.currentTime+(at?0.012:0.14),at);
     source.start(at);at+=buffer.duration;
-    if(!playing){playing=true;onPlaying();}
+    if(!playing){playing=true;onPlaying(backup);}
   }
   function add(samples?:Float32Array){
     if(!samples)return;
@@ -49,7 +50,7 @@ export async function playPreview(request:(signal:AbortSignal)=>Promise<Response
       const bytes=await r.arrayBuffer();
       const audio=await ctx.decodeAudioData(bytes.slice(0));
       if(!audio.length)throw new PreviewError("音檔沒有聲音，請重新試聽。");
-      onReady(new Uint8Array(bytes));check();queue(audio);
+      onReady(new Uint8Array(bytes),false);check();queue(audio);
     }else if(type.startsWith("audio/pcm")&&r.body){
       reader=r.body.getReader();
       const clip=previewBuffer();
@@ -60,9 +61,23 @@ export async function playPreview(request:(signal:AbortSignal)=>Promise<Response
         add(clip.push(part.value));
       }
       add(clip.drain());
-      let wav;
-      try{wav=clip.finish();}catch{throw new PreviewError("未收到有效語音，請再按一次試聽。");}
-      onReady(wav);check();
+      if(!playing&&backupUrl){
+        // No sound was delivered. Clearly label the fixed preset and never
+        // overlay it on a partial live take or a deliberately stopped clip.
+        signal.throwIfAborted();
+        const fallback=await fetch(backupUrl,{signal,credentials:"omit",redirect:"error"});
+        if(!fallback.ok)throw new PreviewError("未取得備用範例，請再試一次。");
+        const bytes=await fallback.arrayBuffer();
+        const audio=await ctx.decodeAudioData(bytes.slice(0));
+        if(!audio.length)throw new PreviewError("備用範例無法解碼。");
+        signal.throwIfAborted();
+        backup=true;
+        onReady(new Uint8Array(bytes),true);check();queue(audio);
+      }else{
+        let wav;
+        try{wav=clip.finish();}catch{throw new PreviewError("未收到有效語音，請再按一次試聽。");}
+        onReady(wav,false);check();
+      }
     }else throw new PreviewError("試聽格式無法辨識，請重新整理後再試。");
     if(!last)throw new PreviewError("未收到試聽音訊，請再試一次。");
     const stalled=new Promise<never>((_,reject)=>{

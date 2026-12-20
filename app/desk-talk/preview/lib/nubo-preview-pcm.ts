@@ -48,3 +48,12 @@ export function previewBuffer(){
     }
   };
 }
+
+// These two fixed AI samples contain no guest audio. Never substitute
+// another voice, language, syllable or melody preset for the selected one.
+export function previewBackup(voice:string,id:string,hum:{shape:string;syllable:string;seconds:number}){
+  if(voice!=="gleam")return;
+  if(id==="zh")return "/voice-preview/gleam-zh.mp3";
+  if(id==="hum"&&hum.shape==="wave"&&hum.syllable==="mm"&&hum.seconds===4)
+    return "/voice-preview/gleam-hum.mp3";
+}

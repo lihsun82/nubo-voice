@@ -3,7 +3,8 @@ import {useVoicePreview} from "./app/admin/VoicePreview";
 import {sampleSettings} from "./settings";
 import styles from "./app/admin/WebVoice.module.css";
 export default function Panel(){
-  const preview=useVoicePreview(sampleSettings,false,(_,id,signal)=>fetch("/desk-talk/preview/audio",{
+  const preview=useVoicePreview(sampleSettings,false,(_,id,signal)=>location.search==="?empty=1"?
+    Promise.resolve(new Response(new Uint8Array(0),{headers:{"Content-Type":"audio/pcm"}})):fetch("/desk-talk/preview/audio",{
     method:"POST",cache:"no-store",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer",signal,
     headers:{"X-Nubo-Desk-Trial":location.hash.slice(1),"X-Nubo-Web-App":"1","X-Nubo-Preview":id,Accept:"audio/pcm"}
   }));
