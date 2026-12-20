@@ -21,8 +21,9 @@ test("48 selectable voices and seven isolated samples, without guest data, tools
       assert.equal(session.audio.output.voice,voice);
       assert.equal(session.store,false);
       assert.equal(session.model,"gpt-live-1.1");
-      assert.ok(!session.delegation && !session.tools && session.input.length===1);
-      assert.equal(session.input[0].content[0].text.includes("哼"),sample==="hum");
+      assert.ok(!session.delegation && !session.tools && session.input.length===(sample==="hum"?2:1));
+      assert.equal(session.input.at(-1).role,"developer");
+      assert.equal(session.input.at(-1).content[0].text.includes("哼"),sample==="hum");
     }
   }
 });
@@ -69,7 +70,7 @@ test("live calls use the saved singing mode but previews and the welcome stay se
   assert.doesNotMatch(voiceDirections(active,true).join(""),/唱首歌|哼一段/);
   const greeting=sampleSession(active,"zh"),sample=sampleSession(active,"hum");
   assert.doesNotMatch(JSON.stringify(greeting),/即興短歌|唱首歌|輕哼/);
-  assert.match(sample.input[0].content[0].text,/「嗯」輕哼約 4 秒.*高低交替/);
+  assert.match(sample.input.at(-1).content[0].text,/「嗯」輕哼約 4 秒.*高低交替/);
   assert.equal(sample.audio.output.voice,"gleam");
   assert.doesNotMatch(JSON.stringify(sample),/唱首歌給我聽/);
   active.studio.hum.enabled=false;

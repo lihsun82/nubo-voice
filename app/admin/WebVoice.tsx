@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { DEFAULT_DELIVERY, DELIVERY, levelText, LIVE_MODEL, LIVE_OPTIONS, LIVE_SLIDERS, WEB_DEFAULTS, type WebVoiceSettings } from "@/lib/nubo-web-voice";
 import { STUDIO, MANNER, CURVES, STYLE, SYLLABLES, NOTES, TIMBRES, type Studio, type Motif } from "@/lib/nubo-web-voice";
-import { playMotif } from "@/lib/nubo-signature-tone";
+import { useVoicePreview } from "./VoicePreview";
 import styles from "./WebVoice.module.css";
 
 export default function WebVoice() {
@@ -13,55 +13,9 @@ export default function WebVoice() {
   const [saving, setSaving] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
-  const player=useRef<AbortController|null>(null);
   const [sample,setSample]=useState("zh");
-  const [phase,setPhase]=useState("");
-  const [message,setMessage]=useState("");
   const [previous,setPrevious]=useState<WebVoiceSettings|null>(null);
-  useEffect(()=>{
-    const hidden=()=>{if(document.hidden)player.current?.abort();};
-    document.addEventListener("visibilitychange",hidden);
-    return ()=>{document.removeEventListener("visibilitychange",hidden);player.current?.abort();};
-  },[]);
-  async function preview(choice:string) {
-    if(!settings||!settings.enabled||player.current||saving)return;
-    const controller=player.current=new AbortController();
-    const signal=controller.signal;
-    setMessage("");
-    let ctx:AudioContext|undefined;
-    try{
-      if(choice==="motif"){
-        setPhase("播放撥號旋律");
-        await playMotif((settings.studio??STUDIO).motif,signal);
-      } else {
-        setPhase("生成試聽音訊…");
-        ctx=new AudioContext({latencyHint:"playback"});
-        const stop=()=>{if(ctx?.state!=="closed")void ctx?.close().catch(()=>{});};
-        signal.addEventListener("abort",stop,{once:true});
-        await ctx.resume();
-        const r=await fetch("/api/admin/web-voice/preview",{method:"POST",cache:"no-store",redirect:"error",
-          headers:{"Content-Type":"application/json","x-nubo-admin-action":"1"},
-          body:JSON.stringify({settings,sample:choice}),signal:AbortSignal.any([signal,AbortSignal.timeout(30000)])});
-        if(!r.ok){setMessage((await r.json()).error||"未能試聽，請再試一次。");return;}
-        const buffer=await ctx.decodeAudioData(await r.arrayBuffer());
-        if(signal.aborted)return;
-        const source=ctx.createBufferSource();
-        source.buffer=buffer;
-        source.connect(ctx.destination);
-        setPhase(choice==="hum"?"播放即興哼唱":"播放迎賓語");
-        await new Promise<void>(resolve=>{
-          const done=()=>{source.disconnect();signal.removeEventListener("abort",done);resolve();};
-          source.onended=done;signal.addEventListener("abort",done,{once:true});source.start();
-        });
-        signal.removeEventListener("abort",stop);
-      }
-      if(!signal.aborted)setMessage(choice==="hum"?"試聽完成。即興哼唱每次可能不同。":"試聽完成。");
-    }catch{if(!signal.aborted)setMessage("無法播放，請確認音訊權限或稍後重試。");}
-    finally {
-      if(ctx && ctx.state!=="closed")void ctx.close().catch(()=>{});
-      if(player.current===controller){player.current=null;setPhase("");if(signal.aborted)setMessage("已停止。");}
-    }
-  }
+  const preview=useVoicePreview(settings,saving);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -94,7 +48,7 @@ export default function WebVoice() {
         if (!response.ok) return;
         const { settings: next } = await response.json();
         if (!controller.signal.aborted && next && JSON.stringify(next) !== JSON.stringify(saved)) {
-          player.current?.abort();setPrevious(null);
+          preview.reset();setPrevious(null);
           setSettings(next);
           setSaved(next);
           setStatus("已載入其他裝置儲存的設定。");
@@ -139,7 +93,7 @@ export default function WebVoice() {
   </div>;
 
   function change(patch: Partial<WebVoiceSettings>) {
-    player.current?.abort();setMessage('');
+    preview.reset();
     setSettings(old => old && ({ ...old, ...patch }));
     setStatus("");
   }
@@ -150,10 +104,6 @@ export default function WebVoice() {
   const tune=(p:Partial<Motif>)=>adjust({motif:{...motif,...p}});
   const sing=(p:Partial<Studio["hum"]>)=>adjust({hum:{...hum,...p}});
   const choices=(labels:Record<string,string>)=>Object.entries(labels).map(([key,label])=><option key={key} value={key}>{label}</option>);
-  const previewControl=(cmd:string,label:string)=>phase
-    ? <button type="button" onClick={()=>player.current?.abort()}>■　停止試聽</button>
-    : <button className={styles.listen} type="button" disabled={saving} onClick={()=>void preview(cmd)}>▶　{label}</button>;
-  const feedback=<p className={styles.feedback} role="status">{phase||message}</p>;
   return <div className={styles.panel}>
     <div className={styles.heading}>
       <div><small>目前生效</small>
@@ -186,15 +136,15 @@ export default function WebVoice() {
             </select>
           </label>
           <label>迎賓試聽語言
-            <select value={sample} onChange={e=>{player.current?.abort();setSample(e.target.value);setMessage("");}}>
+            <select value={sample} onChange={e=>{preview.cancel("已切換試聽語言。");setSample(e.target.value);}}>
               {choices({zh:"國語",nan:"台語",en:"英語",ja:"日語",ko:"韓語",vi:"越南語"})}
             </select>
           </label>
         </div>
-        <div className={styles.player}>{previewControl(sample,"試聽迎賓語")}
-          <p>只在本機播放，不收音、不儲存。語音和哼唱試聽會使用 API 額度。語言選擇只影響試聽。</p>
+        <div className={styles.player}>{preview.control(sample,"試聽迎賓語")}
+          <p>試聽不收音。產生新音訊會使用 API 額度，重播只使用本頁暫存。語言選擇只影響試聽。</p>
         </div>
-        {feedback}
+        {preview.feedback(sample)}
       </div>
       <fieldset disabled={saving} className={styles.tuning}>
         <h3>聲音微調</h3>
@@ -255,7 +205,7 @@ export default function WebVoice() {
             <label>目標長度<select value={hum.seconds} onChange={e=>sing({seconds:Number(e.target.value)})}>{[1,2,3,4,5].map(n=><option value={n} key={n}>約 {n} 秒</option>)}</select></label>
           </div>
         </fieldset>
-        <div className={styles.player}>{previewControl("hum","試聽即興哼唱")}{feedback}</div>
+        <div className={styles.player}>{preview.control("hum","試聽即興哼唱")}{preview.feedback("hum")}</div>
       </details>
       <details className={styles.advanced}>
         <summary>品牌旋律　<small>{motif.enabled?"手動撥號音":"保留原撥號音"} · 本機合成</small></summary>
@@ -281,12 +231,12 @@ export default function WebVoice() {
             <label><span>音量<output>{motif.volume}%</output></span><input type="range" min={1} max={100} value={motif.volume} aria-label="旋律音量" onChange={e=>tune({volume:e.target.valueAsNumber})}/></label>
           </div>
         </fieldset>
-        <div className={styles.player}>{previewControl("motif","試聽品牌旋律")}{feedback}</div>
+        <div className={styles.player}>{preview.control("motif","試聽品牌旋律")}{preview.feedback("motif")}</div>
       </details>
     </>}
     <div className={styles.footer}>
       <p role="status">{status || (dirty?"草稿僅在本頁。儲存後會同步套用到櫃檯和客房。":"已載入儲存的設定。")}</p>
-      <button type="button" className={styles.save} disabled={!dirty||saving||!!phase} onClick={()=>void save()}>{saving?"儲存中…":"儲存並同步至 X1 和網頁版"}</button>
+      <button type="button" className={styles.save} disabled={!dirty||saving||!!preview.active} onClick={()=>void save()}>{saving?"儲存中…":"儲存並同步至 X1 和網頁版"}</button>
       <div className={styles.actions}>
         <button type="button" disabled={saving||!dirty} onClick={()=>change(saved)}>捨棄草稿</button>
         {previous && <button type="button" disabled={saving} onClick={()=>change(previous)}>載入前一次設定</button>}
