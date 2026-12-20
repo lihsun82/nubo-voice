@@ -6,6 +6,8 @@ import Wake201 from "./Wake201";
 import AdminTools from "./AdminTools";
 import WebVoice from "./WebVoice";
 import DeskFaceSwitch from "./DeskFaceSwitch";
+import { PAIRING_EVENT } from "./DeskVisionStatus";
+import { NUBO_WEB_VERSION } from "@/lib/nubo-web-releases";
 import DeskFaceAutoWakeSwitch from "./DeskFaceAutoWakeSwitch";
 import { NuboRoomPhotoSettings } from "@/components/NuboRoomPhotoSettings";
 import {
@@ -127,8 +129,8 @@ export default function AdminPage() {
   }, [session?.authenticated]);
 
   useEffect(() => {
-    if (!config || !["#notifications", "#web-voice", "#voice", "#desk-face", "#desk-avatar", "#wake"].includes(window.location.hash)) return;
-    const id = window.location.hash === "#notifications" ? "notifications" : window.location.hash === "#wake" ? "wake" : window.location.hash === "#desk-avatar" ? "desk-avatar" : window.location.hash === "#desk-face" ? "desk-face" : "web-voice";
+    if (!config || !["#notifications", "#web-voice", "#voice", "#desk-face", "#desk-avatar", "#wake", "#pairing"].includes(window.location.hash)) return;
+    const id = window.location.hash === "#voice" ? "web-voice" : window.location.hash.slice(1);
     const frame = requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView());
     return () => cancelAnimationFrame(frame);
   }, [Boolean(config)]);
@@ -174,7 +176,14 @@ export default function AdminPage() {
       });
       const value = await response.json();
       if (!response.ok) throw new Error(value.error || "配對失敗");
-      if (thisDevice) setMessage("這台裝置已配對，可以接收後台設定。");
+      if (thisDevice) {
+        if (value.paired !== true) throw new Error("無法確認配對，請再試一次。");
+        setPairCode("");
+        setMessage("已收到配對回覆，請以智慧迎賓區的本機配對狀態為準。");
+        window.dispatchEvent(new Event(PAIRING_EVENT));
+        window.location.hash = "desk-face";
+        document.getElementById("desk-face")?.scrollIntoView();
+      }
       else setPairCode(value.code);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "配對失敗");
@@ -201,7 +210,7 @@ export default function AdminPage() {
       <div style={{ width: "min(880px, 100%)", margin: "auto", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 20 }}>
         <header>
           <h1 style={{ margin: "0 0 8px", fontSize: "clamp(24px, 5vw, 34px)", lineHeight: 1.25, letterSpacing: "-0.02em" }}>AINUBO 管理後台</h1>
-          <p style={{ color: "#b7c9e3", margin: 0, lineHeight: 1.6 }}>管理櫃檯與各房 NUBO、智慧裝置、工作及帳號。</p>
+          <p style={{ color: "#b7c9e3", margin: 0, lineHeight: 1.6 }}>NUBO {NUBO_WEB_VERSION} · 管理櫃檯與各房裝置、工作及帳號。</p>
         </header>
         {message ? <p role="status" style={{ padding: 12, background: "#263a5a", borderRadius: 10 }}>{message}</p> : null}
         {!session ? <p>正在檢查登入狀態…</p> : !session.configured ? (
@@ -230,7 +239,7 @@ export default function AdminPage() {
               <a style={{ ...button, color: "#a7f3e8", background: "#153849", textDecoration: "none" }} href="#web-voice">語音與旋律設定</a>
               <a style={{ ...button, textDecoration: "none" }} href="#notifications">LINE 群組通知</a>
               <a style={{ ...button, textDecoration: "none" }} href="#wake">客房語音喚醒</a>
-              <a style={{ ...button, textDecoration: "none" }} href="#desk-face">智慧迎賓設定</a>
+              <a style={{ ...button, textDecoration: "none" }} href="#desk-face">智慧迎賓設定 · Vision 2.1.2</a>
               <a style={{ ...button, textDecoration: "none" }} href="#desk-avatar">人形動態設定</a>
               <a style={{ ...button, textDecoration: "none" }} href="/">開啟 NUBO 首頁</a>
             </div>
@@ -265,7 +274,7 @@ export default function AdminPage() {
             </section>
             <section id="pairing" style={card}>
               <h2>配對櫃檯 NUBO 裝置</h2>
-              <p>這裡保留櫃檯的全館設定。客房裝置請到上方「客房 NUBO」選擇房號後產生配對碼。配對碼 10 分鐘有效。</p>
+              <p>僅在櫃檯平板本機按「配對這台裝置」。若使用管理電腦，請產生其他平板配對碼。客房裝置請到上方「客房 NUBO」選擇房號後產生配對碼。配對碼 10 分鐘有效。</p>
               <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
                 <button type="button" style={button} disabled={busy} onClick={() => void pair(true)}>配對這台裝置</button>
                 <button type="button" style={button} disabled={busy} onClick={() => void pair(false)}>產生其他平板配對碼</button>

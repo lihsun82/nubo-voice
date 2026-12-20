@@ -60,6 +60,13 @@ export default function Preview({settings,seconds}:{settings:VisionSettings;seco
     if(!audio)monitor.toggleEyes(true);
     deadline=window.setTimeout(()=>finish(audio?"本機試收音已滿 3 分鐘，已關閉鏡頭及麥克風。":"預覽已滿 90 秒，已關閉鏡頭。"),audio?180000:90000);
     try{
+      // The pairing may have changed since this page was opened.
+      const current=await fetch("/api/desk-face/auto-wake",{cache:"no-store",signal:AbortSignal.timeout(5000)});
+      if(!current.ok || (await current.json()).pairedDesk!==true){
+        finish("無法確認櫃檯配對，請按「重新檢查配對」。");return;
+      }
+      if(closed)return;
+      if(document.hidden){finish();return;}
       stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user",width:{ideal:640},height:{ideal:480},frameRate:{ideal:15}},audio:audio?{echoCancellation:true,noiseSuppression:true}:false});
       if(closed || document.hidden){stream.getTracks().forEach(t=>t.stop());finish();return;}
       stream.getTracks().forEach(t=>{t.onended=fail});
@@ -118,7 +125,7 @@ export default function Preview({settings,seconds}:{settings:VisionSettings;seco
   }
   return <section id="vision-preview" aria-label="Vision 2.1.2 雙眼雷射">
     <div className="vp-row">
-      <strong>Vision 2.1.2 雙眼雷射</strong>
+      <strong>本機視線預覽</strong>
       {running && <label className="vp-switch">顯示雷射
         <input type="checkbox" role="switch" checked={show} onChange={e=>monitor.toggleEyes(e.target.checked)}/>
       </label>}

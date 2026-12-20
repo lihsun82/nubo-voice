@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { isDeskMicMode, type DeskMicMode } from "@/lib/nubo-desk-speech";
 import { isVisionSettings, type VisionSettings } from "@/lib/nubo-vision-settings";
+import { DeskVisionStatus, PAIRING_EVENT, type DeskState } from "./DeskVisionStatus";
 import Preview from "./vision/Preview";
 const url = "/api/desk-face/auto-wake";
 
@@ -10,13 +11,15 @@ export default function DeskFaceAutoWakeSwitch() {
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("正在讀取自動迎賓開關…");
-  const [pairedDesk, setPairedDesk] = useState(false);
+  const [pairing,setPairing]=useState<DeskState>("checking");
+  const pairedDesk=pairing==="desk" && enabled!==null;
   const [vision,setVision]=useState<VisionSettings|null>(null);
   const [mic,setMic] = useState<DeskMicMode|null>(null);
   const [seconds, setSeconds] = useState(6);
   const serial = useRef(0);
   const writing = useRef(false);
 
+  const queuedPairing = useRef(false);
   async function refresh() {
     if (writing.current) return;
     const token = ++serial.current;
@@ -24,25 +27,35 @@ export default function DeskFaceAutoWakeSwitch() {
       const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(5000) });
       const data = await response.json();
       if (token !== serial.current) return;
-      if (!response.ok || typeof data.enabled !== "boolean") throw new Error();
+      if (!response.ok || typeof data.enabled !== "boolean" || typeof data.pairedDesk !== "boolean") throw new Error();
       if (!isDeskMicMode(data.micMode)||!isVisionSettings(data.vision)) throw new Error();
       setVision(data.vision);
       setMic(data.micMode);
-      setPairedDesk(data.pairedDesk === true);
+      setPairing(data.pairedDesk === true ? "desk" : response.headers.get("X-Nubo-Room-Device")==="1" ? "room" : "unpaired");
       setSeconds(data.absenceSeconds ?? 6);
       setEnabled(data.enabled);
       setMessage(data.enabled
         ? "已開啟。已授權的櫃檯裝置會在首頁待命，旅客無法從首頁調整開關。"
         : "預設關閉。原有點我說話及手動臉部偵測測試不受影響。");
     } catch {
-      if (token === serial.current) { setEnabled(null); setMessage("無法確認自動迎賓設定，請重新讀取。"); }
+      if (token === serial.current) { setPairing("unknown"); setEnabled(null); setMessage("無法確認自動迎賓設定，請重新讀取。"); }
     }
   }
 
   useEffect(() => {
     void refresh();
     window.addEventListener("focus", refresh);
-    return () => { serial.current++; window.removeEventListener("focus", refresh); };
+    const paired = () => {
+      setPairing("checking");
+      if(writing.current){queuedPairing.current=true;return;}
+      void refresh();
+    };
+    window.addEventListener(PAIRING_EVENT,paired);
+    return () => {
+      serial.current++;
+      window.removeEventListener("focus",refresh);
+      window.removeEventListener(PAIRING_EVENT,paired);
+    };
   }, []);
 
   async function change(delay?: number, mode?:DeskMicMode, update?:VisionSettings) {
@@ -80,10 +93,12 @@ export default function DeskFaceAutoWakeSwitch() {
       }
     } catch {
       setEnabled(null);
+      setPairing("unknown");
       setMessage("無法確認儲存結果，請重新讀取狀態。");
     } finally {
       writing.current = false;
       setSaving(false);
+      if(queuedPairing.current){queuedPairing.current=false;void refresh();}
     }
   }
 
@@ -114,6 +129,10 @@ export default function DeskFaceAutoWakeSwitch() {
 
   return <>
     <h3 style={{ margin: 0 }}>NUBO Face Wake 智慧迎賓</h3>
+    <div style={{padding:16,background:"#0e1a30",borderRadius:12,display:"grid",gap:12}}>
+      <DeskVisionStatus state={pairing} refresh={refresh} disabled={saving}/>
+      {pairedDesk && vision && <Preview settings={vision} seconds={seconds}/>}
+    </div>
     <p style={{ margin: 0 }}>獨立於原有 Google 臉部偵測測試。僅限已配對的櫃檯平板，請先開啟共用 Live 語音。鏡頭畫面在裝置本機分析，不錄影、不上傳、不辨識旅客身分。待命期間麥克風音軌立即停止，偵測到旅客後才啟動原有 NUBO Live 語音。</p>
     <button type="button" role="switch" aria-label="NUBO Face Wake 智慧迎賓"
       aria-checked={enabled === true} disabled={saving || enabled === null} onClick={() => void change()}
@@ -146,7 +165,6 @@ export default function DeskFaceAutoWakeSwitch() {
           <small>比對主講者嘴型與聲音。兩人同時開口可能暫停收音，戴口罩時可按住說話。關閉 Vision 2.0 即恢復原來的收音模式。</small>
         </>}
         <small>{enabled?"僅套用至已配對的 Live 櫃檯，約 5 秒內同步，從下一通生效。":"智慧迎賓已關閉，設定會先保留，櫃檯不會自動啟動鏡頭。"}</small>
-        {pairedDesk && <Preview settings={vision} seconds={seconds}/>}
       </>}
       <label style={{display:"flex",flexWrap:"wrap",gap:12,alignItems:"center"}}>
         <strong>{vision?.enabled?"關閉 Vision 後的收音模式":"櫃檯收音模式"}</strong>
@@ -179,11 +197,11 @@ export default function DeskFaceAutoWakeSwitch() {
     <small>一般模式在畫面無人時倒數。Vision、智慧和嚴格模式在主講者離開時倒數，旁人不會接手通話。主講者回到原位會取消倒數。鏡頭異常或關閉迎賓會結束通話。</small>
     <span role="status">{message}</span>
     {enabled === null && <button type="button" onClick={refresh}>重新讀取</button>}
-    {enabled !== null && (pairedDesk
-      ? <button type="button" disabled={saving} onClick={enterDesk}
+    {pairedDesk && (
+      <button type="button" disabled={saving} onClick={enterDesk}
           style={{padding:12,borderRadius:12,cursor:"pointer"}}>
           {enabled ? "確認相機與麥克風權限，登出並開啟櫃檯" : "登出並開啟櫃檯"}
         </button>
-      : <p>這台裝置未配對成櫃檯，可遠端管理開關。首次授權請在已配對的櫃檯裝置登入此頁。</p>)}
+    )}
   </>;
 }

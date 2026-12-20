@@ -23,7 +23,9 @@ export async function GET(request: NextRequest) {
       readDeskFaceAutoWakeEnabled(), readAbsenceSeconds(),
       device?.room === null ? readDeskAvatarSettings().catch(() => undefined) : undefined, readDeskMicMode(), readVisionSettings(),
     ]);
-    return reply(enabled,200,undefined,device?.room === null,seconds,avatar,micMode,vision);
+    const result = reply(enabled,200,undefined,device?.room === null,seconds,avatar,micMode,vision);
+    if (admin && device?.room) result.headers.set("X-Nubo-Room-Device", "1");
+    return result;
   }
   catch { return reply(false, 503, "無法讀取自動迎賓設定。"); }
 }
