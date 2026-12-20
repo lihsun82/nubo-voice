@@ -108,6 +108,27 @@ function summarize(points, roi, width, height) {
   return {x:minX,y:minY,width:maxX-minX,height:maxY-minY,cx:(maxX+minX)/2,cy:(maxY+minY)/2,gap:distance(13,14)/mouthWidth};
 }
 
+// Two closed 20-point rings in the MediaPipe face landmark topology.
+// Output is opt-in for local workers, never part of a call payload.
+const rim = [61,185,40,39,37,0,267,269,270,409,291,375,321,405,314,17,84,181,91,146];
+const inside = [78,191,80,81,82,13,312,311,310,415,308,324,318,402,317,14,87,178,88,95];
+function lipGeometry(points,roi,width,height) {
+  const cos=Math.cos(roi.angle),sin=Math.sin(roi.angle);
+  const mouth=[];
+  for (const i of [...rim,...inside]) {
+    const dx=(points[i*3]/256-.5)*roi.side, dy=(points[i*3+1]/256-.5)*roi.side;
+    const x=(roi.x+cos*dx-sin*dy)/width, y=(roi.y+sin*dx+cos*dy)/height;
+    if (!(x>=0 && x<=1 && y>=0 && y<=1)) return;
+    mouth.push([x,y]);
+  }
+  const dist=(a,b)=>Math.hypot((mouth[a][0]-mouth[b][0])*width,(mouth[a][1]-mouth[b][1])*height);
+  const span=dist(0,10);
+  if (span<6) return;
+  const profile=[3,4,5,6,7].map(i=>dist(20+i,40-i)/span);
+  if(profile.some(value=>value>1.25))return;
+  return {mouth,profile};
+}
+
 export async function createCpuFaceDetector() {
   // The classic worker's location is independent from the WASM asset directory.
   self.Module = {locateFile: name => new URL(name, base).href};
@@ -175,7 +196,7 @@ export async function createCpuFacePresenceDetector() {
   }
   return {
     prepareMouth,
-    async detect(bitmap, mouth = false) {
+    async detect(bitmap, mouth = false, contours = false) {
       if (mouth) void prepareMouth();
       const scale = Math.min(1, 320 / Math.max(bitmap.width, bitmap.height));
       const width = Math.max(1, Math.round(bitmap.width * scale));
@@ -206,7 +227,10 @@ export async function createCpuFacePresenceDetector() {
             const [points, presence] = await run(landmarks, prepareTensor(image,roi,256,0,255),256);
             if (presence[0] >= .4055) {
               const summary = summarize(points,roi,width,height);
-              if (summary) faces[index].gap = summary.gap;
+              if (summary) {
+                faces[index].gap = summary.gap;
+                if (contours) Object.assign(faces[index],lipGeometry(points,roi,width,height));
+              }
             }
           } catch { /* Keep presence, withhold automatic audio for this frame. */ }
         }

@@ -107,3 +107,29 @@ export async function saveDeskMicMode(mode:DeskMicMode) {
     await fs.rename(tmp,file);
   } finally { await fs.rm(tmp,{force:true}); }
 }
+
+import { isVisionSettings, type VisionSettings } from "./nubo-vision-settings.ts";
+const visionFile=()=>path.join(path.dirname(autoWakeMarker()),"nubo-desk-vision-v2.json");
+export async function readVisionSettings():Promise<VisionSettings>{
+  try {
+    const v:unknown=JSON.parse(await fs.readFile(visionFile(),"utf8"));
+    if(isVisionSettings(v))return v;
+    throw new Error("Invalid desk vision setting");
+  } catch(error) {
+    if((error as NodeJS.ErrnoException).code!=="ENOENT")throw error;
+    // This rollout is limited to the approved Jinxin service. This switch
+    // cannot turn on the camera, auto-wake, or pair or enroll a device.
+    const enabled=process.env.RAILWAY_ENVIRONMENT_ID==="31a8d07a-c5fb-466f-b3f9-fa9adeb90adb" &&
+      process.env.RAILWAY_SERVICE_ID==="9e5ce390-6b81-4d14-a90c-7cdcc7438939";
+    return {enabled,sensitivity:"normal",suppress:true};
+  }
+}
+export async function saveVisionSettings(v:VisionSettings) {
+  if(!isVisionSettings(v))throw new RangeError("Invalid desk vision setting");
+  const file=visionFile(),tmp=file+"."+randomUUID();
+  await fs.mkdir(path.dirname(file),{recursive:true});
+  try {
+    await fs.writeFile(tmp,JSON.stringify(v),{mode:0o600,flag:"wx"});
+    await fs.rename(tmp,file);
+  } finally {await fs.rm(tmp,{force:true});}
+}

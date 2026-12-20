@@ -1,0 +1,9 @@
+#vision-preview{display:grid;gap:12px;min-width:0;padding-top:14px;border-top:1px solid #30445a;font-size:14px;line-height:1.55;color:#c3d6e5}
+#vision-preview .vp-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+#vision-preview .vp-grid{display:grid;grid-template-columns:1.18fr 1fr;gap:14px;align-items:center}
+#vision-preview .vp-measures{display:grid;gap:6px;min-width:0}
+#vision-preview .vp-grid canvas{display:block;width:100%;height:auto;border-radius:12px;background:#071622}
+#vision-preview b{color:#89efd2}
+#vision-preview .vp-row button,#vision-preview select{border-radius:12px;border:1px solid #457183;min-height:44px;background:#17394a;color:#e2f7ff;padding:8px 14px;font:inherit;cursor:pointer}
+#vision-preview .vp-row button{background:#83e1ca;color:#0b2835;font-weight:700}
+@media(max-width:680px){#vision-preview .vp-grid{grid-template-columns:minmax(0,1fr)}}

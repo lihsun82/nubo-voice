@@ -33,7 +33,7 @@ export function NuboDeskMicControl({input,status}:{input:DeskMicrophone;status:G
   const style:React.CSSProperties={touchAction:"none",userSelect:"none",WebkitTouchCallout:"none",
     color:"#102b37",background:open?"#76e4c9":"#f1ddb0",border:"none",borderRadius:24,
     fontSize:15,fontWeight:700,minHeight:44,padding:"8px 18px",cursor:"pointer"};
-  return <div data-desk-mic={input.speech.mode} data-desk-status={status}
+  return <div data-desk-vision={input.speech.vision ? "2.0" : undefined} data-desk-mic={input.speech.mode} data-desk-status={status}
     style={{display:"flex",flexWrap:"wrap",gap:10,alignItems:"center",justifyContent:"center",fontSize:15,color:open?"#76e4c9":"#f3eddc"}}>
     {status==="suspended" ? <button type="button" style={style} onClick={()=>input.resume()}>{copy[5]}</button> :
       <>

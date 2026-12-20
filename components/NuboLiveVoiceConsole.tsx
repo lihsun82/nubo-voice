@@ -3,6 +3,8 @@ import { trackStaffTurn, staffTool } from "@/lib/nubo-staff-client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DeskGaze } from "@/lib/nubo-desk-gaze";
+import { VisionSpeech } from "@/lib/nubo-desk-vision";
+import type { VisionSettings } from "@/lib/nubo-vision-settings";
 import { DeskMicrophone } from "@/lib/nubo-desk-microphone";
 import { DeskSpeech, type DeskFace, type DeskMicMode, type GateStatus } from "@/lib/nubo-desk-speech";
 import { NuboDeskMicControl } from "@/components/NuboDeskMicControl";
@@ -54,6 +56,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
   const avatar = useRef<DeskAvatarFeed | null>(null);
   const preferences = useRef(deskAvatarDefaults);
   const mic = useRef<DeskMicrophone | null>(null);
+  const nextVision = useRef<VisionSettings|null>(null);
   const nextMode = useRef<DeskMicMode | null>(null);
   const [micStatus, setMicStatus] = useState<GateStatus>("waiting");
   const manualDeskEnd = useRef(false);
@@ -108,7 +111,12 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
       setError("尚未取得櫃檯收音設定，請稍後再試。");
       return;
     }
-    const guard = mode === "normal" ? null : new DeskMicrophone(new DeskSpeech(mode, faces), setMicStatus);
+    // Take a fresh settings snapshot for each desk call. A later admin edit
+    // may affect the next call, never the conversation in progress.
+    const vision = isDesk ? nextVision.current : null;
+    const speech = vision ? new VisionSpeech(faces, {mode:"vision",sensitivity:vision.sensitivity,suppress:vision.suppress})
+      : mode==="normal" ? null : new DeskSpeech(mode,faces);
+    const guard = speech ? new DeskMicrophone(speech,setMicStatus) : null;
     mic.current = guard;
     setMicStatus("waiting");
     avatar.current?.reset();
@@ -168,7 +176,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
       getNuboGuestConfigSnapshot().roomWakeEnabled && getNuboGuestConfigSnapshot().wake201;
     const stop = startLiveCall({
       deskPresence: isDesk ? deskPresence : undefined,
-      player, room, language, autoWake, deskMic: guard ?? undefined, browsing: () => browsing.current,
+      player, room, language, autoWake, deskMic: guard ?? undefined, deskVision: !!vision, browsing: () => browsing.current,
       deskInterrupt: guard ? () => {
         if(stopping)return;
         handoff.interrupt();
@@ -372,7 +380,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
   return <div data-nubo-web-call="live" data-instant-response={paired ? "2.2" : undefined} style={{ display: "contents" }}>
     {deskFaceAutoWakeEnabled && room === null && <NuboDeskFaceWake enabled presence={deskPresence} gate={deskGate} gaze={gaze}
       onSuppressed={recordDeskSuppression} manualHangups={deskHangups} preferences={preferences}
-      busy={state !== "idle" && state !== "error"} onLeave={() => active.current?.()} mic={mic} nextMode={nextMode}
+      busy={state !== "idle" && state !== "error"} onLeave={() => active.current?.()} mic={mic} nextMode={nextMode} nextVision={nextVision}
       onWake={faces => toggle(getNuboKioskLanguage().voiceLanguage, true, faces)} />}
     <NuboConciergeKiosk deskMic={state === "connected" && mic.current ? <NuboDeskMicControl input={mic.current} status={micStatus} /> : null}
       x1Live={room !== null ? {player:audio,feed:avatar} : undefined}

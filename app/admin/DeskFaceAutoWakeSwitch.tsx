@@ -2,6 +2,8 @@
 import { useEffect, useRef, useState } from "react";
 
 import { isDeskMicMode, type DeskMicMode } from "@/lib/nubo-desk-speech";
+import { isVisionSettings, type VisionSettings } from "@/lib/nubo-vision-settings";
+import Preview from "./vision/Preview";
 const url = "/api/desk-face/auto-wake";
 
 export default function DeskFaceAutoWakeSwitch() {
@@ -9,6 +11,7 @@ export default function DeskFaceAutoWakeSwitch() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("正在讀取自動迎賓開關…");
   const [pairedDesk, setPairedDesk] = useState(false);
+  const [vision,setVision]=useState<VisionSettings|null>(null);
   const [mic,setMic] = useState<DeskMicMode|null>(null);
   const [seconds, setSeconds] = useState(6);
   const serial = useRef(0);
@@ -22,7 +25,8 @@ export default function DeskFaceAutoWakeSwitch() {
       const data = await response.json();
       if (token !== serial.current) return;
       if (!response.ok || typeof data.enabled !== "boolean") throw new Error();
-      if (!isDeskMicMode(data.micMode)) throw new Error();
+      if (!isDeskMicMode(data.micMode)||!isVisionSettings(data.vision)) throw new Error();
+      setVision(data.vision);
       setMic(data.micMode);
       setPairedDesk(data.pairedDesk === true);
       setSeconds(data.absenceSeconds ?? 6);
@@ -41,7 +45,7 @@ export default function DeskFaceAutoWakeSwitch() {
     return () => { serial.current++; window.removeEventListener("focus", refresh); };
   }, []);
 
-  async function change(delay?: number, mode?:DeskMicMode) {
+  async function change(delay?: number, mode?:DeskMicMode, update?:VisionSettings) {
     if (enabled === null || writing.current) return;
     writing.current = true;
     serial.current++;
@@ -51,20 +55,24 @@ export default function DeskFaceAutoWakeSwitch() {
         method: "PUT",
         cache: "no-store",
         headers: { "Content-Type": "application/json", "x-nubo-admin-action": "1" },
-        body: JSON.stringify(mode ? {micMode:mode} : delay === undefined ? { enabled: !enabled } : { absenceSeconds: delay }),
+        body: JSON.stringify(update ? {vision:update} : mode ? {micMode:mode} : delay === undefined ? { enabled: !enabled } : { absenceSeconds: delay }),
         signal: AbortSignal.timeout(6000),
       });
       const data = await response.json();
       if (!response.ok || typeof data.enabled !== "boolean") throw new Error();
       setSeconds(data.absenceSeconds ?? 6);
       setEnabled(data.enabled);
+      if(update){
+        if(!isVisionSettings(data.vision))throw new Error();
+        setVision(data.vision);
+      }
       if (mode) {
         if (data.micMode!==mode) throw new Error();
         setMic(mode);
       }
-      setMessage(mode ? "收音模式已儲存。櫃檯約 5 秒內同步，從下一通電話生效。" : delay !== undefined ? "已儲存，櫃檯將在下次同步時套用。" : data.enabled
+      setMessage(mode || update ? "收音模式已儲存。櫃檯約 5 秒內同步，從下一通電話生效。" : delay !== undefined ? "已儲存，櫃檯將在下次同步時套用。" : data.enabled
         ? "已開啟，已授權的櫃檯首頁會在閒置時自動套用。"
-        : "已關閉；目前運作中的自動迎賓鏡頭會收到通知並停止。");
+        : "已關閉。目前運作中的自動迎賓鏡頭會收到通知並停止。");
       if (typeof BroadcastChannel === "function") {
         const channel = new BroadcastChannel("nubo-desk-face-auto-wake");
         channel.postMessage({ enabled: data.enabled });
@@ -114,9 +122,35 @@ export default function DeskFaceAutoWakeSwitch() {
       {saving ? "儲存中…" : enabled === null ? "狀態待確認" : enabled ? "迎賓權限已開啟 · 點選關閉" : "迎賓權限已關閉 · 點選開啟"}
     </button>
     <div style={{padding:16,background:"#0e1a30",borderRadius:12,display:"grid",gap:10}}>
+      {vision && enabled!==null && <>
+        <label style={{display:"flex",alignItems:"center",gap:12,flexWrap:"wrap",justifyContent:"space-between"}}>
+          <strong style={{color:"#92f5dc",fontSize:18}}>Vision 2.0 嘴型追蹤</strong>
+          <button type="button" role="switch" aria-checked={vision.enabled} aria-label="Vision 2.0 嘴型追蹤"
+            disabled={saving} onClick={()=>void change(undefined,undefined,{...vision,enabled:!vision.enabled})}
+            style={{borderRadius:22,padding:"9px 16px",minHeight:44,border:"1px solid #51808e",background:vision.enabled?"#185a50":"#243956",color:"#fff",cursor:"pointer"}}>
+            {vision.enabled?"已開啟 · 點選關閉":"已關閉 · 點選開啟"}</button>
+        </label>
+        {vision.enabled && <>
+          <div style={{display:"flex",gap:14,alignItems:"center",justifyContent:"space-between",flexWrap:"wrap"}}>
+            <label>收音靈敏度　
+              <select aria-label="收音靈敏度" style={{padding:10,fontSize:16,borderRadius:10,background:"#142d45",color:"white"}} value={vision.sensitivity} disabled={saving}
+                onChange={e=>void change(undefined,undefined,{...vision,sensitivity:e.target.value as VisionSettings["sensitivity"]})}>
+                <option value="soft">高 · 輕聲</option><option value="normal">標準</option><option value="noisy">低 · 嘈雜</option>
+              </select>
+            </label>
+            <label style={{display:"flex",gap:10,alignItems:"center",minHeight:44}}>旁人聲音抑制
+              <input type="checkbox" role="switch" style={{accentColor:"#7be3cb",width:22,height:22}} checked={vision.suppress} disabled={saving}
+                onChange={e=>void change(undefined,undefined,{...vision,suppress:e.target.checked})}/>
+            </label>
+          </div>
+          <small>比對主講者嘴型與聲音。兩人同時開口可能暫停收音，戴口罩時可按住說話。關閉 Vision 2.0 即恢復原來的收音模式。</small>
+        </>}
+        <small>{enabled?"僅套用至已配對的 Live 櫃檯，約 5 秒內同步，從下一通生效。":"智慧迎賓已關閉，設定會先保留，櫃檯不會自動啟動鏡頭。"}</small>
+        {pairedDesk && <Preview settings={vision} seconds={seconds}/>}
+      </>}
       <label style={{display:"flex",flexWrap:"wrap",gap:12,alignItems:"center"}}>
-        <strong>櫃檯收音模式</strong>
-        <select aria-label="櫃檯收音模式" value={mic??""} disabled={saving||enabled===null||!mic}
+        <strong>{vision?.enabled?"關閉 Vision 後的收音模式":"櫃檯收音模式"}</strong>
+        <select aria-label="櫃檯收音模式" value={mic??""} disabled={saving||enabled===null||!mic||vision?.enabled}
           style={{background:"#142d45",color:"white",borderRadius:10,padding:10,fontSize:16}}
           onChange={e=>{if(isDeskMicMode(e.target.value)) void change(undefined,e.target.value);}}>
           {!mic && <option value="">讀取中…</option>}
@@ -125,12 +159,12 @@ export default function DeskFaceAutoWakeSwitch() {
           <option value="strict">嚴格</option>
         </select>
       </label>
-      <span style={{color:"#a7f3e8",lineHeight:1.6}}>
+      {!vision?.enabled && <span style={{color:"#a7f3e8",lineHeight:1.6}}>
         {mic==="normal" ? "沿用原本收音，通話期間不依嘴型過濾。"
           : mic==="smart" ? "主講者的嘴型與音量同步時才傳送語音。戴口罩時可面向鏡頭按住說話。"
           : mic==="strict" ? "需連續嘴動才傳送。其他人也在動嘴時會暫停，沒有手動收音按鍵。"
           : "正在讀取設定…"}
-      </span>
+      </span>}
       <small style={{lineHeight:1.65}}>只套用於已開啟智慧迎賓的 Live 櫃檯，從下一通生效。智慧與嚴格模式在平板本機分析嘴型，音訊暫存約 0.24 秒。多人同時說話仍可能混音，口罩、側臉或光線不足可能漏收。</small>
     </div>
     <label style={{display:"flex",gap:12,alignItems:"center",flexWrap:"wrap"}}>
@@ -142,7 +176,7 @@ export default function DeskFaceAutoWakeSwitch() {
           <option key={n} value={n}>{n} 秒{n===6 ? "（預設）" : ""}</option>)}
       </select>
     </label>
-    <small>一般模式在畫面無人時倒數。智慧和嚴格模式在主講者離開時倒數，旁人不會接手通話。主講者回到原位會取消倒數。鏡頭異常或關閉迎賓會結束通話。</small>
+    <small>一般模式在畫面無人時倒數。Vision、智慧和嚴格模式在主講者離開時倒數，旁人不會接手通話。主講者回到原位會取消倒數。鏡頭異常或關閉迎賓會結束通話。</small>
     <span role="status">{message}</span>
     {enabled === null && <button type="button" onClick={refresh}>重新讀取</button>}
     {enabled !== null && (pairedDesk
