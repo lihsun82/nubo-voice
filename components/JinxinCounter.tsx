@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { bridgeName, CounterGuide, counterEvent, isStep, nextAction, type GuideView } from "@/lib/jinxin-counter";
+import { bridgeName, CounterGuide, counterEvent, nextAction, pageLabels, type GuideView } from "@/lib/jinxin-counter";
 import styles from "./JinxinCounter.module.css";
 
 type Props = {
@@ -10,19 +10,13 @@ type Props = {
   cue: (v:GuideView) => boolean | undefined;
   hangup: () => void;
   restart: () => void;
+  enableVoice?: () => void;
   error?: string;
   demo?: boolean;
   target: string;
   silent?: boolean;
   trial?: boolean;
 };
-const steps = [
-  ["standby","待機"], ["home","選擇服務"], ["walkin","現場訂房"], ["checkin","入住"],
-  ["scan","掃描入住 QR"], ["manual","手動查單"], ["order","住宿資料"], ["policy","住宿須知"],
-  ["documents","選擇證件"], ["upload","上傳證件"], ["payment","確認房費"], ["invoice","發票"],
-  ["contact","聯絡方式"], ["cardScan","領卡前掃碼"], ["cards","領取房卡"],
-  ["dispensing","出卡中"], ["complete","入住完成"], ["help","需要協助"]
-] as const;
 const none = () => null;
 
 export function JinxinCounter(props: Props) {
@@ -30,7 +24,7 @@ export function JinxinCounter(props: Props) {
   return view ? <Panel {...props} view={view}/> : null;
 }
 
-function Panel({view, guide, connected, cue, hangup, restart, play, error, demo, silent, trial, target}: Props & {view: GuideView}) {
+function Panel({view, guide, connected, cue, hangup, restart, enableVoice, play, error, demo, silent, trial, target}: Props & {view: GuideView}) {
   const panel = useRef<HTMLDialogElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const [seconds, setSeconds] = useState(180);
@@ -39,6 +33,7 @@ function Panel({view, guide, connected, cue, hangup, restart, play, error, demo,
   const [withoutVoice, setWithoutVoice] = useState(false);
   useEffect(()=>{if (!view.stopped) setWithoutVoice(false);}, [view.stopped]);
   const [pending, setPending] = useState(true);
+  const [present,setPresent]=useState(false);
   const [cueFailed, setCueFailed] = useState(false);
   const latest = useRef(cue);
   useEffect(() => { latest.current = cue; },[cue]);
@@ -50,43 +45,52 @@ function Panel({view, guide, connected, cue, hangup, restart, play, error, demo,
   useEffect(() => {
     const box = frame.current!;
     const origin = demo ? location.origin : new URL(target).origin;
-    let nonce = "";
-    let timer: number;
-    let fallback: number;
+    if(view.stopped)return;
+    let nonce="";
+    let pulse = 0, deadline = 0, retryFast=0;
+    let lastSignal = 0;
+    function transmit(type:"connect"|"disconnect"){
+      if(!nonce || !box.contentWindow)return;
+      box.contentWindow.postMessage({protocol:bridgeName,type,nonce},origin);
+    }
     function connect() {
-      clearTimeout(timer);
-      clearInterval(fallback);
-      setPending(true);
-      guide.screen(null, false);
-      nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2,"0")).join("");
-      box.contentWindow?.postMessage({protocol:bridgeName,type:"connect",nonce},origin);
-      timer = window.setTimeout(() => setPending(false), 5000);
-      // Older SCI builds cannot report steps. A trusted action inside a
-      // focused frame can still briefly activate its embedding window.
-      fallback = window.setInterval(() => {
-        if (document.activeElement === box && !document.hidden && navigator.userActivation?.isActive &&
-            !guide.read()?.synced) guide.action();
-      }, 350);
+      clearTimeout(deadline);
+      clearTimeout(retryFast);
+      clearInterval(pulse);
+      lastSignal=0;
+      setPending(true);setPresent(false);setCueFailed(false);
+      guide.screen(null,false);
+      nonce=Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,"0")).join("");
+      const request=()=>{if(guide.active() && !document.hidden)transmit("connect");};
+      request();
+      retryFast=window.setTimeout(()=>{if(!lastSignal)request();},450);
+      deadline=window.setTimeout(()=>setPending(false),6000);
+      pulse=window.setInterval(()=>{
+        if(!guide.active() || document.hidden)return;
+        if(lastSignal && Date.now()-lastSignal>10500) {
+          lastSignal=0;setPresent(false);setPending(false);guide.screen(null,false);
+        }
+        request();
+      },3000);
     }
     function receive(e:MessageEvent) {
-      const msg = counterEvent(e, box.contentWindow, origin, nonce);
-      if (!msg || document.hidden) return;
-      if (msg === "action") { guide.action(); return; }
-      clearTimeout(timer);
-      clearInterval(fallback);
-      setPending(false);
-      guide.screen(msg);
+      const msg=counterEvent(e,box.contentWindow,origin,nonce);
+      if(!msg || document.hidden || !guide.active())return;
+      if(msg==="action"){guide.action();return;}
+      if(msg==="present"){setPresent(true);return;}
+      lastSignal=Date.now();clearTimeout(deadline);clearTimeout(retryFast);
+      setPending(false);setPresent(true);guide.screen(msg);
     }
-    window.addEventListener("message", receive);
-    box.addEventListener("load", connect);
+    window.addEventListener("message",receive);
+    box.addEventListener("load",connect);
     connect();
-    return () => {
-      window.removeEventListener("message", receive);
-      box.removeEventListener("load", connect);
-      clearTimeout(timer);
-      clearInterval(fallback);
+    return ()=>{
+      window.removeEventListener("message",receive);
+      box.removeEventListener("load",connect);
+      clearTimeout(deadline);clearTimeout(retryFast);clearInterval(pulse);
+      transmit("disconnect");
     };
-  }, [guide, demo, retry, target]);
+  },[guide,demo,retry,target,view.stopped]);
   useEffect(() => {
     const tick = () => setSeconds(Math.ceil(guide.remaining()/1000));
     tick();
@@ -94,12 +98,12 @@ function Panel({view, guide, connected, cue, hangup, restart, play, error, demo,
     return () => clearInterval(id);
   }, [guide, view.stopped]);
   useEffect(() => {
-    if (!connected || silent || view.stopped || (!view.step && pending)) return;
+    if (!connected || silent || view.stopped || !view.synced || !view.step || pending) return;
     // Let rapidly changing screens settle. The speech channel accepts only
     // the current allowlisted action and coalesces duplicates.
     const timer = window.setTimeout(() => {
       if (guide.active() && guide.read() === view) setCueFailed(!latest.current(view));
-    },400);
+    },350);
     return () => clearTimeout(timer);
   },[guide, view, connected, pending, again, silent]);
 
@@ -120,6 +124,7 @@ function Panel({view, guide, connected, cue, hangup, restart, play, error, demo,
       <span role="status" className={styles.state} data-live={connected && !view.stopped && !silent}>{label}</span>
       {(trial || idle) && !view.stopped && <span className={styles.time} data-warn={idle}>閒置剩 {seconds} 秒</span>}
       <span className={styles.space}/>
+      {enableVoice && !view.stopped && view.synced && <button onClick={enableVoice}>啟動語音引導</button>}
       {play && !view.stopped && <button onClick={play}>開啟聲音</button>}
       {view.stopped && withoutVoice && <button onClick={restart}>啟動語音</button>}
       {!view.stopped && !silent && <button onClick={hangup}>關閉收音</button>}
@@ -130,30 +135,23 @@ function Panel({view, guide, connected, cue, hangup, restart, play, error, demo,
         allow="microphone 'none'; camera 'none'; geolocation 'none'"
         src={demo ? "/desk-guide/demo" : target}/>
       {view.stopped && !withoutVoice && <div className={styles.cover}>
-        <strong>{error || (silent?"模擬操作已暫停":"已停止收音")}</strong>
+        <strong>{error || (silent?"畫面測試已暫停":"已停止收音")}</strong>
         <p>操作進度以自助機為準。請勿重複付款或領卡。</p>
-        <button onClick={restart}>{silent?"繼續模擬操作":"繼續語音引導"}</button>
+        <button onClick={restart}>{silent?"繼續畫面測試":"繼續語音引導"}</button>
         {!silent && <button onClick={()=>setWithoutVoice(true)}>只操作自助機</button>}
         <button onClick={exit}>返回 NUBO</button>
       </div>}
     </div>
     {!view.stopped && <footer className={styles.controls}>
       <div className={styles.cue} aria-live="polite">
-        <b>{view.synced ? "操作提示" : pending ? "正在連接自助機" : "未同步畫面 · 可選目前步驟"}</b>
-        <span>{nextAction(view)}</span>
+        <b data-ok={view.synced && view.step!=="other"}>{view.synced && view.step ? (view.step==="other" ? "已連線 · 待辨識" : "已同步 · "+pageLabels[view.step]) : pending ? "正在連接自助機" : present ? "已連線 · 等待機台就緒" : "未同步 · 自動引導暫停"}</b>
+        <span>{view.synced ? nextAction(view) : pending ? "等待自助機回報目前步驟…" : present ? "機台尚未顯示可辨識的步驟。請確認畫面已完成載入。" : "請確認館內網路與測試元件。連線恢復後會自動同步。"}</span>
         {cueFailed && <small>語音提示暫無法播放，請參考文字或直接詢問。</small>}
       </div>
       {!view.synced && !pending && <>
-        <select aria-label="我目前看到的畫面" value={view.step ?? ""} onChange={e=>{
-          const step=e.currentTarget.value;
-          if(isStep(step)) {guide.action(); guide.screen(step,false);}
-        }}>
-          <option value="" disabled>選擇目前步驟</option>
-          {steps.map(([value, label])=><option key={value} value={value}>{label}</option>)}
-        </select>
-        <button onClick={()=>{if(confirm("只在畫面空白且尚未操作時重載。確定要重新開啟自助機？"))setRetry(x=>x+1)}}>畫面空白</button>
+        <button onClick={()=>{if(confirm("只在畫面空白且尚未操作時重載。確定要重新開啟自助機？"))setRetry(x=>x+1)}}>重新載入</button>
       </>}
-      {connected && !silent && <button onClick={()=>setAgain(x=>x+1)}>再說一次</button>}
+      {connected && view.synced && !silent && <button onClick={()=>setAgain(x=>x+1)}>再說一次</button>}
     </footer>}
   </dialog>;
 }

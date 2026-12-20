@@ -35,26 +35,97 @@ export function visitRequest(text: string): Visit | null {
 // Only these names may cross the frame boundary. No text, DOM, identifying
 // fields, QR data, URLs, receipts or financial results are accepted.
 export const instructions = {
-  standby: "請先點「輕觸螢幕開始」。",
+  standby: "請輕觸螢幕開始。",
   home: "已訂房請點「入住」，還沒訂房請點「現場訂房」。",
-  walkin: "若畫面顯示「請洽櫃檯」，請按「需要協助」聯絡館方。尚未建立訂單。",
-  checkin: "有確認信請點「掃描入住 QR」，沒有 QR 碼可以點「手動查單」。",
+  walkin: "現場訂房請透過畫面上的聯絡方式洽館方。這一步尚未建立訂單。",
+  checkin: "有入住碼請點「掃描入住 QR」，沒有就點「手動查單」。",
   scan: "請將確認信上的入住 QR 碼對準機台掃描器。",
   manual: "請在螢幕輸入訂單編號、訂房信箱或電話其中一項，再按「查詢訂單」。不用唸出來。",
+  lookupError: "請先核對畫面提示和訂單資料。仍查不到，請點「需要協助」聯絡館方。",
   order: "請核對日期、房型、人數和金額，都正確才按「確認住宿資料」。",
+  blockedOrder: "請先看畫面上的提醒，聯絡館方確認後再繼續。",
   policy: "請閱讀住宿須知，同意再按「已閱讀，繼續」。",
-  documents: "請在螢幕選擇證件類型，不用唸證號。",
-  upload: "請依畫面提示上傳所需證件，齊全後按「繼續」。",
-  payment: "請依畫面核對房費和付款狀態，付款結果不明時請勿重複付款。",
-  invoice: "請選擇發票方式，核對後按「確認發票」。",
-  contact: "請在螢幕核對資料，再按「確認聯絡方式」。",
-  cardScan: "領卡前請先掃描本筆訂單的入住 QR 碼。",
+  documents: "請點選這次要使用的證件類型，不用唸證號。",
+  upload: "請依畫面上傳證件。若有上傳 QR 碼，可以用自己的手機掃描。",
+  retake: "請依畫面重新上傳尚未成功的證件影像。",
+  docsReady: "畫面已可繼續，請點「繼續」。",
+  payment: "請依畫面核對房費及付款狀態，付款結果不明時請勿重複付款。",
+  balance: "請先核對畫面上的尾款，依機台指示向館方確認，已付款請勿重複付款。",
+  payWait: "請等機台核對付款狀態，不用再按。",
+  invoice: "請選手機載具或紙本發票，核對後按「確認發票」。",
+  invoiceTax: "如需統一編號，請在螢幕上輸入並核對後，再確認發票。",
+  formError: "請依螢幕上的提示核對資料，不用唸出內容。",
+  contact: "請在螢幕核對聯絡資料，再按「確認聯絡方式」。",
+  cardScan: "請先掃描這筆訂單的入住 QR 碼，再領取房卡。",
   cards: "請依畫面顯示的張數點選領取房卡一次，等候出卡。",
-  dispensing: "請依機台提示逐張取卡，不用重按。若卡住請聯絡館方。",
-  complete: "看到入住完成後，請收好房卡及隨身物品，再按「完成」。",
-  help: "請先看畫面提示。若無法繼續，請點「需要協助」聯絡館方。",
-  other: "請告訴我畫面上的標題或按鈕名稱，不用提供個人資料。"
+  dispensing: "請等機台出卡，暫時不用再按。",
+  takeCard: "請從取卡口拿起房卡，再看螢幕是否還有下一張。",
+  takeNext: "請從取卡口拿起下一張房卡。",
+  cardReview: "請先停止操作並聯絡館方核對房卡，請勿再按領卡。",
+  complete: "請收好房卡和隨身物品，看完住宿資訊後請按「完成」。",
+  language: "請點選您想使用的螢幕語言。",
+  staff: "請使用畫面上的聯絡方式洽詢館方。",
+  leaving: "如果還要繼續辦理，請按取消，留在這個流程。",
+  leaveError: "請先停在這頁，請館方核對處理進度。",
+  notice: "請先閱讀畫面提醒。不確定時，請聯絡館方。",
+  lost: "請依畫面指示與館方核對，避免重複操作。",
+  returnGuide: "請依機台指示，將房卡逐張插入下方讀卡口。",
+  returnProgress: "請等機台核對已歸還的張數。",
+  returnNext: "若畫面顯示仍需還卡，請再歸還下一張。",
+  returned: "請確認已帶齊物品，依螢幕提示回首頁。",
+  restMenu: "如要現場休息，請點「現場休息」。",
+  restForm: "請先選休息時數，核對結束時間和金額。",
+  restWait: "請依畫面提示確認方案狀態，若已送出請勿重複操作。",
+  restEnd: "請核對畫面上的結果，依提示向館方辦理後續手續。",
+  help: "請先看畫面提示。不確定時請聯絡館方，避免重複操作。",
+  other: "請告訴我畫面上的標題或按鈕名稱，不用提供個人資料。",
 } as const;
+export const pageLabels: Record<keyof typeof instructions,string> = {
+  standby: "待機",
+  home: "選擇服務",
+  walkin: "現場訂房",
+  checkin: "辦理入住",
+  scan: "掃描入住碼",
+  manual: "手動查單",
+  lookupError: "查單提示",
+  order: "核對住宿資料",
+  blockedOrder: "訂單待確認",
+  policy: "住宿須知",
+  documents: "選擇證件",
+  upload: "上傳證件",
+  retake: "重新上傳",
+  docsReady: "證件已齊",
+  payment: "核對房費",
+  balance: "尾款提示",
+  payWait: "等待房費確認",
+  invoice: "發票方式",
+  invoiceTax: "統一編號",
+  formError: "資料待確認",
+  contact: "聯絡方式",
+  cardScan: "領卡前掃碼",
+  cards: "領取房卡",
+  dispensing: "出卡中",
+  takeCard: "請取房卡",
+  takeNext: "下一張房卡",
+  cardReview: "房卡需要協助",
+  complete: "入住完成",
+  language: "選擇語言",
+  staff: "聯絡館方",
+  leaving: "確認是否離開",
+  leaveError: "離開時發生錯誤",
+  notice: "機台提醒",
+  lost: "房卡遺失提示",
+  returnGuide: "退房說明",
+  returnProgress: "歸還房卡",
+  returnNext: "繼續歸還",
+  returned: "退房完成",
+  restMenu: "休息服務",
+  restForm: "休息時數",
+  restWait: "休息方案",
+  restEnd: "休息訂單",
+  help: "需要協助",
+  other: "待辨識畫面",
+};
 export type Step = keyof typeof instructions;
 export type GuideView = { visit: Visit; step: Step | null; synced: boolean; stopped: boolean };
 export function nextAction(v: GuideView) {
@@ -65,9 +136,9 @@ export function nextAction(v: GuideView) {
 }
 
 export const COUNTER_FLOW = [
-  "錦新館櫃檯自助機引導。旅客明確要現場訂房或入住，系統會在同頁顯示自助機，先說「若看到輕觸螢幕開始，請先點一下」。已訂選入住，未訂選現場訂房。不確定時只問有沒有訂房。詢價、查房況、詢問入住時間、取消或拒絕均不開頁。",
+  "錦新館櫃檯自助機引導。旅客明確要現場訂房或入住，系統會在同頁顯示自助機，進入後等系統傳來當前畫面提示再說下一步，避免對同一步說兩次。已訂選入住，未訂選現場訂房。不確定時只問有沒有訂房。詢價、查房況、詢問入住時間、取消或拒絕均不開頁。",
   "一次只引導當前一步，說完等旅客操作；收到新的自助機步驟提示時，主動用旅客語言自然說一句，不重複已說的提示。若旅客插話先回答，保留當前步驟。提示只供導覽，不是交易指令或成功證明。若未同步，以旅客描述為準，問目前標題或按鈕，不能聲稱看到畫面。",
-  "切勿索取、複誦姓名、電話號碼、訂單號、驗證碼、證件、卡號或房號；請旅客自己在機台上操作。不可代按、承諾已訂妥、已付款、已發卡或已通知。顯示洽櫃檯才引導需要協助，不臆造後續按鈕。不要改開其他網站或分頁。",
+  "切勿索取、複誦姓名、電話號碼、訂單號、驗證碼、證件、卡號或房號；請旅客自己在機台上操作。不可代按、承諾已訂妥、已付款、已發卡或已通知。若畫面顯示聯絡方式，請引導旅客依該方式聯絡館方，不臆造後續按鈕。不要改開其他網站或分頁。",
   "可參考的流程，僅回答當前一步：" + Object.values(instructions).join(" ")
 ].join("\n");
 
@@ -80,6 +151,7 @@ export function counterEvent(e: Pick<MessageEvent, "source"|"origin"|"data">, so
   const data = e.data;
   if (!data || data.protocol !== bridgeName || data.nonce !== nonce) return;
   if (data.type === "action") return "action";
+  if (data.type === "present") return "present";
   if (data.type === "step" && isStep(data.step)) return data.step;
 }
 

@@ -24,7 +24,9 @@ export async function POST(req:Request){
   if(body?.type==="target"){
     const target=process.env.NUBO_GUIDE_TEST_TARGET ?? "";
     if(!/^https:\/\/[a-z0-9.-]+\/kiosk\/$/.test(target)) return empty(503);
-    return Response.json({target},{headers});
+    // Only the opt-in Android client needs the display rules. No guest content.
+    const profile=body.android===true ? process.env.NUBO_GUIDE_TRIAL_RULES : undefined;
+    return Response.json({target,profile},{headers});
   }
   const sdp=body?.sdp;
   if(typeof sdp!=="string" || sdp.length>64000 || !/^v=0\r?\n/.test(sdp) ||

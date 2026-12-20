@@ -27,6 +27,9 @@
 .controls {background:#edf5f1; border-top:1px solid #d8e4df; color:#16433c}
 .cue {display:flex; align-items:baseline; flex-wrap:wrap; column-gap:14px; flex:1 1 300px}
 .cue b {font-size:.89em; color:#326f60}
+.cue b[data-ok=true]{color:#14533a;display:flex;align-items:center;gap:7px}
+.cue b[data-ok=true]::before{content:"";width:9px;height:9px;border-radius:50%;background:#258150}
+.cue b[data-ok=false]{color:#88431e}
 .cue span {font-size:clamp(16px,1.45vw,22px); font-weight:600}
 .cue small {color:#965021}
 .controls button,.controls select {background:#fff; border-color:#95b6ac; color:#103932}

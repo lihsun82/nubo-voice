@@ -6,6 +6,22 @@ import {createLiveFarewellGate} from "@/lib/nubo-live-farewell";
 import {JinxinCounter} from "@/components/JinxinCounter";
 import css from "./Trial.module.css";
 
+type Pilot = {
+  postMessage: (data:string) => void;
+  onmessage: null | ((e:MessageEvent) => void);
+};
+const pilot = () => (window as Window & {NuboPageSyncPilot?:Pilot}).NuboPageSyncPilot;
+async function linkMobile(native:Pilot,target:string,profile?:string){
+  if(!profile)throw Error("setup");
+  return new Promise<void>((resolve,reject)=>{
+    const id=setTimeout(()=>{native.onmessage=null;reject(Error("setup"));},4000);
+    native.onmessage=e=>{
+      clearTimeout(id);native.onmessage=null;
+      if(e.data==="ready")resolve();else reject(Error("setup"));
+    };
+    native.postMessage(JSON.stringify({target,profile}));
+  });
+}
 export default function Trial(){
   const [guide] = useState(() => new CounterGuide());
   const [state,setState] = useState<"idle"|"connecting"|"live"|"closing">("idle");
@@ -15,17 +31,20 @@ export default function Trial(){
   const [target,setTarget] = useState("");
   const [checking,setChecking] = useState(false);
   async function selectCounter(){
+    if(checking || state!=="idle" || !secret.current)return;
     setChecking(true);setError("");
+    const native=pilot();
     try {
       const res=await fetch("/desk-guide/session",{method:"POST",redirect:"error",cache:"no-store",
         credentials:"omit",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(6000),
         headers:{"Content-Type":"application/json","X-Nubo-Web-App":"1","X-Nubo-Desk-Trial":secret.current},
-        body:JSON.stringify({type:"target"})});
+        body:JSON.stringify({type:"target",android:!!native})});
       if(!res.ok)throw Error();
       const config=await res.json();
       if(typeof config.target!=="string" || new URL(config.target).protocol!=="https:") throw Error();
+      if(native)await linkMobile(native,config.target,config.profile);
       if(!call.current && !guide.read()){ setTarget(config.target);setDemo(false); }
-    } catch {setError("暫時無法取得機台網址，請確認測試連結。");}
+    } catch (e) {setError(e instanceof Error && e.message==="setup" ? "同步元件未就緒。請檢查測試 App 版本與日期。" : "暫時無法取得機台網址，請確認測試連結。");}
     finally{setChecking(false);}
   }
   const [silent,setSilent] = useState(false);
@@ -98,13 +117,13 @@ export default function Trial(){
   }
   function play(){void player.current?.play().then(()=>setBlocked(false)).catch(()=>setBlocked(true));}
   function walkthrough(){
-    if(call.current || !demo || checking)return;
+    if(call.current || (!demo && (!target || !secret.current)) || checking)return;
     setSilent(true);setError("");guide.start("choose");
   }
   const busy=state==="connecting"||state==="closing";
   return <main className={css.wrap}>
     <section className={css.sheet}>
-      <header><span>AINUBO　 /　錦新館</span><span>獨立測試</span></header>
+      <header><span>AINUBO　 /　錦新館</span><span>逐頁同步測試　1.1</span></header>
       <h1>自助櫃檯語音引導</h1>
       <p>啟動後試說「我要辦理入住」或「我要訂房」。每次操作或說話後，閒置時間會重新計算。</p>
       <div className={css.tabs} role="group" aria-label="選擇測試畫面">
@@ -112,14 +131,15 @@ export default function Trial(){
         <button disabled={state!=="idle" || !access || checking} aria-pressed={!demo} onClick={selectCounter}>錦新館原網址</button>
       </div>
       {demo ? <p className={css.note}>使用示範資料，無實際訂單、付款、製卡或客務通知。</p>
-        : <p className={css.warn}>即將顯示實際機台。只在館內測試首頁與導引，請勿輸入個資、送單、付款或領卡。</p>}
+        : <><p className={css.note}>請使用測試 App 或已安裝同步元件的電腦。可先按「只測畫面同步」，換頁時確認下方顯示「已同步」和正確步驟。</p>
+          <p className={css.warn}>連到真實機台。只測導引，不輸入個資、不送單、不付款、不領卡。</p></>}
       <div className={css.actions}>
         {state==="live" ? <button className={css.primary} onClick={stop}>結束語音</button>
           : <button className={css.primary} disabled={!access||busy||checking} onClick={()=>start()}>
             {state==="connecting"?"連線中…":state==="closing"?"正在關閉…":"啟動 NUBO 語音"}</button>}
         {state==="connecting" && <button onClick={stop}>取消</button>}
         {blocked && <button onClick={play}>開啟聲音</button>}
-        {demo && state==="idle" && <button disabled={checking} onClick={walkthrough}>只看操作畫面</button>}
+        {state==="idle" && <button disabled={checking} onClick={walkthrough}>{demo?"只看操作畫面":"只測畫面同步"}</button>}
       </div>
       {access && <div className={css.links}>
         <button disabled={busy||checking} onClick={()=>start("checkin")}>我要辦理入住</button>
@@ -131,6 +151,7 @@ export default function Trial(){
     <audio ref={player} hidden autoPlay/>
     <JinxinCounter guide={guide} target={target} demo={demo} silent={silent} trial connected={state==="live"} error={error}
       play={blocked?play:undefined} hangup={stop} cue={v=>call.current?.guideStep(v)}
+      enableVoice={access && silent && !busy ? ()=>start(guide.read()?.visit ?? "choose") : undefined}
       restart={()=>silent ? walkthrough() : start(guide.read()?.visit ?? "choose")}/>
   </main>;
 }
