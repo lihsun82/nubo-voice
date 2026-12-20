@@ -61,6 +61,9 @@ public final class TrialActivity extends Activity {
     t.setPadding(0,dp(7),0,dp(7));t.setLineSpacing(dp(3),1);return t;
   }
   private boolean expired(){return System.currentTimeMillis() >= EXPIRES;}
+  private static boolean voiceOrigin(Uri uri) {
+    return uri!=null && (VOICE.equals(uri.toString()) || (VOICE+"/").equals(uri.toString()));
+  }
   private static boolean trusted(String url){
     return url!=null && (url.equals(ENTRY) || (url.startsWith(ENTRY+"#") && url.substring(ENTRY.length()+1).matches("[a-f0-9]{48}")));
   }
@@ -141,7 +144,7 @@ public final class TrialActivity extends Activity {
     });
     WebViewCompat.addWebMessageListener(view,"NuboPageSyncPilot",Collections.singleton(VOICE),
       (web, msg, origin, main, reply)->{
-        if(!main || !VOICE.equals(origin.toString()) || !trusted(web.getUrl()) || expired()) {reply.postMessage("denied");return;}
+        if(!main || !voiceOrigin(origin) || !trusted(web.getUrl()) || expired()) {reply.postMessage("denied");return;}
         try{
           String input=msg.getData();
           if(input==null || input.length()>9000)throw new IllegalArgumentException();
@@ -169,7 +172,7 @@ public final class TrialActivity extends Activity {
     root.postDelayed(()->{if(!isFinishing() && view!=null){release();finish();}},Math.max(1,EXPIRES-System.currentTimeMillis()));
   }
   private boolean canRecord(PermissionRequest req){
-    return view!=null && trusted(view.getUrl()) && !expired() && VOICE.equals(req.getOrigin().toString())
+    return view!=null && trusted(view.getUrl()) && !expired() && voiceOrigin(req.getOrigin())
       && req.getResources().length==1 && PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(req.getResources()[0]);
   }
   private void grantMic(PermissionRequest req){
