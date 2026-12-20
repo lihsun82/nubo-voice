@@ -16,7 +16,7 @@ type State="local"|"request"|"init"|"idle"|"camera"|"dial"|"call"|"closing"|"sta
 type Turn="ready"|"listening"|"pause"|"waiting";
 type Lab={listen:()=>void;back:()=>void;arm:()=>void;call:()=>void;standby:()=>void;end:()=>void;play:()=>void};
 export default function Talk({vision=false,localOnly=false}:{vision?:boolean;localOnly?:boolean}){
-  const [monitor]=useState(()=>new Monitor());
+  const [monitor]=useState(()=>new Monitor({beams:vision && localOnly}));
   const [info,setInfo]=useState(idle);
   const [prefs,setPrefs]=useState<Tuning>({...defaults});
   const settings=useRef<Tuning>({...defaults});
@@ -347,7 +347,7 @@ export default function Talk({vision=false,localOnly=false}:{vision?:boolean;loc
     const stage=state==="init"?error?"無法開啟":"準備中":!camera?"鏡頭已關閉":local?"本機試收音":state==="request"?"請允許麥克風":
       connected?talking?"NUBO 回覆中":"語音已接通":state==="dial"?"連線中":state==="standby"?"等候下一位":state==="closing"?"結束通話中":found?"已偵測到人臉":"鏡頭已啟動";
     const hint=error||(localOnly?(
-      !camera?"開啟前鏡頭後，按「校正正視」並看著鏡頭約兩秒。":
+      !camera?"開啟鏡頭就能看見雙眼光束。按「校正正視」後看鏡頭約兩秒，再試著看左右兩側。":
       local?"試著邊說話邊移開視線，觀察下方的收音波形。":
       !monitor.tracker.enabled?"視線顯示已關閉，仍可測試嘴型與收音。":
       info.look.busy?"保持頭部穩定，請一直看著鏡頭。":
@@ -366,7 +366,7 @@ export default function Talk({vision=false,localOnly=false}:{vision?:boolean;loc
       <div className="vl-wrap">
         <header className="vl-head">
           <div className="vl-word"><svg width="29" height="29" viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M3 11V7a4 4 0 0 1 4-4h4m10 0h4a4 4 0 0 1 4 4v4m0 10v4a4 4 0 0 1-4 4h-4m-10 0H7a4 4 0 0 1-4-4v-4M9 14v4m5-9v14m5-11v8m5-6v4" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"/></svg>
-          <h1>NUBO <span>Vision 2.1</span></h1></div>
+          <h1>NUBO <span>Vision {localOnly?"2.1.1":"2.1"}</span></h1></div>
           <span className="vl-tag">{localOnly?"櫃檯本機測試":"櫃檯測試版"}</span>
         </header>
         <div className="vl-grid">
@@ -388,7 +388,7 @@ export default function Talk({vision=false,localOnly=false}:{vision?:boolean;loc
             <section className="vl-card vl-look" aria-label="訪客視線">
               <div className="vl-row">
                 <h2>視線方向</h2>
-                <label>顯示估計<input type="checkbox" role="switch" checked={show}
+                <label>{localOnly?"雙眼雷射":"顯示估計"}<input type="checkbox" role="switch" checked={show}
                   onChange={e=>monitor.toggleEyes(e.target.checked)}/></label>
               </div>
               {show&&<>
@@ -403,7 +403,9 @@ export default function Talk({vision=false,localOnly=false}:{vision?:boolean;loc
                   <button disabled={!camera||!look.ready||look.busy}
                     onClick={()=>monitor.tracker.calibrate(performance.now())}>{look.calibrated?"重新校正":"校正正視"}</button>
                 </div>
-                <p className="vl-note">方向以鏡像畫面為準，黃線只示意偏移方向。視線不控制收音、迎賓或掛斷。</p>
+                <p className="vl-note">{localOnly?
+                  "正視時藍光指向鏡頭圖示，偏看時金光跟著視線移動。光束只示意方向，不代表實際注視點，也不影響收音。":
+                  "方向以鏡像畫面為準，黃線只示意偏移方向。視線不控制收音、迎賓或掛斷。"}</p>
               </>}
             </section>
             <section className="vl-card vl-action">

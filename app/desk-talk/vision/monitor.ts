@@ -1,4 +1,5 @@
 import {LookTracker,quiet,type EyeSignal,type Point,type Reading} from "./look.ts";
+import {drawBeams} from "./beams.ts";
 import type {Tracked, VisionSpeech} from "./speaker.ts";
 import type {DeskMicrophone} from "../../../lib/nubo-desk-microphone.ts";
 
@@ -32,6 +33,8 @@ function lip(ctx:CanvasRenderingContext2D,points:[number,number][],size:number,g
 
 export class Monitor {
   readonly tracker=new LookTracker();
+  private readonly beams:boolean;
+  constructor({beams=false}={}){this.beams=beams}
   overlay:HTMLCanvasElement|null=null;
   private eyeAt=-Infinity;
   view:HTMLCanvasElement|null=null;
@@ -133,7 +136,11 @@ export class Monitor {
     clear(this.overlay);
     const look=this.info.look=this.tracker.observe(captured,faces.length,primary,eyes);
     const layer=this.overlay?.getContext("2d");
-    if(layer && eyes && look.vector) drawLook(layer,eyes.centres.map(project),look);
+    if(layer && eyes && look.vector){
+      const origins=eyes.centres.map(project);
+      if(this.beams)drawBeams(layer,origins,look);
+      else drawLook(layer,origins,look);
+    }
     this.history.push(now);this.history=this.history.filter(t=>now-t<1000);
     this.info.faces=faces.length;this.info.fps=this.history.length;
     this.refresh(now);
