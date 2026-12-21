@@ -14,7 +14,40 @@ const queries = new Set([
   "pms_group_inquiry","get_current_time",
 ]);
 
+// Some replies announce a search before the first tool event. The hint affects
+// the portrait only. It cannot start a request or confirm any hotel inventory.
+const promiseOfLookup = /(?:正[在於]?|還在|仍在|幫[您你]|為[您你]|讓我|我來|我先|馬上|稍等.{0,5}我)(?:為[您你]|幫[您你]|再|先|來|繼續|立即|馬上|在){0,4}(?:查詢|查找|查一下|查看|查核|查證|確認|搜尋|查空房|查房|找一下)|(?:確認|查詢|搜尋|查找)中|(?:i(?:'m| am|'ll)|let me|still) (?:just |still |double[ -]?)?(?:check(?:ing)?|look(?:ing)? (?:up|into)|search(?:ing)?)\b|(?:確認|検索|お調べ)(?:中|して|いたし|します)|확인 중|đang (?:kiểm tra|tìm kiếm)/iu;
+const resolved = /(?:查詢|搜尋|確認|查找)(?:成功|失敗|不到|不了|完成|結果|到|好了|過了)|(?:無法|不能|沒辦法|不需要)(?:幫[您你])?(?:查|確認|搜尋)|已(?:經)?(?:為[您你]|幫[您你])?(?:查|確認|找到)|(?:找到|查到|查不到|沒有空房|已客滿)|\b(?:i found|i checked|unavailable|couldn.t find|can.t check)\b/iu;
 export class DeskLipClock {
+  // Opt in on the desk. Paired X1 rooms keep their original four-second shot.
+  private desk: boolean;
+  constructor(desk = false) { this.desk = desk; }
+  private hintUntil = -Infinity;
+  private briefUntil = -Infinity;
+  private words = "";
+  private matchedHint = false;
+  private lastTool = -Infinity;
+  private checkFrame = false;
+  private hint(text:string, now:number) {
+    const fresh = now - this.lastCaption > 1400;
+    if (fresh) {
+      this.words = "";
+      this.matchedHint = false;
+      // A new response starts after the introductory phrase.
+      this.hintUntil = -Infinity;
+    }
+    this.words = (this.words + text).slice(-110);
+    const phrase = this.words.replace(/[\s，、]/gu,"");
+    if (resolved.test(phrase) || resolved.test(this.words)) {
+      this.hintUntil = this.briefUntil = -Infinity;
+      this.matchedHint = true;
+    } else if (!this.pending && !this.matchedHint && now - this.lastTool > 1200 &&
+               (promiseOfLookup.test(phrase) || promiseOfLookup.test(this.words))) {
+      this.hintUntil = now + 16000;
+      this.matchedHint = true;
+    }
+  }
+
   private lookups = new Map<symbol,number>();
   private showLaptop = false;
   private laptopUntil = -Infinity;
@@ -25,6 +58,21 @@ export class DeskLipClock {
   // guest cannot re-open the desk shot after a hangup or interruption.
   beginLookup(name: string, now = performance.now()) {
     if (!queries.has(name)) return;
+    if (this.desk) {
+      // A real request supersedes any spoken hint. Each disposer owns one
+      // request, including across guest changes and overlapping calls.
+      this.hintUntil = -Infinity;
+      this.matchedHint = true;
+      const key = Symbol();
+      this.lookups.set(key,now);
+      this.lastTool = now;
+      return (ended = performance.now()) => {
+        if (!this.lookups.delete(key)) return;
+        this.lastTool = ended;
+        // Let a cache hit be visible briefly, but make way for actual speech.
+        if (!this.pending && ended - now < 800) this.briefUntil = now + 800;
+      };
+    }
     // One uninterrupted shot per search. Parallel tool calls share the
     // current four seconds. Completion only updates the network status.
     if (!this.pending && now >= this.laptopUntil) this.showLaptop = true;
@@ -35,6 +83,9 @@ export class DeskLipClock {
 
   private clearLookup() {
     this.lookups.clear();
+    this.words = "";
+    this.matchedHint = this.checkFrame = false;
+    this.hintUntil = this.briefUntil = this.lastTool = -Infinity;
     this.showLaptop = false;
     this.laptopUntil = -Infinity;
   }
@@ -69,6 +120,7 @@ export class DeskLipClock {
 
   caption(text: string, from: number | undefined, to: number | undefined, now: number) {
     if (!text || text.length > 512) return;
+    if (this.desk) this.hint(text, now);
     if (now - this.lastCaption > 1700 && now - this.lastAudio > 550) {
       this.queue.length = 0;
       this.offset = null;
@@ -117,12 +169,21 @@ export class DeskLipClock {
     if (!laptop) this.laptopUntil = -Infinity;
     else if (this.showLaptop) this.laptopUntil = now + LAPTOP_MS;
     this.showLaptop = false;
-    const checking = now < this.laptopUntil;
+    const audible = playable && now-this.lastAudio < 300;
+    if (this.desk && audible) {
+      // Stop the visual fallback when a reply follows a real silence.
+      if (this.checkFrame && now-this.lastCaption > 1150) this.hintUntil = -Infinity;
+      this.briefUntil = -Infinity;
+    }
+    const checking = this.desk
+      ? laptop && !audible && (this.pending || now < this.hintUntil || now < this.briefUntil)
+      : now < this.laptopUntil;
+    this.checkFrame = checking;
     const pose: V5Pose = {
       mode: checking ? "check" : playable && now-this.lastAudio < 300 ? (this.greeting ? "smile" : "speak") : "listen",
       // A delayed first draw may finish its four seconds. A cancellation
       // clears the grant immediately, even if the network result is late.
-      laptopMs: Number.isFinite(this.laptopUntil) ? LAPTOP_MS : 0,
+      laptopMs: !this.desk && Number.isFinite(this.laptopUntil) ? LAPTOP_MS : 0,
       level, text:"", elapsed:0, duration:0, id:0,
     };
     const head = this.queue[0];

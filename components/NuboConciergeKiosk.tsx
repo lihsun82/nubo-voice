@@ -140,6 +140,10 @@ const COPY = {
   controls: string[]; close: string; contact: string; qr: string;
 }>;
 
+const LOOKUP_LABEL = {
+  zh:"正在查詢資料…", en:"Checking details…", ja:"情報を確認しています…",
+  ko:"정보를 확인하고 있습니다…", vi:"Đang tra cứu thông tin…",
+};
 const PHASE_INDEX: Record<NuboVoicePhase, number> = {
   idle: 0, connecting: 1, listening: 2, thinking: 3, speaking: 4, error: 5,
 };
@@ -275,7 +279,8 @@ export function NuboConciergeKiosk({
   const phase = checking && (state === "idle" || (state === "connected" && voicePhase !== "speaking")) ? "thinking" : state === "connected" ? (
     sleeping ? "idle" : voicePhase === "speaking" || voicePhase === "thinking" ? voicePhase : "listening"
   ) : state === "ringing" || state === "connecting" ? "connecting" : state;
-  const status = state === "ringing" ? copy.ring
+  const status = checking && phase === "thinking" && deskAvatar && !roomIdentity
+    ? LOOKUP_LABEL[language] : state === "ringing" ? copy.ring
     : sleeping && state === "connected" ? copy.sleeping : copy.phases[PHASE_INDEX[phase]];
   const failure = state === "error" && callError ? (language === "zh" ? callError : copy.error) : "";
   const dialing = state === "ringing" || state === "connecting";

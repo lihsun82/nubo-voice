@@ -7,6 +7,8 @@ import type { DeskAvatarSettings } from "@/lib/nubo-desk-avatar";
 
 import type { DeskGaze } from "@/lib/nubo-desk-gaze";
 type Props = {
+  visualTrial?: string;
+  onVisualReady?: (status:"ready"|"failed") => void;
   gaze?: DeskGaze;
   x1?: boolean;
   legacyAudio?: boolean;
@@ -17,10 +19,18 @@ type Props = {
   children: ReactNode;
 };
 
-export function NuboDeskAvatar({ gaze, player, feed, children, preferences, onChecking, x1 = false, legacyAudio = false }: Props) {
+export function NuboDeskAvatar({ gaze, player, feed, children, preferences, onChecking, visualTrial, onVisualReady, x1 = false, legacyAudio = false }: Props) {
   const frame = useRef<HTMLIFrameElement>(null);
   const failures = useRef(0);
+  const [clip, setClip] = useState<string>();
+  const [decoded,setDecoded] = useState(false);
+  const [looking,setLooking] = useState(false);
+  const show = !x1 && looking && decoded;
   const [state,setState] = useState<"init"|"loading"|"ready"|"fallback">("init");
+  useEffect(() => {
+    if (state==="fallback") onVisualReady?.("failed");
+    if (state==="ready" && decoded) onVisualReady?.("ready");
+  },[state,decoded,onVisualReady]);
   useEffect(() => {
     // The desk has an explicit rollback URL. A paired room always requests V5.
     const preferOrb = !x1 && new URLSearchParams(location.search).get("avatar") === "orb";
@@ -52,7 +62,13 @@ export function NuboDeskAvatar({ gaze, player, feed, children, preferences, onCh
     if (!iframe || typeof MessageChannel !== "function") { setState("fallback"); return; }
     const {port1,port2} = new MessageChannel();
     const url = x1 ? "/api/desk-avatar/v5?surface=x1" : "/api/desk-avatar/v5";
-    const clock = new DeskLipClock();
+    const clock = new DeskLipClock(!x1);
+    const ctl = new AbortController();
+    let clipURL = "";
+    const trial = (asset:string) => fetch("/desk-lookup/preview",{
+      method:"POST", headers:{"X-Nubo-Asset":asset,"X-Nubo-Desk-Trial":visualTrial || ""},
+      redirect:"error",credentials:"omit",referrerPolicy:"no-referrer",cache:"no-store",signal:ctl.signal,
+    });
     let raf = 0, closed = false, lastFrame = -Infinity, lastMeter = -Infinity, level = 0;
     let openingLevel = 0, lastOpening = -Infinity;
     let context: AudioContext | null = null;
@@ -79,10 +95,12 @@ export function NuboDeskAvatar({ gaze, player, feed, children, preferences, onCh
     const post = (now: number, rms: number, playing: boolean) => {
       const prefs = preferences.current;
       const pose = clock.sample(now,rms,playing,prefs.laptop);
-      // The status describes the request, independently of the seated pose.
-      const pending = prefs.laptop && clock.pending;
+      // Show the desk badge and headphones from the same frame decision.
+      // The V5 stream keeps receiving mouth and gaze updates underneath.
+      const pending = x1 ? prefs.laptop && clock.pending : pose.mode==="check";
       if (checking !== pending) {
         checking = pending;
+        if (!x1) setLooking(checking);
         onChecking(checking);
       }
       const target = !x1 && gaze && !document.hidden && pose.mode !== "check" ? gaze.sample(now) : null;
@@ -170,14 +188,38 @@ export function NuboDeskAvatar({ gaze, player, feed, children, preferences, onCh
       } else if (data === "failed") fallback();
     };
     const connect = () => {
-      if (closed || iframe.getAttribute("src") !== url) return;
+      if (closed || (visualTrial ? !iframe.hasAttribute("srcdoc") : iframe.getAttribute("src") !== url)) return;
       try { iframe.contentWindow?.postMessage("desk-v5-bind","*",[port2]); }
       catch { fallback(); }
     };
     // Use a new document for every mount. No guest audio, identity or session
     // credentials cross the channel to this isolated renderer.
-    iframe.addEventListener("load",connect,{once:true});
-    iframe.src = url;
+    if (!x1) {
+      // Fetch once while the normal portrait loads. On a failure, leave the
+      // native seated V5 visible. Never silence or delay a call for an image.
+      const asset = visualTrial ? trial("lookup") : fetch("/api/desk-avatar/lookup",{
+        cache:"no-store",credentials:"same-origin",redirect:"error",signal:ctl.signal});
+      void asset.then(async res=>{
+        if(!res.ok || res.headers.get("content-type")!=="image/gif") throw Error();
+        const blob=await res.blob();
+        if (!closed) {
+          clipURL=URL.createObjectURL(blob);
+          setClip(clipURL);
+        }
+      }).catch(()=>{if(!closed) onVisualReady?.("failed");});
+    }
+    if (visualTrial && !x1) {
+      void trial("portrait").then(async res=>{
+        if(!res.ok || !res.headers.get("content-type")?.startsWith("text/html")) throw Error();
+        const doc = await res.text();
+        if (closed) return;
+        iframe.addEventListener("load",connect,{once:true});
+        iframe.srcdoc = doc;
+      }).catch(fallback);
+    } else {
+      iframe.addEventListener("load",connect,{once:true});
+      iframe.src = url;
+    }
     if (legacyAudio) {
       window.addEventListener("nubo:voice-level", output);
       window.addEventListener("nubo-voice-phase", stopLegacy);
@@ -186,6 +228,9 @@ export function NuboDeskAvatar({ gaze, player, feed, children, preferences, onCh
     window.addEventListener("pagehide",reset);
     return () => {
       closed = true;
+      ctl.abort();
+      if(clipURL) URL.revokeObjectURL(clipURL);
+      setDecoded(false);setClip(undefined);setLooking(false);
       feed.current = null;
       if (checking) onChecking(false);
       window.removeEventListener("nubo:nearby-results",nearby);
@@ -196,7 +241,7 @@ export function NuboDeskAvatar({ gaze, player, feed, children, preferences, onCh
       clearTimeout(timeout); cancelAnimationFrame(raf);
       port1.close(); port2.close(); release();
     };
-  },[active,feed,player,preferences,onChecking,x1,legacyAudio,gaze]);
+  },[active,feed,player,preferences,onChecking,x1,legacyAudio,gaze,visualTrial,onVisualReady]);
   return <>
     {state !== "ready" && (x1
       ? <span style={{display:"grid",placeItems:"center",height:"100%",color:"#c3cfde",fontSize:15}}>
@@ -209,6 +254,15 @@ export function NuboDeskAvatar({ gaze, player, feed, children, preferences, onCh
         colorScheme:"normal",background:"transparent",border:0,pointerEvents:"none",
         maskImage:"linear-gradient(to bottom, black 80%, transparent 100%)",
         WebkitMaskImage:"linear-gradient(to bottom, black 80%, transparent 100%)",
-        opacity:state === "ready" ? 1 : 0}} />}
+        transition:x1 ? undefined : "opacity 110ms ease-out",
+        opacity:state === "ready" && !show ? 1 : 0}} />}
+    {active && !x1 && clip && <img src={clip} draggable={false} alt="" aria-hidden="true"
+      data-nubo-look={show?"checking":"standby"}
+      onLoad={()=>setDecoded(true)}
+      onError={()=>{setDecoded(false);onVisualReady?.("failed");}}
+      style={{position:"absolute",display:"block",inset:0,height:"100%",width:"100%",objectFit:"contain",
+        background:"#08090d",pointerEvents:"none",opacity:show?1:0,transition:"opacity 110ms ease-out",
+        maskImage:"linear-gradient(to bottom,black 87%,transparent 100%)",
+        WebkitMaskImage:"linear-gradient(to bottom,black 87%,transparent 100%)"}}/>}
   </>;
 }

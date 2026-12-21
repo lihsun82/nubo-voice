@@ -228,7 +228,10 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
       caption(speaker, delta, startMs, endMs) {
         if (stopping) return;
         if (speaker === "assistant") avatar.current?.segment(delta,startMs,endMs);
-        else avatar.current?.guest();
+        // Late punctuation and trailing fragments of an existing question
+        // are not interruptions. A fresh guest turn cancels the visual cue.
+        else if (!isDesk || (/[\p{L}\p{N}]/u.test(delta) &&
+          (lastSpeaker !== "guest" || Date.now()-lastDelta > 1600 || !/[\p{L}\p{N}]/u.test(words)))) avatar.current?.guest();
         if (speaker !== lastSpeaker || Date.now() - lastDelta > 1600) {
           if (lastSpeaker === "assistant" && speaker === "guest") handoff.interrupt();
           flush();
