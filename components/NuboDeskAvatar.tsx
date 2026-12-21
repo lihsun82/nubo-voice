@@ -24,6 +24,7 @@ export function NuboDeskAvatar({ gaze, player, feed, children, preferences, onCh
   const failures = useRef(0);
   const [clip, setClip] = useState<string>();
   const [decoded,setDecoded] = useState(false);
+  const clipReady = useRef(false);
   const [looking,setLooking] = useState(false);
   const show = !x1 && looking && decoded;
   const [state,setState] = useState<"init"|"loading"|"ready"|"fallback">("init");
@@ -104,7 +105,10 @@ export function NuboDeskAvatar({ gaze, player, feed, children, preferences, onCh
         onChecking(checking);
       }
       const target = !x1 && gaze && !document.hidden && pose.mode !== "check" ? gaze.sample(now) : null;
-      port1.postMessage({...pose,...(target ? {target} : {}),mouthSpeed:prefs.mouthSpeed,mouthAmount:prefs.mouthAmount,gestures:prefs.gestures});
+      // While fading in the headset, keep V5 in front view. Sending the
+      // original seated pose even once flashes a second, unmasked laptop.
+      const display = !x1 && pending && clipReady.current ? {...pose,mode:"listen"} : pose;
+      port1.postMessage({...display,...(target ? {target} : {}),mouthSpeed:prefs.mouthSpeed,mouthAmount:prefs.mouthAmount,gestures:prefs.gestures});
     };
     const reset = () => {
       endNearby = undefined;
@@ -230,7 +234,7 @@ export function NuboDeskAvatar({ gaze, player, feed, children, preferences, onCh
       closed = true;
       ctl.abort();
       if(clipURL) URL.revokeObjectURL(clipURL);
-      setDecoded(false);setClip(undefined);setLooking(false);
+      clipReady.current=false;setDecoded(false);setClip(undefined);setLooking(false);
       feed.current = null;
       if (checking) onChecking(false);
       window.removeEventListener("nubo:nearby-results",nearby);
@@ -258,8 +262,8 @@ export function NuboDeskAvatar({ gaze, player, feed, children, preferences, onCh
         opacity:state === "ready" && !show ? 1 : 0}} />}
     {active && !x1 && clip && <img src={clip} draggable={false} alt="" aria-hidden="true"
       data-nubo-look={show?"checking":"standby"}
-      onLoad={()=>setDecoded(true)}
-      onError={()=>{setDecoded(false);onVisualReady?.("failed");}}
+      onLoad={()=>{clipReady.current=true;setDecoded(true);}}
+      onError={()=>{clipReady.current=false;setDecoded(false);onVisualReady?.("failed");}}
       style={{position:"absolute",display:"block",inset:0,height:"100%",width:"100%",objectFit:"contain",
         background:"#08090d",pointerEvents:"none",opacity:show?1:0,transition:"opacity 110ms ease-out",
         maskImage:"linear-gradient(to bottom,black 87%,transparent 100%)",
