@@ -59,3 +59,24 @@ test("facility-scoped and short-stay results need matching scope and time",()=>{
  assert.equal(verifiedAnswer(q,{...result,durationMinutes:180},now).inventoryConfirmed,false);
  assert.equal(verifiedAnswer(q,{...result,startAt:new Date(now-3600000).toISOString()},now).inventoryConfirmed,false);
 });
+
+import {InventoryTurn} from "../app/desk-lookup/live/turn.ts";
+test("a trailing guest fragment received after the tool cannot cancel the request",()=>{
+ const turn=new InventoryTurn();
+ assert.equal(turn.guest("今天兩位一晚",100,2400,true,2500),true);
+ turn.level(.2,2500);
+ turn.lookup(2520);
+ turn.level(.12,2630);
+ assert.equal(turn.guest("還有雙人房嗎",2400,2740,true,2904),false);
+ assert.equal(turn.guest("嗎",2740,2940,true,3500),false);
+ turn.level(.1,3830);turn.level(.14,3940);
+ assert.equal(turn.guest("我想另外問",3800,3950,true,4050),true);
+});
+test("a new guest instruction, even split, or a later turn supersedes a lookup",()=>{
+ const turn=new InventoryTurn();
+ turn.lookup(300);
+ assert.equal(turn.guest("改",undefined,undefined,true,560),false);
+ assert.equal(turn.guest("成明天",undefined,undefined,false,680),true);
+ turn.lookup(1500);
+ assert.equal(turn.guest("what about tomorrow",undefined,undefined,true,5400),true);
+});

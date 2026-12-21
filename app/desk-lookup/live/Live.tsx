@@ -1,5 +1,6 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
+import {InventoryTurn} from "./turn";
 import {NuboDeskAvatar} from "@/components/NuboDeskAvatar";
 import {deskAvatarDefaults} from "@/lib/nubo-desk-avatar";
 import {startLiveCall} from "@/lib/nubo-live-connection";
@@ -114,6 +115,7 @@ export default function Live({serverNow}:{serverNow:number}){
     let done=false;
     let last:Speaker|undefined;
     let lastSpoke=0,line="";
+    const turn=new InventoryTurn();
     const gate=createLiveFarewellGate(()=>stop());
     const finish=(error?:string)=>{
       if(done)return;
@@ -128,14 +130,15 @@ export default function Live({serverNow}:{serverNow:number}){
       finished:finish,playback:active=>{if(!done)speak(active);},
       remoteLevel:(value,active)=>{if(!done)feed.current?.level(value,active);},
       browsing:()=>false,blocked:()=>{if(!done)setBlocked(true);},
+      inputLevel:(level,now)=>turn.level(level,now),
       caption(speaker,delta,from,to){
         if(done)return;
         const now=performance.now();
-        const fresh=speaker!==last || now-lastSpoke>1100;
+        const fresh=speaker!==last || now-lastSpoke>1600;
         if(speaker==="guest"){
           gate.input(delta);
           if(!/[\p{L}\p{N}]/u.test(delta))return;
-          if(fresh){
+          if(turn.guest(delta,from,to,fresh,now)){
             cancelQuery();
             show({tag:"正在聆聽",text:"請說出日期、入住人數和晚數。"});
           }
@@ -145,7 +148,11 @@ export default function Live({serverNow}:{serverNow:number}){
         last=speaker;lastSpoke=now;
         setWords((speaker==="guest"?"您　":"NUBO　")+line);
       },
-      execute:(name,args)=>done?Promise.resolve(superseded):query(name,args),
+      execute:(name,args)=>{
+        if(done)return Promise.resolve(superseded);
+        if(name===stay || name===rest)turn.lookup(performance.now());
+        return query(name,args);
+      },
     });
     function stop(){if(!done){call();finish();}}
     end.current=stop;

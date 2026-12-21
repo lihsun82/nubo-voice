@@ -51,7 +51,7 @@ export async function POST(req:Request){
           status:document.querySelector("[role=status]")?.textContent,
           ok:!!document.querySelector("[data-confirmed=true]"),
           output:!!voice && !voice.paused && voice.currentTime>0,
-          text:(document.querySelector("main")?.innerText||"").slice(0,450)};
+          text:(document.querySelector("main")?.textContent||"").slice(0,450)};
       });
       if(previous!==state.status){events.push(Math.round((Date.now()-start)/100)+"ds "+state.status);previous=state.status||"";}
       if(state.output)outcomes.add("remote-audio");
@@ -64,7 +64,7 @@ export async function POST(req:Request){
          (Date.now()-start>2500 && state.status==="麥克風未開啟"))break;
       await tab.waitForTimeout(110);
     }
-    const last=(await tab.locator("main").innerText()).slice(0,430);
+    const last=(await tab.locator("main").textContent()||"").slice(0,430);
     const stop=tab.getByRole("button",{name:/結束語音|取消連線/});
     if(await stop.count())await stop.click({timeout:1500});
     return Response.json({events,outcomes:[...outcomes],last},{headers});
