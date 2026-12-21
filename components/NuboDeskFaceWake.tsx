@@ -114,7 +114,10 @@ export function NuboDeskFaceWake({ launchTrial, gaze, gate, presence, onSuppress
         navigator.permissions.query({name: name as PermissionName})));
       if (attempt.current !== id) return;
       if (grants.some(g => g.state !== "granted") || document.hidden) return stop();
-      const warm=preparing.current=launchTrial && !launchTrial.baseline ? prepareFaceEngine():null;
+      let warm:ReturnType<typeof prepareFaceEngine>|null=null;
+      if(launchTrial && !launchTrial.baseline){
+        try{warm=preparing.current=prepareFaceEngine();}catch{/* fall back to the existing worker */}
+      }
       const permissionStream = await navigator.mediaDevices.getUserMedia({
         audio: false,
         video: {
@@ -187,7 +190,7 @@ export function NuboDeskFaceWake({ launchTrial, gaze, gate, presence, onSuppress
           launchTrial?.mark("model");
           window.clearTimeout(current.deadline);
           expectFrame();
-          current.interval = window.setInterval(async () => {
+          const capture = async () => {
             if (runtime.current !== current) return;
             if (current.inFlight || !video.current ||
                 video.current.readyState < 2 || current.lastVideoTime === video.current.currentTime) return;
@@ -200,13 +203,15 @@ export function NuboDeskFaceWake({ launchTrial, gaze, gate, presence, onSuppress
               // Reuse the existing local landmark model only while a visitor
               // is approaching. Idle scans do not request microphone access.
               const verify = !busyRef.current && checking && t>=nextCheck;
-              if (verify) nextCheck=t+175;
+              if (verify) nextCheck=t+(launchTrial && !launchTrial.baseline ? 160 : 175);
               current.worker.postMessage({ kind: "frame", t, bitmap, ...(launchTrial?{vision:busyRef.current}:{}), mouth: verify || (!!mic.current && busyRef.current) }, [bitmap]);
             } catch {
               current.inFlight = false;
               failFrame();
             }
-          }, 80);
+          };
+          current.interval=window.setInterval(capture,80);
+          if(launchTrial && !launchTrial.baseline)void capture();
         }
         if (data.kind === "frame") {
           expectFrame();

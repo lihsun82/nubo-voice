@@ -25,11 +25,16 @@ export async function POST(req:Request){
     const tab=await browser.newPage({viewport:{width:390,height:840},serviceWorkers:"block"});
     tab.on("response",res=>{
       const p=new URL(res.url()).pathname;
-      if(p==="/desk-start/session"||p==="/desk-start/portrait"||p.startsWith("/desk-face/"))events.push(p.split("/").pop()+" "+res.status());
+      if(p==="/desk-start/session"||p==="/desk-start/portrait"||p.startsWith("/desk-face/"))events.push(p.split("/").pop()+" "+res.status()+" "+Math.round(res.request().timing().responseStart));
     });
     tab.on("pageerror",()=>events.push("page-error"));
     const url=target+(req.headers.get("x-check-variant")==="reference"?"?baseline=1":"");
-    const mock=req.headers.get("x-check-variant")==="timing";
+    const mock=false;
+    // A fixed network profile for paired cold-load comparisons, same browser,
+    // origin, camera and real voice. Never used by a guest tab.
+    const network=await tab.context().newCDPSession(tab);
+    await network.send("Network.enable");
+    await network.send("Network.emulateNetworkConditions",{offline:false,latency:120,downloadThroughput:-1,uploadThroughput:-1});
     await tab.goto(url+"#"+req.headers.get("x-nubo-desk-trial"),{waitUntil:"domcontentloaded",timeout:13000});
     if(tab.url().split("#")[0]!==url)return empty(502);
     await tab.locator("button:enabled").first().waitFor({timeout:10000});
@@ -37,7 +42,7 @@ export async function POST(req:Request){
     // The test tab's own V5 renderer is the only synthetic subject. Data
     // stays in this browser process and is discarded when the test ends.
     const png=await tab.locator(".ns-portrait iframe").screenshot({timeout:3000});
-    await tab.evaluate(async ({src,mock})=>{
+    await tab.evaluate(async ({src})=>{
       const pic=new Image();pic.src=src;await pic.decode();
       const canvas=document.createElement("canvas");canvas.width=320;canvas.height=240;
       const ctx=canvas.getContext("2d")!;
@@ -58,19 +63,7 @@ export async function POST(req:Request){
           document.body.dataset.peers=String(1+Number(document.body.dataset.peers||0));
         }
       };
-      if(mock){
-        const W=window.Worker;
-        window.Worker=class extends W{
-          constructor(...args:ConstructorParameters<typeof W>){
-            super(...args);
-            this.addEventListener("message",event=>{
-              const data=event.data;
-              if(data?.kind==="frame")data.faces=[{cx:.50+Math.sin(data.t/220)*.028,cy:.42,width:.32,height:.43,gap:.13}];
-            });
-          }
-        };
-      }
-    },{src:"data:image/png;base64,"+png.toString("base64"),mock});
+    },{src:"data:image/png;base64,"+png.toString("base64")});
     await tab.getByRole("button",{name:"開始迎賓測試"}).click({timeout:3500});
     await tab.locator(".ns-metrics[data-sound]").waitFor({timeout:13500}).catch(()=>{});
     const state=await tab.evaluate(()=>{
@@ -78,7 +71,8 @@ export async function POST(req:Request){
       return {status:document.querySelector('[role="status"]')?.textContent,
         times:{...document.querySelector<HTMLElement>(".ns-metrics")?.dataset},
         peers:document.body.dataset.peers,output:!!audio && !audio.paused && !audio.muted && audio.currentTime>0,
-        narrow:document.documentElement.scrollWidth<=innerWidth};
+        narrow:document.documentElement.scrollWidth<=innerWidth,
+        workerMs:Math.round(performance.getEntriesByType("resource").find(r=>r.name.includes("/engine/start-v1.js"))?.duration||0)};
     });
     const stop=tab.getByRole("button",{name:"結束測試"});
     if(await stop.count())await stop.click({timeout:2000});

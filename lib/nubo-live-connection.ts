@@ -417,6 +417,8 @@ export function startLiveCall(call: LiveCall) {
       body: JSON.stringify({ sdp: pc.localDescription?.sdp, language, ...(roomHasMusic(room) ? {hasRoomTrack:true} : {}) }),
     });
     if (!response.ok) {
+      if(launch && response.status===429)return finish("測試撥號需間隔 4 秒，每小時最多 18 次。請稍後再試。");
+      if(launch && response.status===403)return finish("這個測試連結無效或已到期。");
       if (inventoryTrial && response.status===403) return finish("測試連結已失效，請確認使用完整的語音測試連結。");
       if (inventoryTrial && response.status===429) return finish("語音測試次數較多，請稍後再試。");
       if ([401, 403].includes(response.status)) return finish("請重新登入或確認客房配對。");

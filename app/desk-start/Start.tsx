@@ -37,7 +37,12 @@ export default function Start(){
   useEffect(()=>{
     const target=frame.current!,audio=player.current!,key=location.hash.slice(1);
     setBaseline(new URLSearchParams(location.search).get("baseline")==="1");
-    if(!/^[0-9a-f]{48}$/.test(key)){setStatus("請使用完整測試連結");return;}
+    if(!/^[0-9a-f]{48}$/.test(key)){
+      setStatus("請使用完整測試連結");
+      const recheck=()=>{if(/^[0-9a-f]{48}$/.test(location.hash.slice(1)))location.reload();};
+      window.addEventListener("hashchange",recheck);
+      return ()=>window.removeEventListener("hashchange",recheck);
+    }
     const {port1,port2}=new MessageChannel(),ctl=new AbortController();
     let raf=0,previous=-Infinity;
     function draw(t:number){
@@ -156,7 +161,7 @@ export default function Start(){
       <audio ref={player} autoPlay playsInline hidden/>
       {run&&<NuboDeskFaceWake enabled launchTrial={run.launch} gate={run.wake} presence={run.presence}
         gaze={gaze} mic={mic} nextMode={next} onSuppressed={suppressed} busy={busy} manualHangups={0}
-        onLeave={()=>stop("已離鏡，鏡頭與收音已關閉")} onWake={wake}/>}
+        onLeave={()=>{if(active.current)stop(document.hidden?"已離開畫面，鏡頭與收音已關閉":"已離鏡，鏡頭與收音已關閉");}} onWake={wake}/>}
     </section>
   </main>;
 }
