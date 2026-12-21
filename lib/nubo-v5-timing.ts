@@ -21,7 +21,8 @@ const resolved = /(?:查詢|搜尋|確認|查找)(?:成功|失敗|不到|不了|
 export class DeskLipClock {
   // Opt in on the desk. Paired X1 rooms keep their original four-second shot.
   private desk: boolean;
-  constructor(desk = false) { this.desk = desk; }
+  private toolOnly: boolean;
+  constructor(desk = false, toolOnly = false) { this.desk = desk; this.toolOnly = toolOnly; }
   private hintUntil = -Infinity;
   private briefUntil = -Infinity;
   private words = "";
@@ -120,7 +121,7 @@ export class DeskLipClock {
 
   caption(text: string, from: number | undefined, to: number | undefined, now: number) {
     if (!text || text.length > 512) return;
-    if (this.desk) this.hint(text, now);
+    if (this.desk && !this.toolOnly) this.hint(text, now);
     if (now - this.lastCaption > 1700 && now - this.lastAudio > 550) {
       this.queue.length = 0;
       this.offset = null;
@@ -176,7 +177,7 @@ export class DeskLipClock {
       this.briefUntil = -Infinity;
     }
     const checking = this.desk
-      ? laptop && !audible && (this.pending || now < this.hintUntil || now < this.briefUntil)
+      ? laptop && (this.toolOnly && this.pending || !audible && (this.pending || now < this.hintUntil || now < this.briefUntil))
       : now < this.laptopUntil;
     this.checkFrame = checking;
     const pose: V5Pose = {

@@ -8,6 +8,7 @@ import type { DeskAvatarSettings } from "@/lib/nubo-desk-avatar";
 import type { DeskGaze } from "@/lib/nubo-desk-gaze";
 type Props = {
   visualTrial?: string;
+  toolOnly?: boolean;
   onVisualReady?: (status:"ready"|"failed") => void;
   gaze?: DeskGaze;
   x1?: boolean;
@@ -19,7 +20,7 @@ type Props = {
   children: ReactNode;
 };
 
-export function NuboDeskAvatar({ gaze, player, feed, children, preferences, onChecking, visualTrial, onVisualReady, x1 = false, legacyAudio = false }: Props) {
+export function NuboDeskAvatar({ gaze, player, feed, children, preferences, onChecking, visualTrial, onVisualReady, toolOnly = false, x1 = false, legacyAudio = false }: Props) {
   const frame = useRef<HTMLIFrameElement>(null);
   const failures = useRef(0);
   const [clip, setClip] = useState<string>();
@@ -63,7 +64,7 @@ export function NuboDeskAvatar({ gaze, player, feed, children, preferences, onCh
     if (!iframe || typeof MessageChannel !== "function") { setState("fallback"); return; }
     const {port1,port2} = new MessageChannel();
     const url = x1 ? "/api/desk-avatar/v5?surface=x1" : "/api/desk-avatar/v5";
-    const clock = new DeskLipClock(!x1);
+    const clock = new DeskLipClock(!x1,toolOnly);
     const ctl = new AbortController();
     let clipURL = "";
     const trial = (asset:string) => fetch("/desk-lookup/preview",{
@@ -245,7 +246,7 @@ export function NuboDeskAvatar({ gaze, player, feed, children, preferences, onCh
       clearTimeout(timeout); cancelAnimationFrame(raf);
       port1.close(); port2.close(); release();
     };
-  },[active,feed,player,preferences,onChecking,x1,legacyAudio,gaze,visualTrial,onVisualReady]);
+  },[active,feed,player,preferences,onChecking,x1,legacyAudio,gaze,visualTrial,onVisualReady,toolOnly]);
   return <>
     {state !== "ready" && (x1
       ? <span style={{display:"grid",placeItems:"center",height:"100%",color:"#c3cfde",fontSize:15}}>

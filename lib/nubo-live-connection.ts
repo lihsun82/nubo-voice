@@ -39,6 +39,7 @@ type LiveCall = {
   // Independent sandbox only; no paired session or hotel tools.
   deskTrial?: string;
   guideTrial?: string;
+  inventoryTrial?: string;
   player: HTMLAudioElement;
   room: string | null;
   language: NuboKioskLanguage;
@@ -110,7 +111,8 @@ export function startLiveCall(call: LiveCall) {
   let screenHold=false;
   let guestWords="";
   const guideTrial = counter && !call.deskMic ? call.guideTrial : undefined;
-  const trial = guideTrial || (room===null && !!call.deskMic ? call.deskTrial : undefined);
+  const inventoryTrial = room===null && !call.deskMic && !counter ? call.inventoryTrial : undefined;
+  const trial = inventoryTrial || guideTrial || (room===null && !!call.deskMic ? call.deskTrial : undefined);
   function cue(mode:DeskSignal) {
     if(!ready || ended || closing) return;
     lastActivity=Date.now();
@@ -246,7 +248,7 @@ export function startLiveCall(call: LiveCall) {
   // ending a quiet session, so delayed captions do not cut off either speaker.
   function checkIdle() {
     const configured = getNuboGuestConfigSnapshot().idleSeconds * 1000;
-    const limit = call.autoWake && !heardGuest ? Math.min(15_000, configured) : configured;
+    const limit = inventoryTrial ? 180_000 : call.autoWake && !heardGuest ? Math.min(15_000, configured) : configured;
     if (ended || closing || !ready || !peer) return;
     if (guiding()) return;
     if (call.browsing() || inFlight > 0) { lastActivity = Date.now(); return; }
@@ -371,7 +373,7 @@ export function startLiveCall(call: LiveCall) {
       } else if (ready && event?.type === "response.event") {
         lastActivity = Date.now();
         const inner = event.event;
-        if (trial) return;
+        if (trial && !inventoryTrial) return;
         if (inner?.type === "response.output_item.done" && inner.item?.type === "function_call") {
           void dispatch(inner.item);
         } else if (inner?.type === "response.failed") {
@@ -387,7 +389,7 @@ export function startLiveCall(call: LiveCall) {
     openingMode=deskWelcome && opening ? await opening.select() : selected ?? "cloud";
     if (ended || closing) return;
     if(opening && !call.autoWake) void dial.then(()=>opening?.afterRings(openingMode));
-    const response = await fetch(guideTrial ? "/desk-guide/session" : trial ? "/desk-talk/session" : "/api/web-voice", {
+    const response = await fetch(inventoryTrial ? "/desk-lookup/live/session" : guideTrial ? "/desk-guide/session" : trial ? "/desk-talk/session" : "/api/web-voice", {
       method: "POST", cache: "no-store", redirect: "error", signal: abort.signal,
       headers: { "Content-Type": "application/json", "X-Nubo-Web-App": "1",
         ...(trial ? {"X-Nubo-Desk-Trial":trial} : {}),
@@ -399,6 +401,8 @@ export function startLiveCall(call: LiveCall) {
       body: JSON.stringify({ sdp: pc.localDescription?.sdp, language, ...(roomHasMusic(room) ? {hasRoomTrack:true} : {}) }),
     });
     if (!response.ok) {
+      if (inventoryTrial && response.status===403) return finish("測試連結已失效，請確認使用完整的語音測試連結。");
+      if (inventoryTrial && response.status===429) return finish("語音測試次數較多，請稍後再試。");
       if ([401, 403].includes(response.status)) return finish("請重新登入或確認客房配對。");
       if (response.status === 409) return finish("語音設定已變更，請重新整理。", true);
       return finish("語音服務暫時無法連線。", true);

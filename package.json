@@ -13,11 +13,13 @@
   "dependencies": {
     "@openai/agents": "0.11.8",
     "@sherpaw/kws": "0.3.0",
+    "@sparticuz/chromium": "158.0.1",
     "cmu-pronouncing-dictionary": "3.0.0",
     "loudness": "0.4.2",
     "next": "16.2.9",
     "open": "11.0.0",
     "pinyin-pro": "3.29.5",
+    "playwright-core": "1.66.1",
     "react": "19.2.7",
     "react-dom": "19.2.7",
     "sharp": "0.34.5",
