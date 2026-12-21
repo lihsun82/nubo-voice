@@ -25,6 +25,7 @@ export type FaceWakeUpdate = {
 type Track = { face: FacePresence; t: number };
 type Approach = Track & {
   start: number; n: number; checked: number;
+  closeSingle: boolean; landmarks: number;
   reference?: Track; confirmed: boolean; moved: boolean;
 };
 const repeatWindow = 120_000;
@@ -41,6 +42,8 @@ const emptyMs = 420;
 const maxFrameGap = 350;
 const handoffMs = 420;
 export class FaceWakeGate {
+  private readonly quickArrival:boolean;
+  constructor(quickArrival = false) {this.quickArrival=quickArrival;}
   private phase: "first" | "occupied" | "next" = "first";
   private lastWake = -Infinity;
   private resumeAt = -Infinity;
@@ -117,17 +120,21 @@ export class FaceWakeGate {
       this.pending=null;
       return result("waiting");
     }
+    const closeSingle=this.quickArrival && !handoff && faces.length===1 &&
+      candidate.width>=.23 && candidate.height>=.25 && Math.abs(candidate.cx-.5)<=.2 &&
+      Math.abs(candidate.cy-.5)<=.28;
     const p=this.pending;
     const next=p && valid.find(f=>distance(f,p.face)<=.19 && Math.abs(f.width/p.face.width-1)<.5);
     const c:Approach=this.pending=p && next
-      ? {...p,face:next,t:now,n:p.n+1}
-      : {face:candidate,t:now,start:now,n:1,confirmed:false,moved:false,checked:-Infinity};
+      ? {...p,face:next,t:now,n:p.n+1,closeSingle:p.closeSingle && closeSingle}
+      : {face:candidate,t:now,start:now,n:1,closeSingle,landmarks:0,confirmed:false,moved:false,checked:-Infinity};
     // Compare verified frames only. A still image can pass both models.
     // Small shifts in pose or scale count too; no speech or gesture required.
     const gap=c.face.gap;
     if (gap!==undefined && Number.isFinite(gap) && gap>=0 && gap<=1.25 && now-c.checked>=160) {
       if (!c.reference || now-c.checked>850 || now-c.reference.t>2200) {
         c.reference = {face:c.face,t:now};
+        c.landmarks=0;
         c.moved = c.confirmed = false;
       } else {
         const first=c.reference.face;
@@ -135,9 +142,14 @@ export class FaceWakeGate {
         c.moved ||= distance(first,c.face)>=.009 ||
           Math.abs(c.face.width/first.width-1)>=.04 || Math.abs(gap-first.gap!)>=.035;
       }
+      c.landmarks++;
       c.checked = now;
     }
-    if (now-c.start<(handoff ? handoffMs : 1000) || c.n<(handoff ? 4 : 5) ||
+    // Stronger evidence for a shorter first dwell: one close centered guest
+    // throughout, three spaced landmark confirmations and a fresh final check.
+    // The original motion, frame count, cooldown and quiet-call locks still apply.
+    const early=c.closeSingle && c.landmarks>=3 && now-c.checked<=180;
+    if (now-c.start<(handoff ? handoffMs : early ? 480 : 1000) || c.n<(handoff ? 4 : 5) ||
         now-this.lastWake<4000 || now<notBefore || !c.confirmed || !c.moved ||
         now-c.checked>(handoff ? 260 : 500)) return result("approaching");
     // One silent guest must not block the next person. Two unanswered

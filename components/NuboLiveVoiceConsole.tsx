@@ -2,6 +2,7 @@
 import { trackStaffTurn, staffTool } from "@/lib/nubo-staff-client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { DeskLaunch } from "@/lib/nubo-desk-launch";
 import { DeskGaze } from "@/lib/nubo-desk-gaze";
 import { VisionSpeech } from "@/lib/nubo-desk-vision";
 import type { VisionSettings } from "@/lib/nubo-vision-settings";
@@ -62,7 +63,8 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
   const manualDeskEnd = useRef(false);
   const [deskHangups, setDeskHangups] = useState(0);
   const [gaze] = useState(() => new DeskGaze());
-  const [deskGate] = useState(() => new FaceWakeGate());
+  const [deskGate] = useState(() => new FaceWakeGate(true));
+  const [deskLaunch] = useState(() => new DeskLaunch());
   const [deskPresence] = useState(() => new DeskCallPresence());
   const isDesk = deskFaceAutoWakeEnabled && room === null;
   const instant = useRef<InstantAudio | undefined>(undefined);
@@ -176,6 +178,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
       getNuboGuestConfigSnapshot().roomWakeEnabled && getNuboGuestConfigSnapshot().wake201;
     const stop = startLiveCall({
       deskPresence: isDesk ? deskPresence : undefined,
+      deskLaunch: faceCall && guard ? deskLaunch : undefined,
       player, room, language, autoWake, deskMic: guard ?? undefined, deskVision: !!vision, browsing: () => browsing.current,
       deskInterrupt: guard ? () => {
         if(stopping)return;
@@ -378,7 +381,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
   }
 
   return <div data-nubo-web-call="live" data-instant-response={paired ? "2.2" : undefined} style={{ display: "contents" }}>
-    {deskFaceAutoWakeEnabled && room === null && <NuboDeskFaceWake enabled presence={deskPresence} gate={deskGate} gaze={gaze}
+    {deskFaceAutoWakeEnabled && room === null && <NuboDeskFaceWake enabled launch={deskLaunch} presence={deskPresence} gate={deskGate} gaze={gaze}
       onSuppressed={recordDeskSuppression} manualHangups={deskHangups} preferences={preferences}
       busy={state !== "idle" && state !== "error"} onLeave={() => active.current?.()} mic={mic} nextMode={nextMode} nextVision={nextVision}
       onWake={faces => toggle(getNuboKioskLanguage().voiceLanguage, true, faces)} />}

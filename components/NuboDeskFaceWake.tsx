@@ -6,7 +6,9 @@ import { isDeskMicMode, type DeskMicMode, type DeskFace } from "@/lib/nubo-desk-
 import type { DeskMicrophone } from "@/lib/nubo-desk-microphone";
 import type { DeskGaze } from "@/lib/nubo-desk-gaze";
 import { isVisionSettings, type VisionSettings } from "@/lib/nubo-vision-settings";
+import { prepareFaceEngine, type DeskLaunch } from "@/lib/nubo-desk-launch";
 type Props = {
+  launch?:DeskLaunch;
   nextVision: React.RefObject<VisionSettings | null>;
   gaze?: DeskGaze;
   gate: FaceWakeGate;
@@ -30,10 +32,11 @@ type Runtime = {
   inFlight: boolean;
   lastVideoTime: number;
 };
-export function NuboDeskFaceWake({ nextVision, gaze, gate, presence, onSuppressed, enabled, busy, manualHangups, onWake, onLeave, preferences, mic, nextMode }: Props) {
+export function NuboDeskFaceWake({ launch, nextVision, gaze, gate, presence, onSuppressed, enabled, busy, manualHangups, onWake, onLeave, preferences, mic, nextMode }: Props) {
   const video = useRef<HTMLVideoElement>(null);
   const attempt = useRef(0);
   const arming = useRef(false);
+  const preparing=useRef<ReturnType<typeof prepareFaceEngine>|null>(null);
   const runtime = useRef<Runtime | null>(null);
   // Persist the cooldown through a camera restart. A late frame captured
   // before hang-up must not count towards the next stable face.
@@ -62,6 +65,8 @@ export function NuboDeskFaceWake({ nextVision, gaze, gate, presence, onSuppresse
   }, [busy, presence]);
   useEffect(() => { wakeRef.current = onWake; }, [onWake]);
   const stop = useCallback(() => {
+    preparing.current?.dispose();preparing.current=null;
+    launch?.clear();
     gate.interrupted();
     gaze?.clear();
     hangUp();
@@ -80,7 +85,7 @@ export function NuboDeskFaceWake({ nextVision, gaze, gate, presence, onSuppresse
       video.current.pause();
       video.current.srcObject = null;
     }
-  }, [hangUp,gaze,gate]);
+  }, [hangUp,gaze,gate,launch]);
   useEffect(() => {
     if (!enabled || !busy) return;
     // Independent of frame delivery, including a frozen video or worker.
@@ -110,6 +115,10 @@ export function NuboDeskFaceWake({ nextVision, gaze, gate, presence, onSuppresse
         navigator.permissions.query({name: name as PermissionName})));
       if (attempt.current !== id) return;
       if (grants.some(g => g.state !== "granted") || document.hidden) return stop();
+      let warm:ReturnType<typeof prepareFaceEngine>|null=null;
+      if(launch){
+        try{warm=preparing.current=prepareFaceEngine();}catch{/* original worker below */}
+      }
       const permissionStream = await navigator.mediaDevices.getUserMedia({
         audio: false,
         video: {
@@ -137,7 +146,15 @@ export function NuboDeskFaceWake({ nextVision, gaze, gate, presence, onSuppresse
         if (attempt.current === id) stop();
         return;
       }
-      const worker = new Worker("/desk-face/engine/wake-worker.js?v=vision20");
+      const warmed=warm && await warm.ready;
+      if(attempt.current!==id || document.hidden){
+        cameraStream.getTracks().forEach(track=>track.stop());
+        if(attempt.current===id)stop();
+        return;
+      }
+      preparing.current=null;
+      if(!warmed)warm?.dispose();
+      const worker=warmed && warm ? warm.worker : new Worker("/desk-face/engine/wake-worker.js?v=vision20");
       const current: Runtime = {
         stream: cameraStream,
         worker,
@@ -164,7 +181,7 @@ export function NuboDeskFaceWake({ nextVision, gaze, gate, presence, onSuppresse
         }, 3500);
       };
       let checking = false, nextCheck = 0;
-      worker.onmessage = ({ data }) => {
+      const receive = (data:MessageEvent["data"]) => {
         if (runtime.current !== current) return;
         if (data.kind === "error") {
           stop();
@@ -173,7 +190,7 @@ export function NuboDeskFaceWake({ nextVision, gaze, gate, presence, onSuppresse
         if (data.kind === "ready") {
           window.clearTimeout(current.deadline);
           expectFrame();
-          current.interval = window.setInterval(async () => {
+          const capture=async()=>{
             if (runtime.current !== current) return;
             if (current.inFlight || !video.current ||
                 video.current.readyState < 2 || current.lastVideoTime === video.current.currentTime) return;
@@ -186,13 +203,15 @@ export function NuboDeskFaceWake({ nextVision, gaze, gate, presence, onSuppresse
               // Reuse the existing local landmark model only while a visitor
               // is approaching. Idle scans do not request microphone access.
               const verify = !busyRef.current && checking && t>=nextCheck;
-              if (verify) nextCheck=t+175;
+              if (verify) nextCheck=t+(launch?160:175);
               current.worker.postMessage({ kind: "frame", t, bitmap, vision:busyRef.current && mic.current?.speech.vision === true, mouth: verify || (!!mic.current && busyRef.current) }, [bitmap]);
             } catch {
               current.inFlight = false;
               if (runtime.current === current) stop();
             }
-          }, 80);
+          };
+          current.interval=window.setInterval(capture,80);
+          if(launch)void capture();
         }
         if (data.kind === "frame") {
           expectFrame();
@@ -208,11 +227,14 @@ export function NuboDeskFaceWake({ nextVision, gaze, gate, presence, onSuppresse
           if (document.hidden || !Array.isArray(data.faces) || !Number.isFinite(data.t) ||
               performance.now()-data.t>500 || data.t>performance.now()+10) {
             gate.interrupted();
+            launch?.clear();
             checking=false;
             return;
           }
           const result = gate.update(faces, data.t, busyRef.current);
           checking = result.status==="approaching";
+          if(checking && faces.length===1)launch?.approach();
+          else if(!result.wake)launch?.clear();
           if (result.status==="suppressed") onSuppressed();
           if (result.wake) {
             wakeRef.current(faces);
@@ -222,7 +244,9 @@ export function NuboDeskFaceWake({ nextVision, gaze, gate, presence, onSuppresse
       current.deadline = window.setTimeout(() => {
         if (runtime.current === current) stop();
       }, 30000);
-      worker.postMessage({ kind: "init", prepareMouth: true });
+      worker.onmessage=({data})=>receive(data);
+      if(warmed)receive({kind:"ready"});
+      else worker.postMessage({ kind: "init", prepareMouth: true });
     } catch {
       pendingStream?.getTracks().forEach(track => track.stop());
       if (attempt.current !== id) return;
@@ -233,7 +257,7 @@ export function NuboDeskFaceWake({ nextVision, gaze, gate, presence, onSuppresse
       }
       stop();
     }
-  }, [enabled, stop, mic, nextMode, gate, onSuppressed, gaze, presence]);
+  }, [launch, enabled, stop, mic, nextMode, gate, onSuppressed, gaze, presence]);
   useEffect(() => {
     if (!enabled) { stop(); return; }
     let revision = 0;

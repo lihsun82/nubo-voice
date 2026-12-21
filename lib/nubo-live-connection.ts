@@ -29,7 +29,9 @@ function gatherIce(peer: RTCPeerConnection, signal: AbortSignal) {
 
 import type { DeskMicrophone } from "./nubo-desk-microphone";
 import type { DeskCallPresence } from "./nubo-face-wake-gate";
+import type { DeskLaunch } from "./nubo-desk-launch";
 type LiveCall = {
+  deskLaunch?: DeskLaunch;
   deskPresence?: DeskCallPresence;
   deskMic?: DeskMicrophone;
   deskVision?: boolean;
@@ -76,6 +78,8 @@ export function startLiveCall(call: LiveCall) {
   let opening: Awaited<ReturnType<typeof openInstantAudio>>;
   let openingMode: OpeningMode = "cloud";
   const deskWelcome = room === null && !!call.autoWake;
+  let local=deskWelcome && call.deskMic ? call.deskLaunch?.take() : undefined;
+  if(local)peer=local.pc;
   let remote: MediaStream | undefined;
   function playRemote() {
     if (!remote || ended || closing || player.srcObject === remote) return;
@@ -278,7 +282,17 @@ export function startLiveCall(call: LiveCall) {
       if(ended) { opening?.stop(); return; }
       if(opening) outgoing=opening.stream;
     }
-    const pc = new RTCPeerConnection();
+    // Only the gated track is attached. A speculative peer was never sent
+    // to a service and can always be dropped before the first POST.
+    if(local){
+      try{
+        const track=outgoing.getAudioTracks()[0];
+        if(!track || track.readyState!=="live")throw Error("audio unavailable");
+        await local.sender.replaceTrack(track);
+      }catch{local.pc.close();local=undefined;}
+      if(ended || closing)return;
+    }
+    const pc = local?.pc ?? new RTCPeerConnection();
     peer = pc;
     pc.ontrack = event => {
       if (ended || closing) return;
@@ -295,8 +309,8 @@ export function startLiveCall(call: LiveCall) {
     for (const track of stream.getAudioTracks()) {
       track.onended = () => finish("麥克風已中斷。");
     }
-    for (const track of outgoing.getAudioTracks()) pc.addTrack(track, outgoing);
-    channel = pc.createDataChannel("oai-events");
+    if(!local)for (const track of outgoing.getAudioTracks()) pc.addTrack(track, outgoing);
+    channel = local?.channel ?? pc.createDataChannel("oai-events");
     channel.onclose = () => closing ? finish() : finish(connectionError, true);
     channel.onerror = () => finish(connectionError, true);
     channel.onmessage = ({ data }) => {
@@ -360,7 +374,7 @@ export function startLiveCall(call: LiveCall) {
       }
     };
     const selection=deskWelcome ? undefined : opening?.select();
-    await pc.setLocalDescription(await pc.createOffer());
+    if(!local)await pc.setLocalDescription(await pc.createOffer());
     // An unavailable ringtone must never block the call.
     const [, , selected]=await Promise.all([gatherIce(pc, abort.signal), Promise.race([firstRing, dial]), selection]);
     // No playback or 160 ms audio check on the critical path for face wake.
