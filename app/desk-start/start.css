@@ -1,0 +1,27 @@
+.nubo-start{min-height:100svh;background:radial-gradient(ellipse at 50% 22%,#1f353a 0%,#0c171f 48%,#070d14 100%);color:#f8f8f2;display:flex;justify-content:center;font:16px/1.55 system-ui,"Noto Sans TC",sans-serif;letter-spacing:.01em;padding:0;margin:0;text-align:center}
+.nubo-start *{box-sizing:border-box}
+.nubo-start section{width:min(100%,490px);padding:clamp(16px,3vh,32px) 22px 28px;margin:auto 0}
+.nubo-start header,.nubo-start dl div{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.nubo-start header{padding-bottom:10px;border-bottom:1px solid #a5daca26}
+.nubo-start b{font-size:16px;letter-spacing:.1em;color:#f3dca0}
+.nubo-start b span{font-size:12px;color:#f1f2ed;letter-spacing:.04em}
+.nubo-start small{font-size:12px;color:#a6ddd1}
+.nubo-start .ns-portrait{position:relative;margin:4px auto 0;height:clamp(172px,33svh,335px);aspect-ratio:1;max-width:100%;overflow:hidden}
+.nubo-start iframe{width:100%;height:100%;border:0;background:transparent;display:block;pointer-events:none}
+.nubo-start h1{font-weight:600;font-size:clamp(18px,4.5vw,22px);line-height:1.35;margin:8px 0 5px;color:#f8f8f2}
+.nubo-start p{font-size:14px;margin:6px auto 14px;color:#d1dadd;min-height:44px;max-width:365px;text-wrap:pretty}
+.nubo-start button{display:block;cursor:pointer;width:100%;border:0;border-radius:14px;background:#f2d995;color:#181d23;font:inherit;font-weight:700;min-height:52px;box-shadow:0 4px 18px #0002}
+.nubo-start button:disabled{cursor:default;opacity:.5}
+.nubo-start button.ns-end{color:#ffd3c8;border:1px solid #a35248;background:#632f2e80}
+.nubo-start button+button{margin-top:8px}
+.nubo-start .ns-metrics{display:grid;grid-template-columns:1fr 1fr;border:1px solid #a5daca26;border-radius:14px;padding:13px 0;margin:18px auto 10px;background:#c9edff07}
+.nubo-start .ns-metrics div+div{border-left:1px solid #a5daca30}
+.nubo-start .ns-metrics span{display:block;font-size:13px;color:#bfcbd0}
+.nubo-start strong{display:block;font-size:26px;line-height:1.4;color:#f2d995;font-variant-numeric:tabular-nums}
+.nubo-start details{color:#b3dcd7;font-size:14px;padding:5px 0}
+.nubo-start summary{cursor:pointer}
+.nubo-start dl{margin:8px 4px}
+.nubo-start dl div{padding:6px 0;border-bottom:1px solid #a5daca22;color:#d1dadd}
+.nubo-start dd{margin:0;font-variant-numeric:tabular-nums}
+.nubo-start footer{font-size:12px;color:#a3bac1;margin:12px 0 0;text-align:left;line-height:1.7}
+@media(max-height:680px){.nubo-start section{padding:12px 15px}.nubo-start .ns-portrait{height:27vh}.nubo-start .ns-metrics{margin:11px auto 6px;padding:8px 0}.nubo-start p{margin-bottom:8px}}

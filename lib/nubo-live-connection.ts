@@ -30,7 +30,9 @@ function gatherIce(peer: RTCPeerConnection, signal: AbortSignal) {
 import type { DeskMicrophone } from "./nubo-desk-microphone";
 import type { DeskCallPresence } from "./nubo-face-wake-gate";
 import { nextAction, type CounterGuide, type GuideView } from "./jinxin-counter";
+import type { DeskLaunch } from "./nubo-desk-launch";
 type LiveCall = {
+  launchTrial?: DeskLaunch;
   counter?: CounterGuide;
   deskPresence?: DeskCallPresence;
   deskMic?: DeskMicrophone;
@@ -83,6 +85,9 @@ export function startLiveCall(call: LiveCall) {
   let opening: Awaited<ReturnType<typeof openInstantAudio>>;
   let openingMode: OpeningMode = "cloud";
   const deskWelcome = room === null && !!call.autoWake;
+  const launch=deskWelcome && call.deskTrial && call.deskMic && !counter ? call.launchTrial : undefined;
+  let local=launch?.take();
+  if(local)peer=local.pc;
   let remote: MediaStream | undefined;
   function playRemote() {
     if (!remote || ended || closing || player.srcObject === remote) return;
@@ -123,7 +128,7 @@ export function startLiveCall(call: LiveCall) {
       const transmit=async (retry:boolean):Promise<void>=>{
         if (ended || closing || seq!==order) return;
         try {
-          const status=await fetch(trial ? "/desk-talk/session" : "/api/web-voice",{
+          const status=await fetch(launch ? "/desk-start/session" : trial ? "/desk-talk/session" : "/api/web-voice",{
             method:"PATCH",cache:"no-store",redirect:"error",
             headers:{"Content-Type":"application/json","X-Nubo-Web-App":"1",...(trial?{"X-Nubo-Desk-Trial":trial}:{})},
             body:JSON.stringify({handle:languageHandle,floor:mode,seq}),
@@ -298,7 +303,17 @@ export function startLiveCall(call: LiveCall) {
       if(ended) { opening?.stop(); return; }
       if(opening) outgoing=opening.stream;
     }
-    const pc = new RTCPeerConnection();
+    // Only the gated track is attached. A speculative peer was never sent
+    // to a service and can always be dropped before the first POST.
+    if(local){
+      try{
+        const track=outgoing.getAudioTracks()[0];
+        if(!track || track.readyState!=="live")throw Error("audio unavailable");
+        await local.sender.replaceTrack(track);
+      }catch{local.pc.close();local=undefined;}
+      if(ended || closing)return;
+    }
+    const pc = local?.pc ?? new RTCPeerConnection();
     peer = pc;
     pc.ontrack = event => {
       if (ended || closing) return;
@@ -315,8 +330,8 @@ export function startLiveCall(call: LiveCall) {
     for (const track of stream.getAudioTracks()) {
       track.onended = () => finish("麥克風已中斷。");
     }
-    for (const track of outgoing.getAudioTracks()) pc.addTrack(track, outgoing);
-    channel = pc.createDataChannel("oai-events");
+    if(!local)for (const track of outgoing.getAudioTracks()) pc.addTrack(track, outgoing);
+    channel = local?.channel ?? pc.createDataChannel("oai-events");
     channel.onclose = () => closing ? finish() : finish(connectionError, true);
     channel.onerror = () => finish(connectionError, true);
     channel.onmessage = ({ data }) => {
@@ -382,14 +397,15 @@ export function startLiveCall(call: LiveCall) {
       }
     };
     const selection=deskWelcome ? undefined : opening?.select();
-    await pc.setLocalDescription(await pc.createOffer());
+    if(!local)await pc.setLocalDescription(await pc.createOffer());
     // An unavailable ringtone must never block the call.
     const [, , selected]=await Promise.all([gatherIce(pc, abort.signal), Promise.race([firstRing, dial]), selection]);
     // No playback or 160 ms audio check on the critical path for face wake.
     openingMode=deskWelcome && opening ? await opening.select() : selected ?? "cloud";
     if (ended || closing) return;
     if(opening && !call.autoWake) void dial.then(()=>opening?.afterRings(openingMode));
-    const response = await fetch(inventoryTrial ? "/desk-lookup/live/session" : guideTrial ? "/desk-guide/session" : trial ? "/desk-talk/session" : "/api/web-voice", {
+    launch?.mark("offer");
+    const response = await fetch(launch ? "/desk-start/session" : inventoryTrial ? "/desk-lookup/live/session" : guideTrial ? "/desk-guide/session" : trial ? "/desk-talk/session" : "/api/web-voice", {
       method: "POST", cache: "no-store", redirect: "error", signal: abort.signal,
       headers: { "Content-Type": "application/json", "X-Nubo-Web-App": "1",
         ...(trial ? {"X-Nubo-Desk-Trial":trial} : {}),
@@ -407,6 +423,7 @@ export function startLiveCall(call: LiveCall) {
       if (response.status === 409) return finish("語音設定已變更，請重新整理。", true);
       return finish("語音服務暫時無法連線。", true);
     }
+    launch?.mark("reply");
     languageHandle = response.headers.get("X-Nubo-Call-Language");
     const [sdp] = await Promise.all([response.text(), dial]);
     if (!ended) await pc.setRemoteDescription({ type: "answer", sdp });

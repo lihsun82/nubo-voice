@@ -5,7 +5,10 @@ import { isDeskAvatarSettings, type DeskAvatarSettings } from "@/lib/nubo-desk-a
 import { isDeskMicMode, type DeskMicMode, type DeskFace } from "@/lib/nubo-desk-speech";
 import type { DeskMicrophone } from "@/lib/nubo-desk-microphone";
 import type { DeskGaze } from "@/lib/nubo-desk-gaze";
+import { prepareFaceEngine, type DeskLaunch } from "@/lib/nubo-desk-launch";
 type Props = {
+  // Mounted only on the isolated, ticketed foreground test page after a tap.
+  launchTrial?: DeskLaunch;
   gaze?: DeskGaze;
   gate: FaceWakeGate;
   presence: DeskCallPresence;
@@ -28,10 +31,11 @@ type Runtime = {
   inFlight: boolean;
   lastVideoTime: number;
 };
-export function NuboDeskFaceWake({ gaze, gate, presence, onSuppressed, enabled, busy, manualHangups, onWake, onLeave, preferences, mic, nextMode }: Props) {
+export function NuboDeskFaceWake({ launchTrial, gaze, gate, presence, onSuppressed, enabled, busy, manualHangups, onWake, onLeave, preferences, mic, nextMode }: Props) {
   const video = useRef<HTMLVideoElement>(null);
   const attempt = useRef(0);
   const arming = useRef(false);
+  const preparing=useRef<ReturnType<typeof prepareFaceEngine>|null>(null);
   const runtime = useRef<Runtime | null>(null);
   // Persist the cooldown through a camera restart. A late frame captured
   // before hang-up must not count towards the next stable face.
@@ -60,6 +64,8 @@ export function NuboDeskFaceWake({ gaze, gate, presence, onSuppressed, enabled, 
   }, [busy, presence]);
   useEffect(() => { wakeRef.current = onWake; }, [onWake]);
   const stop = useCallback(() => {
+    preparing.current?.dispose();preparing.current=null;
+    launchTrial?.clear();
     gate.interrupted();
     gaze?.clear();
     hangUp();
@@ -78,13 +84,13 @@ export function NuboDeskFaceWake({ gaze, gate, presence, onSuppressed, enabled, 
       video.current.pause();
       video.current.srcObject = null;
     }
-  }, [hangUp,gaze,gate]);
+  }, [hangUp,gaze,gate,launchTrial]);
   useEffect(() => {
     if (!enabled || !busy) return;
     // Independent of frame delivery, including a frozen video or worker.
     const timer = window.setInterval(() => {
       const reason = presence.check(performance.now(), seconds.current);
-      if (reason === "stalled") { stop(); return; }
+      if (reason === "stalled") { stop();launchTrial?.fail(); return; }
       if (reason === "absent") {
         // Avoid a new greeting to a bystander who was present at hang-up.
         if (runtime.current) gate.afterAbsence(performance.now());
@@ -92,7 +98,7 @@ export function NuboDeskFaceWake({ gaze, gate, presence, onSuppressed, enabled, 
       }
     }, 100);
     return () => window.clearInterval(timer);
-  }, [enabled, busy, stop, hangUp, gate, presence]);
+  }, [launchTrial, enabled, busy, stop, hangUp, gate, presence]);
   const arm = useCallback(async () => {
     if (arming.current || document.hidden || runtime.current) return;
     if (!enabled || !navigator.mediaDevices?.getUserMedia ||
@@ -104,10 +110,11 @@ export function NuboDeskFaceWake({ gaze, gate, presence, onSuppressed, enabled, 
     let pendingStream: MediaStream | null = null;
     try {
       // Only staff can request permission on the admin page.
-      const grants = await Promise.all(["camera","microphone"].map(name =>
+      const grants = launchTrial ? [] : await Promise.all(["camera","microphone"].map(name =>
         navigator.permissions.query({name: name as PermissionName})));
       if (attempt.current !== id) return;
       if (grants.some(g => g.state !== "granted") || document.hidden) return stop();
+      const warm=preparing.current=launchTrial && !launchTrial.baseline ? prepareFaceEngine():null;
       const permissionStream = await navigator.mediaDevices.getUserMedia({
         audio: false,
         video: {
@@ -135,7 +142,16 @@ export function NuboDeskFaceWake({ gaze, gate, presence, onSuppressed, enabled, 
         if (attempt.current === id) stop();
         return;
       }
-      const worker = new Worker("/desk-face/engine/wake-worker.js");
+      launchTrial?.mark("camera");
+      const warmed=warm && await warm.ready;
+      if(attempt.current!==id || document.hidden){
+        cameraStream.getTracks().forEach(track=>track.stop());
+        if(attempt.current===id)stop();
+        return;
+      }
+      preparing.current=null;
+      if(!warmed)warm?.dispose();
+      const worker=warmed && warm ? warm.worker : new Worker(launchTrial?"/desk-face/engine/start-v1.js?serial":"/desk-face/engine/wake-worker.js");
       const current: Runtime = {
         stream: cameraStream,
         worker,
@@ -146,29 +162,29 @@ export function NuboDeskFaceWake({ gaze, gate, presence, onSuppressed, enabled, 
         lastVideoTime: -1,
       };
       runtime.current = current;
-      cameraStream.getVideoTracks()[0].onended = () => {
-        if (runtime.current === current) stop();
-      };
+      const failFrame=()=>{if(runtime.current===current){stop();launchTrial?.fail();}};
+      cameraStream.getVideoTracks()[0].onended=failFrame;
       pendingStream = null;
       worker.onerror = () => {
-        if (runtime.current === current) stop();
+        if (runtime.current === current) {stop();launchTrial?.fail();}
       };
       // Cover silent video freezes, a stalled createImageBitmap and a
       // non-responsive worker even when no voice call is currently active.
       const expectFrame = () => {
         window.clearTimeout(current.frameDeadline);
         current.frameDeadline = window.setTimeout(() => {
-          if (runtime.current === current) stop();
+          failFrame();
         }, 3500);
       };
       let checking = false, nextCheck = 0;
-      worker.onmessage = ({ data }) => {
+      const receive = (data:MessageEvent["data"]) => {
         if (runtime.current !== current) return;
         if (data.kind === "error") {
-          stop();
+          stop();launchTrial?.fail();
           return;
         }
         if (data.kind === "ready") {
+          launchTrial?.mark("model");
           window.clearTimeout(current.deadline);
           expectFrame();
           current.interval = window.setInterval(async () => {
@@ -185,10 +201,10 @@ export function NuboDeskFaceWake({ gaze, gate, presence, onSuppressed, enabled, 
               // is approaching. Idle scans do not request microphone access.
               const verify = !busyRef.current && checking && t>=nextCheck;
               if (verify) nextCheck=t+175;
-              current.worker.postMessage({ kind: "frame", t, bitmap, mouth: verify || (!!mic.current && busyRef.current) }, [bitmap]);
+              current.worker.postMessage({ kind: "frame", t, bitmap, ...(launchTrial?{vision:busyRef.current}:{}), mouth: verify || (!!mic.current && busyRef.current) }, [bitmap]);
             } catch {
               current.inFlight = false;
-              if (runtime.current === current) stop();
+              failFrame();
             }
           }, 80);
         }
@@ -206,11 +222,21 @@ export function NuboDeskFaceWake({ gaze, gate, presence, onSuppressed, enabled, 
           if (document.hidden || !Array.isArray(data.faces) || !Number.isFinite(data.t) ||
               performance.now()-data.t>500 || data.t>performance.now()+10) {
             gate.interrupted();
+            launchTrial?.clear();
             checking=false;
             return;
           }
           const result = gate.update(faces, data.t, busyRef.current);
           checking = result.status==="approaching";
+          if(launchTrial){
+            if(checking && faces.length===1){
+              launchTrial.approach();
+            }else if(!result.wake)launchTrial.clear();
+            if(result.wake){
+              launchTrial.mark("face",result.arrivalAt);
+              launchTrial.mark("wake");
+            }
+          }
           if (result.status==="suppressed") onSuppressed();
           if (result.wake) {
             wakeRef.current(faces);
@@ -218,9 +244,11 @@ export function NuboDeskFaceWake({ gaze, gate, presence, onSuppressed, enabled, 
         }
       };
       current.deadline = window.setTimeout(() => {
-        if (runtime.current === current) stop();
+        failFrame();
       }, 30000);
-      worker.postMessage({ kind: "init", prepareMouth: true });
+      worker.onmessage=({data})=>receive(data);
+      if(warmed)receive({kind:"ready"});
+      else worker.postMessage({ kind: "init", prepareMouth: true });
     } catch {
       pendingStream?.getTracks().forEach(track => track.stop());
       if (attempt.current !== id) return;
@@ -229,11 +257,26 @@ export function NuboDeskFaceWake({ gaze, gate, presence, onSuppressed, enabled, 
         video.current.pause();
         video.current.srcObject = null;
       }
-      stop();
+      stop();launchTrial?.fail();
     }
-  }, [enabled, stop, mic, nextMode, gate, onSuppressed, gaze, presence]);
+  }, [launchTrial, enabled, stop, mic, nextMode, gate, onSuppressed, gaze, presence]);
   useEffect(() => {
     if (!enabled) { stop(); return; }
+    if(launchTrial){
+      // No device settings or pairing API is used by the standalone test.
+      // It cannot be armed from a URL alone, focus event or a background tab.
+      nextMode.current="smart";seconds.current=15;
+      const leave=()=>{stop();launchTrial.fail();};
+      const visibility=()=>{if(document.hidden)leave();};
+      window.addEventListener("pagehide",leave);
+      document.addEventListener("visibilitychange",visibility);
+      void arm();
+      return ()=>{
+        window.removeEventListener("pagehide",leave);
+        document.removeEventListener("visibilitychange",visibility);
+        nextMode.current=null;stop();
+      };
+    }
     let revision = 0;
     const pause = () => { revision++; nextMode.current = null; stop(); };
     const sync = async () => {
@@ -273,7 +316,7 @@ export function NuboDeskFaceWake({ gaze, gate, presence, onSuppressed, enabled, 
       window.removeEventListener("nubo:stop-auto-wake", pause);
       pause();
     };
-  }, [enabled, arm, stop, preferences, nextMode]);
+  }, [launchTrial, enabled, arm, stop, preferences, nextMode]);
   return enabled ? <video ref={video} muted playsInline autoPlay aria-hidden="true"
     style={{ position: "fixed", width: 1, height: 1, opacity: 0, pointerEvents: "none", left: -10, top: -10 }} /> : null;
 }
