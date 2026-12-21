@@ -80,3 +80,15 @@ test("a new guest instruction, even split, or a later turn supersedes a lookup",
  turn.lookup(1500);
  assert.equal(turn.guest("what about tomorrow",undefined,undefined,true,5400),true);
 });
+
+test("generic double room is not a PMS code, twin and exact room names stay distinct",()=>{
+ const both={...data,roomTypes:[{name:"智享雙人房",code:"CD",availableCount:2},{name:"智享雙床房",code:"CT",availableCount:1}]};
+ for(const roomCode of ["double","DBL","雙人房","智享雙人房","CD"]){
+   const s=verifiedAnswer(stay({roomCode}),both,now).speechText;
+   assert.match(s,/目前有智享雙人房/);
+   assert.doesNotMatch(s,/未查到|雙床房/);
+ }
+ assert.match(verifiedAnswer(stay({roomCode:"TWIN"}),both,now).speechText,/目前有智享雙床房/);
+ assert.match(verifiedAnswer(stay({roomCode:"PD"}),both,now).speechText,/未查到指定房型/);
+ assert.doesNotMatch(verifiedAnswer(stay({roomCode:"unspecified"}),both,now).speechText,/未查到/);
+});

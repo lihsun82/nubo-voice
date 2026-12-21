@@ -43,13 +43,14 @@ export async function POST(req:Request){
     if(tab.url().split("#")[0]!==target)return empty(502);
     await tab.getByRole("button",{name:"開始語音查房"}).click({timeout:15000});
     const start=Date.now();
-    let previous="";
+    let previous="",spoken="",confirmedAt=0;
     while(!req.signal.aborted && Date.now()-start<39300){
       const state=await tab.evaluate(()=>{
         const voice=document.querySelector("audio");
         return {actor:document.querySelector("img[data-nubo-look]")?.getAttribute("data-nubo-look"),
           status:document.querySelector("[role=status]")?.textContent,
           ok:!!document.querySelector("[data-confirmed=true]"),
+          words:document.querySelector("main section div + div:not([data-confirmed]):not([data-check]) + div:not([data-confirmed])")?.textContent||"",
           output:!!voice && !voice.paused && voice.currentTime>0,
           text:(document.querySelector("main")?.textContent||"").slice(0,450)};
       });
@@ -57,17 +58,17 @@ export async function POST(req:Request){
       if(state.output)outcomes.add("remote-audio");
       if(state.text.includes("您　"))outcomes.add("guest-speech");
       if(state.actor==="checking")outcomes.add("headset");
-      if(state.ok)outcomes.add("fresh-pms");
+      if(state.ok){outcomes.add("fresh-pms");if(!confirmedAt)confirmedAt=Date.now();if(state.words.includes("NUBO"))spoken=state.words.slice(-100);}
       if(state.ok && state.actor==="standby")outcomes.add("front-again");
       if(state.ok && state.status==="NUBO 正在回覆" && state.output)outcomes.add("spoken-answer");
-      if((outcomes.has("spoken-answer") && state.status==="麥克風已開啟") ||
+      if((outcomes.has("spoken-answer") && state.status==="麥克風已開啟" && Date.now()-confirmedAt>8500 && /(?:智享|臻選|智選|雙人|雙床|double|available|符合)/i.test(spoken)) ||
          (Date.now()-start>2500 && state.status==="麥克風未開啟"))break;
       await tab.waitForTimeout(110);
     }
     const last=(await tab.locator("main").textContent()||"").slice(0,430);
     const stop=tab.getByRole("button",{name:/結束語音|取消連線/});
     if(await stop.count())await stop.click({timeout:1500});
-    return Response.json({events,outcomes:[...outcomes],last},{headers});
+    return Response.json({events,outcomes:[...outcomes],last,spoken},{headers});
   }catch{return Response.json({events,outcomes:[...outcomes],interrupted:true},{headers,status:502});}
   finally{
     req.signal.removeEventListener("abort",close);
