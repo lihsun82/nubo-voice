@@ -42,9 +42,9 @@ export default function DeskFaceSwitch() {
     finally { writing.current = false; setSaving(false); }
   }
   return <>
-    <h2 style={{ margin: 0 }}>Google 臉部偵測測試</h2>
+    <h2 style={{ margin: 0 }}>AinuboX1 臉部偵測測試</h2>
     <p style={{ margin: 0 }}>僅供管理員在此頁測試鏡頭。自動迎賓不需要開啟此測試。</p>
-    <button type="button" role="switch" aria-label="Google 臉部偵測測試" aria-checked={enabled === true}
+    <button type="button" role="switch" aria-label="AinuboX1 臉部偵測測試" aria-checked={enabled === true}
       disabled={saving || enabled === null} onClick={change}
       style={{ width: "fit-content", minHeight: 44, padding: "8px 18px", borderRadius: 24,
         border: "1px solid #8daac3", color: "#fff", background: enabled ? "#286653" : "#32496e", cursor: "pointer" }}>
@@ -52,7 +52,7 @@ export default function DeskFaceSwitch() {
     </button>
     <span role="status">{message}</span>
     {enabled === null && <button type="button" onClick={refresh}>重新讀取</button>}
-    {enabled && <iframe title="Google 臉部偵測測試" src="/desk-face/panel.html" allow="camera 'self'; microphone 'none'"
+    {enabled && <iframe title="AinuboX1 臉部偵測測試" src="/desk-face/panel.html" allow="camera 'self'; microphone 'none'"
       style={{width:"100%",height:72,border:0}} />}
   </>;
 }

@@ -123,7 +123,7 @@ export default function Preview({settings,seconds}:{settings:VisionSettings;seco
       w.postMessage({kind:"init"});
     }catch{fail()}
   }
-  return <section id="vision-preview" aria-label="Vision 2.1.2 雙眼雷射">
+  return <section id="vision-preview" aria-label="AinuboX1 Vision 2.1.2 · 眼球追蹤模型">
     <div className="vp-row">
       <strong>本機視線預覽</strong>
       {running && <label className="vp-switch">顯示雷射
@@ -163,7 +163,7 @@ export default function Preview({settings,seconds}:{settings:VisionSettings;seco
             </div>
             <small>按下校正後正視鏡頭約兩秒。藍光代表正視，金光示意偏移方向。視線不控制收音或迎賓。</small>
           </div>}
-          <div className="vp-row"><b>嘴型追蹤</b><span>{info.points} 個特徵點</span></div>
+          <div className="vp-row"><b>AinuboX1 Vision 2.0 · 嘴型追蹤模型</b><span>{info.points} 個特徵點</span></div>
           <canvas ref={el=>{monitor.detail=el}} width="640" height="230" aria-label="內外唇輪廓"/>
           {!cameraOnly && <>
             <div className="vp-row"><b>麥克風波形</b><span>{info.db===null?"待測":info.db+" dBFS"}</span></div>
@@ -177,7 +177,7 @@ export default function Preview({settings,seconds}:{settings:VisionSettings;seco
       {mic && <NuboDeskMicControl input={mic} status={gate}/>}
       <label className="vp-row">本機比較（不更改正式設定）
         <select aria-label="本機比較" value={original?"original":"vision"} onChange={e=>setOriginal(e.target.value==="original")}>
-          <option value="vision">Vision 2.0</option><option value="original">原版智慧</option>
+          <option value="vision">AinuboX1 Vision 2.0 · 嘴型追蹤模型</option><option value="original">原版智慧</option>
         </select>
       </label>
       <small>同步率只反映嘴唇動作與聲音的時間重疊。無法辨識身分或分離同時說話的聲音。</small>
