@@ -116,7 +116,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
     const vision = isDesk ? nextVision.current : null;
     const speech = vision ? new VisionSpeech(faces, {mode:"vision",sensitivity:vision.sensitivity,suppress:vision.suppress})
       : mode==="normal" ? null : new DeskSpeech(mode,faces);
-    const guard = speech ? new DeskMicrophone(speech,setMicStatus) : null;
+    const guard = speech ? new DeskMicrophone(speech,setMicStatus,isDesk && !!vision) : null;
     mic.current = guard;
     setMicStatus("waiting");
     avatar.current?.reset();

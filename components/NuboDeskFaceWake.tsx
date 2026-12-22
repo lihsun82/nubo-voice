@@ -215,7 +215,7 @@ export function NuboDeskFaceWake({ nextVision, gaze, gate, presence, onSuppresse
           const now=performance.now();
           if (document.hidden || !Array.isArray(data.faces) || !Number.isFinite(data.t) ||
               now-data.t>500 || data.t>now+10) {
-            gate.interrupted();change.current.reset();
+            gate.interrupted();change.current.reset();mic.current?.continuity?.reset();
             checking=false;
             return;
           }
@@ -225,6 +225,7 @@ export function NuboDeskFaceWake({ nextVision, gaze, gate, presence, onSuppresse
             const visible=arrival?[]:faces;
             const guest = mic.current?.speech.observe(visible,data.t,now);
             presence.observe(mic.current ? (guest ? [guest] : []) : visible,now);
+            mic.current?.continuity?.frame(guest??null,!!guest && data.eyeLocks?.[faces.indexOf(guest)]===true,visible.length,data.t);
             if (mic.current) updateLamp(mic.current, guest?.gap,
               !!guest && data.eyeLocks?.[faces.indexOf(guest)] === true, data.t, now);
             if(arrival?.ready){
