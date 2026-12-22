@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#0b1523">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self';script-src 'self' 'wasm-unsafe-eval';style-src 'unsafe-inline';connect-src 'self';worker-src 'self';object-src 'none';base-uri 'none'">
+<title>NUBO 櫃檯｜主講者聲線分離測試</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(155deg,#112b36,#0a1221 55%);color:#f2f6fa;font:16px/1.62 system-ui,sans-serif;min-height:100dvh}main{width:min(100%,520px);margin:auto;padding:28px 19px 40px}header, .row{display:flex;align-items:center;justify-content:space-between;gap:10px}header{letter-spacing:2px;color:#8ce4d6;font-size:13px}h1{font-size:26px;letter-spacing:1px;margin:18px 0 5px}p{margin:8px 0 14px}small,footer,ol{color:#b7c8d9;font-size:14px}section{padding:18px;background:#15243a;border:1px solid #34495f;border-radius:20px;margin:18px 0}button{font:inherit;cursor:pointer;border:none;border-radius:14px;background:#80dfcf;color:#092731;font-weight:700;padding:12px;width:100%;min-height:50px}button:disabled{opacity:.42;cursor:default}.sub{background:#243b52;color:#fcf6e6;border:1px solid #496176}button:focus-visible{outline:3px solid gold}#action{background:#f3dbac;color:#132435;margin:14px 0 9px}#phase{color:#97ebdf;font-size:14px}#clock{font-variant-numeric:tabular-nums}#message{min-height:3.3em;font-size:18px}progress{display:block;appearance:none;height:7px;width:100%;border:none;border-radius:8px;overflow:hidden;background:#34495c;margin:8px 0}progress::-webkit-progress-bar{background:#34495c}progress::-webkit-progress-value{background:#86e6d5}ol{padding-left:22px}li{padding:2px 0}a{color:#9adedb}#privacy{margin-top:20px}video{width:106px;border-radius:10px;transform:scaleX(-1)}[hidden]{display:none!important}#result{color:#a3f1db}#camera{width:18px;height:18px;vertical-align:middle}footer{font-size:12px;line-height:2}
+</style>
+<main>
+<header><b>AINUBO X1</b><span>櫃檯測試版</span></header>
+<h1>主講者聲線分離</h1>
+<small>VoxLock　／　原音與分離後試聽</small>
+<section>
+<div class="row"><b id="phase">準備測試</b><span id="clock"></span></div>
+<p id="message" role="status">先下載約 88 MB 的模型與執行檔。建議使用 Wi-Fi。</p>
+<progress id="progress" value="0" max="1"></progress>
+<div id="camrow" class="row" hidden><video muted playsinline autoplay id="preview"></video><small id="face"></small></div>
+<label id="option"><input type="checkbox" id="camera"> 同時觀察眼球與嘴型</label>
+<button id="action">載入聲線模型</button>
+<div id="compare" hidden>
+<div class="row"><button id="raw" class="sub">A　原始收音</button><button id="clean">B　分離後</button></div>
+<p id="result"></p>
+</div>
+<button id="reset" class="sub" hidden>停止並清除</button>
+</section>
+<b>怎麼測最準？</b>
+<ol><li>先由主講者單獨說 4 秒，讓模型取得清楚聲線。</li><li>接著測 10 秒。主講者先說話，再遮嘴繼續說，請同伴在旁邊插話，最後讓同伴單獨說。</li><li>比較 A、B 兩段錄音。留意自己的字有沒有不見，旁人的聲音有沒有變小。</li></ol>
+<p id="privacy"><small>請先取得在場測試者同意。錄音暫放本機記憶體，不上傳、不撥號。畫面只作追蹤提示，不決定收音。換人請清除重測。離開頁面或完成後 3 分鐘自動清除。</small></p>
+<footer>VoxLock © 2026 Arbaz Siddiqui　<a href="NOTICE">來源</a> · <a href="LICENSE">Apache 2.0</a>　ONNX Runtime Web <a href="ort-license">MIT</a></footer>
+</main>
+<script src="trial.js"></script></html>
