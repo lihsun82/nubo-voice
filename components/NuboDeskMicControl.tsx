@@ -4,6 +4,8 @@ import { useNuboKioskLanguage } from "@/lib/nubo-kiosk-language";
 import type { DeskMicrophone } from "@/lib/nubo-desk-microphone";
 import type { GateStatus } from "@/lib/nubo-desk-speech";
 
+import { DeskTrackingLamp } from "./DeskTrackingLamp";
+
 const labels = {
   zh: ["請靠近鏡頭", "請面向鏡頭說話", "收音中", "請露出嘴部", "請輪流說話", "點一下啟用收音", "按住說話"],
   en: ["Move closer", "Face the camera to speak", "Listening", "Keep your mouth visible", "Speak one at a time", "Tap to enable audio", "Hold to talk"],
@@ -12,7 +14,7 @@ const labels = {
   vi: ["Hãy đến gần", "Nhìn vào camera khi nói", "Đang nghe", "Hãy để lộ miệng", "Xin nói lần lượt", "Chạm để bật mic", "Giữ để nói"],
 };
 const position = {waiting:0,ready:1,passing:2,held:2,unavailable:3,ambiguous:4,suspended:5};
-export function NuboDeskMicControl({input,status}:{input:DeskMicrophone;status:GateStatus}) {
+export function NuboDeskMicControl({input,status,showLamp=false}:{showLamp?:boolean;input:DeskMicrophone;status:GateStatus}) {
   const {language}=useNuboKioskLanguage();
   const copy=labels[language];
   const open=status==="passing" || status==="held";
@@ -37,7 +39,9 @@ export function NuboDeskMicControl({input,status}:{input:DeskMicrophone;status:G
     style={{display:"flex",flexWrap:"wrap",gap:10,alignItems:"center",justifyContent:"center",fontSize:15,color:open?"#76e4c9":"#f3eddc"}}>
     {status==="suspended" ? <button type="button" style={style} onClick={()=>input.resume()}>{copy[5]}</button> :
       <>
-        <span>{copy[position[status]]}</span>
+        {showLamp ? <DeskTrackingLamp input={input} language={language} reserve={copy[1]}
+          hint={open || status==="ambiguous" ? copy[position[status]] : ""}/> :
+          <span>{copy[position[status]]}</span>}
         {input.speech.mode==="smart" && <button type="button" style={style}
           onPointerDown={e=>{
             if(!e.isPrimary||e.button!==0) return;

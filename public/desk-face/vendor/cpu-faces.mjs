@@ -196,7 +196,7 @@ export async function createCpuFacePresenceDetector() {
   }
   return {
     prepareMouth,
-    async detect(bitmap, mouth = false, contours = false, onSingleMesh = undefined) {
+    async detect(bitmap, mouth = false, contours = false, onSingleMesh = undefined, onLampEyes = undefined) {
       if (mouth) void prepareMouth();
       const scale = Math.min(1, 320 / Math.max(bitmap.width, bitmap.height));
       const width = Math.max(1, Math.round(bitmap.width * scale));
@@ -227,6 +227,10 @@ export async function createCpuFacePresenceDetector() {
             const [points, presence] = await run(landmarks, prepareTensor(image,roi,256,0,255),256);
             if (presence[0] >= .4055) {
               const summary = summarize(points,roi,width,height);
+              // Optional display-only fallback. Never attach eye data to speech inputs.
+              if (onLampEyes && !(summary && Number.isFinite(summary.gap) && summary.gap>=0 && summary.gap<=1.25)) {
+                try { onLampEyes(faces[index],points,roi,width,height); } catch { /* lamp only */ }
+              }
               if (summary) {
                 faces[index].gap = summary.gap;
                 if (contours) Object.assign(faces[index],lipGeometry(points,roi,width,height));

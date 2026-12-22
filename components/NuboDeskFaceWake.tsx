@@ -6,6 +6,7 @@ import { isDeskMicMode, type DeskMicMode, type DeskFace } from "@/lib/nubo-desk-
 import type { DeskMicrophone } from "@/lib/nubo-desk-microphone";
 import type { DeskGaze } from "@/lib/nubo-desk-gaze";
 import { isVisionSettings, type VisionSettings } from "@/lib/nubo-vision-settings";
+import { updateLamp } from "./DeskTrackingLamp";
 type Props = {
   nextVision: React.RefObject<VisionSettings | null>;
   gaze?: DeskGaze;
@@ -137,7 +138,7 @@ export function NuboDeskFaceWake({ nextVision, gaze, gate, presence, onSuppresse
         if (attempt.current === id) stop();
         return;
       }
-      const worker = new Worker("/desk-face/engine/wake-worker.js?v=vision20");
+      const worker = new Worker("/desk-face/engine/wake-worker.js?v=lamp1");
       const current: Runtime = {
         stream: cameraStream,
         worker,
@@ -187,7 +188,7 @@ export function NuboDeskFaceWake({ nextVision, gaze, gate, presence, onSuppresse
               // is approaching. Idle scans do not request microphone access.
               const verify = !busyRef.current && checking && t>=nextCheck;
               if (verify) nextCheck=t+175;
-              current.worker.postMessage({ kind: "frame", t, bitmap, vision:busyRef.current && mic.current?.speech.vision === true, mouth: verify || (!!mic.current && busyRef.current) }, [bitmap]);
+              current.worker.postMessage({ kind: "frame", t, bitmap, lamp:busyRef.current && !!mic.current, vision:busyRef.current && mic.current?.speech.vision === true, mouth: verify || (!!mic.current && busyRef.current) }, [bitmap]);
             } catch {
               current.inFlight = false;
               if (runtime.current === current) stop();
@@ -204,6 +205,8 @@ export function NuboDeskFaceWake({ nextVision, gaze, gate, presence, onSuppresse
             const now = performance.now();
             const guest = mic.current?.speech.observe(faces, data.t, now);
             presence.observe(mic.current ? (guest ? [guest] : []) : faces, now);
+            if (mic.current) updateLamp(mic.current, guest?.gap,
+              !!guest && data.eyeLocks?.[faces.indexOf(guest)] === true, data.t, now);
           }
           if (document.hidden || !Array.isArray(data.faces) || !Number.isFinite(data.t) ||
               performance.now()-data.t>500 || data.t>performance.now()+10) {
