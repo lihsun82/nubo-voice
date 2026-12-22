@@ -3,7 +3,7 @@
 import { NUBO_WEB_VERSION } from "@/lib/nubo-web-releases";
 
 export type DeskState = "checking" | "unknown" | "desk" | "room" | "unpaired";
-export const VISION_LABEL = "AinuboX1 眼球追蹤模型";
+export const VISION_LABEL = "AinuboX1 Vision 2.1.2 · 眼球追蹤模型";
 export const PAIRING_EVENT = "nubo:desk-pairing-changed";
 
 export function DeskVisionStatus({state,refresh,disabled}:{
@@ -17,7 +17,7 @@ export function DeskVisionStatus({state,refresh,disabled}:{
   return <div id="desk-vision-status" style={{display:"grid",gap:9,lineHeight:1.6}}>
     <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,flexWrap:"wrap"}}>
       <strong style={{color:"#92f5dc",fontSize:18}}>{VISION_LABEL}</strong>
-      <span style={{color:"#c3d6e5",fontSize:14}}>Vision 2.1.2 · 本頁版本 · NUBO {NUBO_WEB_VERSION}</span>
+      <span style={{color:"#c3d6e5",fontSize:14}}>本頁版本 · NUBO {NUBO_WEB_VERSION}</span>
     </div>
     <div style={{display:"flex",gap:12,alignItems:"center",flexWrap:"wrap"}}>
       <span role="status" style={{color:desk?"#8df2d3":"#ffe1a1"}}>{status}</span>

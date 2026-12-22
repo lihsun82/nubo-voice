@@ -239,7 +239,7 @@ export default function AdminPage() {
               <a style={{ ...button, color: "#a7f3e8", background: "#153849", textDecoration: "none" }} href="#web-voice">語音與旋律設定</a>
               <a style={{ ...button, textDecoration: "none" }} href="#notifications">LINE 群組通知</a>
               <a style={{ ...button, textDecoration: "none" }} href="#wake">客房語音喚醒</a>
-              <a style={{ ...button, textDecoration: "none" }} href="#desk-face">智慧迎賓設定 · AinuboX1 眼球追蹤模型</a>
+              <a style={{ ...button, textDecoration: "none" }} href="#desk-face">智慧迎賓設定 · AinuboX1 Vision 2.1.2 · 眼球追蹤模型</a>
               <a style={{ ...button, textDecoration: "none" }} href="#desk-avatar">人形動態設定</a>
               <a style={{ ...button, textDecoration: "none" }} href="/">開啟 NUBO 首頁</a>
             </div>
@@ -343,15 +343,15 @@ export default function AdminPage() {
             </section>
             <section id="voice" style={card}>
               <h2>客房備用聲線</h2>
-              <p>停用 GPT-Live-1.1 或手動切換至備用聲線時，客房 X1 和網頁版都會使用這組設定。</p>
+              <p>停用 AinuboX1 Voice 1.2 或手動切換至備用聲線時，客房 X1 和網頁版都會使用這組設定。</p>
               {profile.engine === "openai" && <small>已配對且啟用的客房可直接通話，管理員登出後仍可使用。房客無需輸入授權碼。</small>}
               <label>語音核心
                 <select style={input} value={profile.engine} onChange={(event) => {
                   const engine = event.target.value as NuboVoiceEngine;
                   setProfile({ ...profile, engine, voice: engine === "gemini" ? "Leda" : "shimmer" });
                 }}>
-                  <option value="gemini">Gemini Live</option>
-                  <option value="openai">OpenAI Realtime</option>
+                  <option value="gemini">AinuboX1 Voice 備用（Gemini Live）</option>
+                  <option value="openai">AinuboX1 Voice 備用（OpenAI Realtime）</option>
                 </select>
               </label>
               <label>聲線

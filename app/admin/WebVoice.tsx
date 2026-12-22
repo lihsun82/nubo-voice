@@ -107,7 +107,7 @@ export default function WebVoice() {
   return <div className={styles.panel}>
     <div className={styles.heading}>
       <div><small>目前生效</small>
-        <p className={styles.current}>{saved.enabled ? "GPT-Live 1.1　"+LIVE_OPTIONS[saved.voice] : "原有語音設定"}</p>
+        <p className={styles.current}>{saved.enabled ? "AinuboX1 Voice 1.2　"+LIVE_OPTIONS[saved.voice] : "原有語音設定"}</p>
       </div>
       <span className={dirty?styles.pending:styles.synced}>{dirty?"尚未儲存":"已同步"}</span>
     </div>
@@ -116,7 +116,7 @@ export default function WebVoice() {
       <label>共用語音核心
         <select aria-label="共用語音核心" value={settings.enabled?LIVE_MODEL:"original"}
           onChange={e=>change({enabled:e.target.value===LIVE_MODEL})}>
-          <option value={LIVE_MODEL}>GPT-Live 1.1</option><option value="original">沿用原有語音設定</option>
+          <option value={LIVE_MODEL}>AinuboX1 Voice 1.2</option><option value="original">沿用原有語音設定</option>
         </select>
       </label>
       {settings.enabled && <label>聲線 · {Object.keys(LIVE_OPTIONS).length} 款
