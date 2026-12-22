@@ -143,8 +143,8 @@ export default function DeskFaceAutoWakeSwitch() {
     <div style={{padding:16,background:"#0e1a30",borderRadius:12,display:"grid",gap:10}}>
       {vision && enabled!==null && <>
         <label style={{display:"flex",alignItems:"center",gap:12,flexWrap:"wrap",justifyContent:"space-between"}}>
-          <strong style={{color:"#92f5dc",fontSize:18}}>Vision 2.0 嘴型追蹤</strong>
-          <button type="button" role="switch" aria-checked={vision.enabled} aria-label="Vision 2.0 嘴型追蹤"
+          <strong style={{color:"#92f5dc",fontSize:18}}>嘴型追蹤模型</strong>
+          <button type="button" role="switch" aria-checked={vision.enabled} aria-label="嘴型追蹤模型"
             disabled={saving} onClick={()=>void change(undefined,undefined,{...vision,enabled:!vision.enabled})}
             style={{borderRadius:22,padding:"9px 16px",minHeight:44,border:"1px solid #51808e",background:vision.enabled?"#185a50":"#243956",color:"#fff",cursor:"pointer"}}>
             {vision.enabled?"已開啟 · 點選關閉":"已關閉 · 點選開啟"}</button>
@@ -162,12 +162,12 @@ export default function DeskFaceAutoWakeSwitch() {
                 onChange={e=>void change(undefined,undefined,{...vision,suppress:e.target.checked})}/>
             </label>
           </div>
-          <small>比對主講者嘴型與聲音。兩人同時開口可能暫停收音，戴口罩時可按住說話。關閉 Vision 2.0 即恢復原來的收音模式。</small>
+          <small>Vision 2.0 · 比對主講者嘴型與聲音。兩人同時開口可能暫停收音，戴口罩時可按住說話。關閉嘴型追蹤模型即恢復原來的收音模式。</small>
         </>}
         <small>{enabled?"僅套用至已配對的 Live 櫃檯，約 5 秒內同步，從下一通生效。":"智慧迎賓已關閉，設定會先保留，櫃檯不會自動啟動鏡頭。"}</small>
       </>}
       <label style={{display:"flex",flexWrap:"wrap",gap:12,alignItems:"center"}}>
-        <strong>{vision?.enabled?"關閉 Vision 後的收音模式":"櫃檯收音模式"}</strong>
+        <strong>{vision?.enabled?"關閉嘴型追蹤模型後的收音模式":"櫃檯收音模式"}</strong>
         <select aria-label="櫃檯收音模式" value={mic??""} disabled={saving||enabled===null||!mic||vision?.enabled}
           style={{background:"#142d45",color:"white",borderRadius:10,padding:10,fontSize:16}}
           onChange={e=>{if(isDeskMicMode(e.target.value)) void change(undefined,e.target.value);}}>
@@ -194,7 +194,7 @@ export default function DeskFaceAutoWakeSwitch() {
           <option key={n} value={n}>{n} 秒{n===6 ? "（預設）" : ""}</option>)}
       </select>
     </label>
-    <small>一般模式在畫面無人時倒數。Vision、智慧和嚴格模式在主講者離開時倒數，旁人不會接手通話。主講者回到原位會取消倒數。鏡頭異常或關閉迎賓會結束通話。</small>
+    <small>一般模式在畫面無人時倒數。嘴型追蹤模型、智慧和嚴格模式在主講者離開時倒數，旁人不會接手通話。主講者回到原位會取消倒數。鏡頭異常或關閉迎賓會結束通話。</small>
     <span role="status">{message}</span>
     {enabled === null && <button type="button" onClick={refresh}>重新讀取</button>}
     {pairedDesk && (
