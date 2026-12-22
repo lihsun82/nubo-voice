@@ -88,7 +88,10 @@ async function handle(request: NextRequest, change: boolean) {
   const roomGreeting = `On connection, greet once immediately in ${language}, in your normal voice. Say exactly <say>${greeting}</say> and listen. Ignore the wake word, brief noises, echoes and unrelated background conversation. If the guest is already addressing you or interrupts, yield immediately, handle the request in their language and never restart the welcome.`;
   const facts = lookupPolicy();
   const desk = device?.room===null;
-  const calendarRule=desk?["農曆、陰曆、農民曆日期、春節、元宵、端午、中秋日期一律交後端 desk_lunar_calendar 依台灣時間換算，優先於 research_now 和 get_current_time。今天用 offset=0，明天用 1。春節正月初一、元宵正月十五、端午五月初五、中秋八月十五。照結果回答並保留閏字，日期不明先詢問，失敗勿猜。"]:[];
+  const calendarRule=desk?[
+    "遇到節氣、冬至、黃曆、外出或動土宜忌、財神、星座運勢或財運方位，先交後端 desk_lunar_calendar 查詢，不用 research_now 推算。依台灣日期查詢，昨天 offset=-1。冬至問農曆時自然帶一句吃湯圓的習俗。非當天勿說今天是冬至。黃曆依 almanac 的 travel、groundbreaking 回答，簡稱依 6tail 黃曆，僅供民俗參考。未列明勿說宜或忌，出行另看天候路況，施工依現場專業評估。",
+    "旅客提到星座請沿用上下文傳 sign，財運方位只用 star.luckyDirection，直說是 NUBO 自訂的趣味幸運方位，僅供娛樂。可以附一句 star.suggestion。不可承諾獲利或指示投資、下注。單問黃曆財神方位才用 almanac.wealthDirection，切勿混用。只回答所問，不主動索取生日或其他個資。",
+    "農曆、陰曆、農民曆日期、春節、元宵、端午、中秋日期一律交後端 desk_lunar_calendar 依台灣時間換算，優先於 research_now 和 get_current_time。今天用 offset=0，明天用 1。春節正月初一、元宵正月十五、端午五月初五、中秋八月十五。照結果回答並保留閏字，日期不明先詢問，失敗勿猜。"]:[];
   const instructions = [
     ...calendarRule,
     locale === "nan" ? LIVE_TAIGI_RULE : LIVE_LANGUAGE_RULE, LIVE_TURN_RULE, ...(desk?[DESK_TURN_RULE]:[]), facts, LIVE_CONCIERGE_INSTRUCTION, scope, ...lighting, ...media,

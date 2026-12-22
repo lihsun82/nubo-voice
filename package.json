@@ -15,6 +15,7 @@
     "@sherpaw/kws": "0.3.0",
     "cmu-pronouncing-dictionary": "3.0.0",
     "loudness": "0.4.2",
+    "lunar-javascript": "1.7.9",
     "next": "16.2.9",
     "open": "11.0.0",
     "pinyin-pro": "3.29.5",

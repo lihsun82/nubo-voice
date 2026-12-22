@@ -217,7 +217,7 @@ export function startLiveCall(call: LiveCall) {
     } catch { /* Keep private tool errors out of the call. */ }
     finally { inFlight--; lastActivity = Date.now(); }
     if (ended || closing) return;
-    if (floor && revision!==turnRevision && /^(research_now|search_nearby|get_weather|get_guest_guide|get_current_time|travel_plan)$/.test(item.name)) {
+    if (floor && revision!==turnRevision && /^(research_now|search_nearby|get_weather|get_guest_guide|get_current_time|desk_lunar_calendar|travel_plan)$/.test(item.name)) {
       output=JSON.stringify({superseded:true,instruction:"Ignore this outdated lookup. Only follow the guest’s latest question."});
     }
     const accepted = send({ type: "response.item.create", item: { type: "function_call_output", call_id: id, output } });
