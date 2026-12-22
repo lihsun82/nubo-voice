@@ -228,7 +228,7 @@ export async function createCpuFacePresenceDetector() {
             if (presence[0] >= .4055) {
               const summary = summarize(points,roi,width,height);
               // Optional display-only fallback. Never attach eye data to speech inputs.
-              if (onLampEyes && !(summary && Number.isFinite(summary.gap) && summary.gap>=0 && summary.gap<=1.25)) {
+              if (onLampEyes) {
                 try { onLampEyes(faces[index],points,roi,width,height); } catch { /* lamp only */ }
               }
               if (summary) {

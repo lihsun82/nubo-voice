@@ -155,8 +155,7 @@ export async function openInstantAudio(audio:InstantAudio, outgoing:MediaStream,
         // A short burst of energy is not a confirmed guest turn. Keep the
         // wake buffer intact and let Live yield to an actual request.
         if(roomCall) return "cloud";
-        // Never start a recording on a face-triggered call, including cold
-        // starts. Keep the guest-first path when speech is already buffered.
+        // Explicit language choices retain a live opening. Never talk over buffered speech.
         if(options.liveWelcome) return voiced ? "guest" : "cloud";
         if(!autoWake) return buffer && ctx.state==="running" ? "local" : "cloud";
         // The guest may continue in one breath. Count WebRTC preparation

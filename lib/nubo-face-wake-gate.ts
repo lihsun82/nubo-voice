@@ -39,7 +39,7 @@ function distance(a: FacePresence,b: FacePresence) {
 // separates visits even when two guests stand in exactly the same spot.
 const emptyMs = 420;
 const maxFrameGap = 350;
-const handoffMs = 420;
+const handoffMs = 320;
 export class FaceWakeGate {
   private phase: "first" | "occupied" | "next" = "first";
   private lastWake = -Infinity;
@@ -53,7 +53,17 @@ export class FaceWakeGate {
   private lastNotice = -Infinity;
 
   // A stopped camera, missing frames or a suspended tab are not an exit.
+  // After the previous call has been disposed, recheck the incoming
+  // visitor on a fresh frame. Never transfer speech, audio or a session.
+  acceptArrival(probe:FaceWakeGate,now:number) {
+    this.phase="next";
+    this.resumeAt=now;
+    this.pending=probe.verified;
+    this.lastFrame=probe.lastFrame;
+  }
+  private verified:Approach|null=null;
   interrupted() {
+    this.verified=null;
     this.pending = null;
     this.emptyFrames = 0;
     this.emptySince = Infinity;
@@ -137,8 +147,8 @@ export class FaceWakeGate {
       }
       c.checked = now;
     }
-    if (now-c.start<(handoff ? handoffMs : 1000) || c.n<(handoff ? 4 : 5) ||
-        now-this.lastWake<4000 || now<notBefore || !c.confirmed || !c.moved ||
+    if (now-c.start<(handoff ? handoffMs : 400) || c.n<(handoff ? 4 : 5) ||
+        (!handoff && now-this.lastWake<4000) || now<notBefore || !c.confirmed || !c.moved ||
         now-c.checked>(handoff ? 260 : 500)) return result("approaching");
     // One silent guest must not block the next person. Two unanswered
     // automatic calls still require a button press or expiry of the window.
@@ -150,9 +160,45 @@ export class FaceWakeGate {
     }
     this.phase="occupied";
     this.greeted=true;
+    this.verified=c;
     this.lastWake=now;
     this.pending=null;
     return {...result("locked",true),arrivalAt:c.start};
+  }
+}
+
+// A fresh, uninterrupted empty interval followed by one moving visitor.
+// A short same-position return remains the original call. No identity data.
+export class DeskChange {
+  private last=-Infinity;
+  private since=Infinity;
+  private count=0;
+  private previous?:FacePresence;
+  private probe?:FaceWakeGate;
+  reset() {
+    this.since=Infinity; this.count=0; this.previous=undefined;
+    this.last=-Infinity; this.probe=undefined;
+  }
+  observe(faces:FacePresence[],now:number) {
+    if(now<=this.last||now-this.last>maxFrameGap)this.reset();
+    this.last=now;
+    if(!faces.length) {
+      this.probe=undefined;
+      if(this.count===0)this.since=now; this.count++;
+      return null;
+    }
+    const f=faces.length===1&&eligible(faces[0])?faces[0]:undefined;
+    if(!f){this.reset();return null;}
+    const gap=now-this.since, prev=this.previous;
+    if(!this.probe&&prev&&this.count>=4&&gap>=520&&
+      (gap>=1600||distance(prev,f)>.13||Math.abs(f.width/prev.width-1)>.24)) {
+      // A probe has no prior greeting. Start with fresh evidence.
+      this.probe=new FaceWakeGate();
+    }
+    this.count=0;this.since=Infinity;
+    if(!this.probe){this.previous=f;return null;}
+    const result=this.probe.update(faces,now);
+    return {ready:result.wake?this.probe:null};
   }
 }
 

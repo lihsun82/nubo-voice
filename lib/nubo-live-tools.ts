@@ -16,8 +16,9 @@ function tool(name: string, description: string, properties: Record<string, unkn
 }
 
 // Share the same allowlist with the browser. No staff, email or desktop actions.
-export function webVoiceTools(room: { lightEnabled: boolean; weatherEnabled: boolean; musicEnabled?: boolean } | null) {
+export function webVoiceTools(room: { lightEnabled: boolean; weatherEnabled: boolean; musicEnabled?: boolean } | null,desk=false) {
   return [
+    ...(desk&&!room?[tool("desk_lunar_calendar","台灣農曆國曆互查。今天 offset=0，明天 1，昨天 -1。國曆用 solar、農曆用 lunar，格式 YYYY-MM-DD，閏月另加 leap=true。三種輸入擇一。",{solar:text,lunar:text,leap:{type:"boolean"},offset:{type:"integer"}})]:[]),
     tool("end_voice_call", "Only for a final goodbye or no more needs in any language. Copy the entire latest guest utterance verbatim. Never for a question, quote, translation, further request or assistant speech.",
       { utterance: text }, ["utterance"]),
     tool("get_current_time", "查詢台灣現在時間與日期。", {}),

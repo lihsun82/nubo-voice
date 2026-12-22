@@ -271,7 +271,7 @@ export function startLiveCall(call: LiveCall) {
     if(call.instant) {
       opening = await openInstantAudio(call.instant,outgoing,{
         signal:abort.signal, language, roomCall: room!==null,
-        liveWelcome:deskWelcome, selectedLanguage:call.selectedLanguage,
+        liveWelcome:deskWelcome && (!!call.selectedLanguage || language==="nan"), selectedLanguage:call.selectedLanguage,
         autoWake:!!call.autoWake, level:value=>call.openingLevel?.(value),
         caption:text=>call.openingText?.(text), failure:message=>finish(message,true),
       });
@@ -359,12 +359,13 @@ export function startLiveCall(call: LiveCall) {
         }
       }
     };
-    const selection=deskWelcome ? undefined : opening?.select();
+    const fastDesk=deskWelcome && !call.selectedLanguage && language!=="nan";
+    const selection=deskWelcome && !fastDesk ? undefined : opening?.select();
     await pc.setLocalDescription(await pc.createOffer());
     // An unavailable ringtone must never block the call.
     const [, , selected]=await Promise.all([gatherIce(pc, abort.signal), Promise.race([firstRing, dial]), selection]);
     // No playback or 160 ms audio check on the critical path for face wake.
-    openingMode=deskWelcome && opening ? await opening.select() : selected ?? "cloud";
+    openingMode=deskWelcome && !fastDesk && opening ? await opening.select() : selected ?? "cloud";
     if (ended || closing) return;
     if(opening && !call.autoWake) void dial.then(()=>opening?.afterRings(openingMode));
     const response = await fetch("/api/web-voice", {
@@ -372,7 +373,7 @@ export function startLiveCall(call: LiveCall) {
       headers: { "Content-Type": "application/json", "X-Nubo-Web-App": "1",
         ...(call.selectedLanguage ? {"X-Nubo-Selected-Language":language} : {}),
         ...(openingMode!=="cloud" ? {"X-Nubo-Opening":openingMode} : {}),
-        ...(deskWelcome ? {"X-Nubo-Desk-Speaker":"live-v2"} : {}),
+        ...(deskWelcome && openingMode!=="local" ? {"X-Nubo-Desk-Speaker":"live-v2"} : {}),
         ...(room ? { "X-Nubo-Voice-Room": room } : {}) },
       body: JSON.stringify({ sdp: pc.localDescription?.sdp, language, ...(roomHasMusic(room) ? {hasRoomTrack:true} : {}) }),
     });
@@ -406,5 +407,5 @@ export function startLiveCall(call: LiveCall) {
     });
     return response.ok && !ended && !closing;
   }
-  return Object.assign(stop, { chooseLanguage });
+  return Object.assign(stop, { chooseLanguage, finishDeskChange:()=>{ if(call.deskPresence && closing)finish(); } });
 }

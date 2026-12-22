@@ -6,7 +6,7 @@ self.onmessage = async ({data}) => {
       if (typeof OffscreenCanvas !== "function" || !new OffscreenCanvas(1, 1).getContext("2d")) {
         throw new Error("此瀏覽器缺少背景影像畫布");
       }
-      const {createCpuFacePresenceDetector} = await import("/desk-face/vendor/cpu-faces.mjs?v=lamp1");
+      const {createCpuFacePresenceDetector} = await import("/desk-face/vendor/cpu-faces.mjs?v=desk-fast2");
       detector = await createCpuFacePresenceDetector();
       if (data.prepareMouth) void detector.prepareMouth();
       void import("/desk-face/engine/eye-signal.mjs?v=21").then(m=>{readEyes=m.readEyes}).catch(()=>{});

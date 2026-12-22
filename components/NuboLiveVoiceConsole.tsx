@@ -278,10 +278,19 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
         if (stopping) return { ok: false };
         const { room: current, musicEnabled } = getNuboGuestConfigSnapshot();
         if ((current?.roomNumber ?? null) !== room) return { ok: false, error: "room_changed" };
-        const definition = webVoiceTools(current && { ...current, musicEnabled }).find(tool => tool.name === name);
+        const definition = webVoiceTools(current && { ...current, musicEnabled },isDesk).find(tool => tool.name === name);
         if (!definition || definition.parameters.required.some(key => args[key] == null) ||
             Object.keys(args).some(key => !Object.hasOwn(definition.parameters.properties, key))) {
           return { ok: false, error: "tool_unavailable" };
+        }
+        if (isDesk && name==="desk_lunar_calendar") {
+          try {
+            const result=await fetch("/api/desk-face/calendar",{method:"POST",cache:"no-store",redirect:"error",
+              signal:AbortSignal.timeout(3500),headers:{"Content-Type":"application/json","X-Nubo-Web-App":"1"},
+              body:JSON.stringify(args)});
+            if(result.ok&&!stopping)return await result.json();
+          } catch { /* report unavailable, never infer a lunar date */ }
+          return {ok:false,error:"農曆查詢未完成，勿猜測日期"};
         }
         if (name === "open_youtube" || name === "control_youtube") return music.execute(name, args);
         if (name === "end_voice_call") return { ok: await farewell.confirm(args.utterance) };
@@ -380,7 +389,11 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
   return <div data-nubo-web-call="live" data-instant-response={paired ? "2.2" : undefined} style={{ display: "contents" }}>
     {deskFaceAutoWakeEnabled && room === null && <NuboDeskFaceWake enabled presence={deskPresence} gate={deskGate} gaze={gaze}
       onSuppressed={recordDeskSuppression} manualHangups={deskHangups} preferences={preferences}
-      busy={state !== "idle" && state !== "error"} onLeave={() => active.current?.()} mic={mic} nextMode={nextMode} nextVision={nextVision}
+      busy={state !== "idle" && state !== "error"} onLeave={replace => {
+        const old=liveCall.current;
+        active.current?.();
+        if(replace)old?.finishDeskChange();
+      }} mic={mic} nextMode={nextMode} nextVision={nextVision}
       onWake={faces => toggle(getNuboKioskLanguage().voiceLanguage, true, faces)} />}
     <NuboConciergeKiosk deskMic={state === "connected" && mic.current ? <NuboDeskMicControl showLamp input={mic.current} status={micStatus} /> : null}
       x1Live={room !== null ? {player:audio,feed:avatar} : undefined}
