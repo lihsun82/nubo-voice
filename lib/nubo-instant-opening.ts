@@ -6,6 +6,7 @@ type Options = {
   language: NuboKioskLanguage;
   roomCall: boolean;
   liveWelcome?: boolean;
+  rapid?: boolean;
   selectedLanguage?: boolean;
   autoWake: boolean;
   signal: AbortSignal;
@@ -110,14 +111,17 @@ export async function openInstantAudio(audio:InstantAudio, outgoing:MediaStream,
       meter.connect(ctx.destination);
       const started=ctx.currentTime;
       source.start(0,0,duration);
-      options.caption(label);
+      if(!options.rapid) options.caption(label);
       const measure=()=>{
         if(!playing) return;
         meter.getFloatTimeDomainData(samples);
         let energy=0;
         for(const x of samples) energy+=x*x;
         const level=Math.sqrt(energy/samples.length);
-        if(deskWake && ctx.currentTime>started && level>.005) rendered=true;
+        if(deskWake && !rendered && ctx.currentTime>started && level>.005){
+          rendered=true;
+          if(options.rapid) options.caption(label);
+        }
         options.level(level);
         if(ctx.currentTime-started>duration+.15) return stopSound();
         frame=requestAnimationFrame(measure);
@@ -166,7 +170,7 @@ export async function openInstantAudio(audio:InstantAudio, outgoing:MediaStream,
         if(!autoWake) return buffer && ctx.state==="running" ? "local" : "cloud";
         // The guest may continue in one breath. Count WebRTC preparation
         // toward the speech check, never add a full extra pause after ICE.
-        const left=160-(performance.now()-armTime);
+        const left=(options.rapid ? 0 : 160)-(performance.now()-armTime);
         if(left>0) await new Promise(resolve=>window.setTimeout(resolve,left));
         if(stopped || signal.aborted) return "cloud";
         // A microphone energy cue alone must never put the desk session

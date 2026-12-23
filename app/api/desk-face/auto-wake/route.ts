@@ -1,3 +1,5 @@
+import {trialPass} from "@/lib/desk-live-pass";
+import {deskAvatarDefaults} from "@/lib/nubo-desk-avatar";
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminSession, getGuestDeviceSession, isSameOriginAdminWrite } from "@/lib/nubo-admin-auth";
 import { isDeskMicMode, type DeskMicMode } from "@/lib/nubo-desk-speech";
@@ -16,6 +18,7 @@ const reply = (enabled: boolean, status = 200, error?: string, pairedDesk = fals
 
 export async function GET(request: NextRequest) {
   const [device, admin] = await Promise.all([getGuestDeviceSession(request), getAdminSession(request)]);
+  if (!device && trialPass(request)) return reply(true,200,undefined,true,15,deskAvatarDefaults,"smart",{enabled:true,sensitivity:"normal",suppress:true});
   if (!admin && (!device || device.room !== null)) return reply(false, 403);
   try {
     // A missing or damaged animation preference must never disable face detection.

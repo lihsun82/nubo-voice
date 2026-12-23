@@ -35,14 +35,14 @@ import { inventoryPurpose } from "@/lib/nubo-booking-handoff";
 import type { RoomPhotoRequest } from "@/lib/nubo-room-photos";
 import { reportRoomVoiceFailure } from "@/lib/nubo-room-voice-status";
 
-type Props = { room: string | null; onBackup: () => void; deskFaceAutoWakeEnabled?: boolean };
+type Props = { trial?:{audio?:InstantAudio}; room: string | null; onBackup: () => void; deskFaceAutoWakeEnabled?: boolean };
 const actionStyle: React.CSSProperties = {
   position: "fixed", zIndex: 105, bottom: "max(28px,env(safe-area-inset-bottom))",
   left: "50%", transform: "translateX(-50%)", background: "#132b48", color: "#fff",
   padding: "14px 20px", border: "1px solid #a7f3e8", borderRadius: 16, width: "max-content",
 };
 
-export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled = false }: Props) {
+export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEnabled = false }: Props) {
   const { handoff, link, resetLink } = useGuestBookingPage();
   const [state, setState] = useState<"idle" | "ringing" | "connecting" | "connected" | "error">("idle");
   const [transcript, setTranscript] = useState("");
@@ -70,13 +70,13 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
   const paired = isDesk || room !== null;
   useEffect(() => {
     if (!paired) return;
-    const audio = prepareInstantAudio();
+    const audio = trial?.audio ?? prepareInstantAudio();
     instant.current = audio;
     return () => {
       instant.current = undefined;
-      if (audio) void audio.ctx.close().catch(()=>{});
+      if (audio && !trial?.audio) void audio.ctx.close().catch(()=>{});
     };
-  }, [paired]);
+  }, [paired,trial?.audio]);
   useEffect(() => {
     if (!isDesk || state!=="connected" || micStatus!=="suspended") return;
     const guard=mic.current;
@@ -107,7 +107,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
     };
   }, []);
 
-  function toggle(language: NuboKioskLanguage, autoWake = false, faces:DeskFace[] = [], roomWake = false, takeMic?:()=>MediaStream|undefined) {
+  function toggle(language: NuboKioskLanguage, autoWake = false, faces:DeskFace[] = [], roomWake = false, takeMic?:()=>MediaStream|undefined,arrivalAt?:number) {
     if (roomWake) {
       const config=getNuboGuestConfigSnapshot();
       if (!room || config.room?.roomNumber!==room || !config.roomWakeEnabled || document.hidden || active.current) return;
@@ -135,9 +135,9 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
     setError("");
     setTranscript("");
     setGuestCaption(false);
-    const timingEnabled = new URLSearchParams(window.location.search).get("voiceTiming") === "1";
+    const timingEnabled = !!trial || new URLSearchParams(window.location.search).get("voiceTiming") === "1";
     setTiming(timingEnabled ? "回應計時中" : "");
-    const started = performance.now();
+    const started = trial && arrivalAt!==undefined ? arrivalAt : performance.now();
     setAudioCheck("");
     let lastInput=-Infinity, lastGate=-Infinity, lastSend=-Infinity, lastOutput=-Infinity, lastUpdate=-Infinity;
     if(timingEnabled && isDesk && guard) {
@@ -199,6 +199,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
     const pilot = room==="201" && getNuboGuestConfigSnapshot().room?.roomNumber===room &&
       getNuboGuestConfigSnapshot().roomWakeEnabled && getNuboGuestConfigSnapshot().wake201;
     const stop = startLiveCall({
+      trial:!!trial,
       deskPresence: isDesk ? deskPresence : undefined,
       player, room, language, autoWake, deskMic: guard ?? undefined, deskVision: !!vision, browsing: () => browsing.current,
       deskInterrupt: guard ? () => {
@@ -313,6 +314,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
             Object.keys(args).some(key => !Object.hasOwn(definition.parameters.properties, key))) {
           return { ok: false, error: "tool_unavailable" };
         }
+        if(trial && ["guest_service_alert","notify_arrival_intent"].includes(name))return {ok:false,error:"實測不發送通知"};
         if (isDesk && name==="desk_lunar_calendar") {
           try {
             const result=await fetch("/api/desk-face/calendar",{method:"POST",cache:"no-store",redirect:"error",
@@ -425,7 +427,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
         active.current?.();
         if(replace)old?.finishDeskChange();
       }} mic={mic} nextMode={nextMode} nextVision={nextVision}
-      onWake={faces => toggle(getNuboKioskLanguage().voiceLanguage, true, faces)} />}
+      onWake={(faces,at) => toggle(getNuboKioskLanguage().voiceLanguage, true, faces,false,undefined,at)} />}
     <NuboConciergeKiosk deskMic={state === "connected" && mic.current ? <NuboDeskMicControl showLamp input={mic.current} status={micStatus} /> : null}
       x1Live={room !== null ? {player:audio,feed:avatar} : undefined}
       deskAvatar={isDesk ? {player:audio,feed:avatar,preferences,gaze} : undefined} state={state} transcript={transcript} guestCaption={guestCaption} callError={error} canCancelDial
@@ -446,6 +448,6 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
     {blocked && <button type="button" style={actionStyle} onClick={() => {
       void audio.current?.play().then(() => setBlocked(false)).catch(() => setBlocked(true));
     }}>開啟通話聲音</button>}
-    {backup && <button type="button" style={actionStyle} onClick={onBackup}>切換至原有聲線</button>}
+    {backup && <button type="button" style={actionStyle} onClick={onBackup}>{trial?"重新啟動測試":"切換至原有聲線"}</button>}
   </div>;
 }

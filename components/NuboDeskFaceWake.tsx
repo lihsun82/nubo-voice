@@ -21,7 +21,7 @@ type Props = {
   busy: boolean;
   manualHangups: number;
   onLeave: (replace?:boolean) => void;
-  onWake: (faces:DeskFace[]) => void;
+  onWake: (faces:DeskFace[],arrivalAt?:number) => void;
 };
 type Runtime = {
   stream: MediaStream;
@@ -240,7 +240,7 @@ export function NuboDeskFaceWake({ nextVision, gaze, gate, presence, onSuppresse
           checking = result.status==="approaching" || !!result.candidate;
           if (result.status==="suppressed") onSuppressed();
           if (result.wake) {
-            wakeRef.current(faces);
+            wakeRef.current(faces,result.arrivalAt);
           }
         }
       };

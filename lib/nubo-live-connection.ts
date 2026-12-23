@@ -30,6 +30,7 @@ function gatherIce(peer: RTCPeerConnection, signal: AbortSignal) {
 import type { DeskMicrophone } from "./nubo-desk-microphone";
 import type { DeskCallPresence } from "./nubo-face-wake-gate";
 type LiveCall = {
+  trial?:boolean;
   deskPresence?: DeskCallPresence;
   deskMic?: DeskMicrophone;
   deskVision?: boolean;
@@ -76,6 +77,8 @@ export function startLiveCall(call: LiveCall) {
   let opening: Awaited<ReturnType<typeof openInstantAudio>>;
   let openingMode: OpeningMode = "cloud";
   const deskWelcome = room === null && (!!call.autoWake || !!call.deskPresence);
+  const trial = deskWelcome && !!call.trial;
+  const rapid = trial && !!call.autoWake && !call.selectedLanguage && language!=="nan";
   let remote: MediaStream | undefined;
   let cancelDeskPlayback: (()=>void)|undefined;
   function playRemote() {
@@ -141,7 +144,7 @@ export function startLiveCall(call: LiveCall) {
         try {
           const status=await fetch("/api/web-voice",{
             method:"PATCH",cache:"no-store",redirect:"error",
-            headers:{"Content-Type":"application/json","X-Nubo-Web-App":"1"},
+            headers:{"Content-Type":"application/json","X-Nubo-Web-App":"1",...(trial?{"X-Nubo-Desk-Trial":"1"}:{})},
             body:JSON.stringify({handle:languageHandle,floor:mode,seq}),
             signal:AbortSignal.any([abort.signal,AbortSignal.timeout(3000)]),
           });
@@ -298,7 +301,7 @@ export function startLiveCall(call: LiveCall) {
     if(call.instant) {
       opening = await openInstantAudio(call.instant,outgoing,{
         signal:abort.signal, language, roomCall: room!==null,
-        liveWelcome:deskWelcome, selectedLanguage:call.selectedLanguage,
+        liveWelcome:deskWelcome && !rapid, rapid, selectedLanguage:call.selectedLanguage,
         autoWake:!!call.autoWake, level:value=>call.openingLevel?.(value),
         caption:text=>call.openingText?.(text), failure:message=>finish(message,true),
       });
@@ -388,7 +391,7 @@ export function startLiveCall(call: LiveCall) {
     };
     // Paired desk calls must not suppress the live greeting based on a scheduled
     // local clip or a short microphone burst. Keep the buffered input intact.
-    const selection=deskWelcome ? undefined : opening?.select();
+    const selection=deskWelcome && !rapid ? undefined : opening?.select();
     await pc.setLocalDescription(await pc.createOffer());
     // An unavailable ringtone must never block the call.
     const [, , selected]=await Promise.all([gatherIce(pc, abort.signal), Promise.race([firstRing, dial]), selection]);
@@ -398,7 +401,7 @@ export function startLiveCall(call: LiveCall) {
     if(opening && !call.autoWake) void dial.then(()=>opening?.afterRings(openingMode));
     const response = await fetch("/api/web-voice", {
       method: "POST", cache: "no-store", redirect: "error", signal: abort.signal,
-      headers: { "Content-Type": "application/json", "X-Nubo-Web-App": "1",
+      headers: { "Content-Type": "application/json", "X-Nubo-Web-App": "1", ...(trial?{"X-Nubo-Desk-Trial":"1"}:{}),
         ...(call.selectedLanguage ? {"X-Nubo-Selected-Language":language} : {}),
         ...(openingMode!=="cloud" ? {"X-Nubo-Opening":openingMode} : {}),
         ...(deskWelcome ? {"X-Nubo-Desk-Speaker":"live-v2"} : {}),
@@ -407,6 +410,7 @@ export function startLiveCall(call: LiveCall) {
     });
     if (!response.ok) {
       if ([401, 403].includes(response.status)) return finish("請重新登入或確認客房配對。");
+      if (trial && response.status===429) return finish("本次測試開啟次數過多，請稍後再試。");
       if (response.status === 409) return finish("語音設定已變更，請重新整理。", true);
       return finish("語音服務暫時無法連線。", true);
     }
@@ -429,7 +433,7 @@ export function startLiveCall(call: LiveCall) {
     const response = await fetch("/api/web-voice", {
       method: "PATCH", cache: "no-store", redirect: "error",
       signal: AbortSignal.any([abort.signal, AbortSignal.timeout(4000)]),
-      headers: { "Content-Type": "application/json", "X-Nubo-Web-App": "1",
+      headers: { "Content-Type": "application/json", "X-Nubo-Web-App": "1", ...(trial?{"X-Nubo-Desk-Trial":"1"}:{}),
         ...(room ? { "X-Nubo-Voice-Room": room } : {}) },
       body: JSON.stringify({ handle: languageHandle, language: choice }),
     });

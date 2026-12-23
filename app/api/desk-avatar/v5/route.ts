@@ -1,3 +1,4 @@
+import {trialPass} from "@/lib/desk-live-pass";
 import { randomBytes } from "node:crypto";
 import { unseal, addDeskGaze } from "@/lib/nubo-desk-r2";
 import type { NextRequest } from "next/server";
@@ -18,7 +19,11 @@ export async function GET(request: NextRequest) {
     "Referrer-Policy": "no-referrer", "Permissions-Policy": "microphone=(), camera=(), geolocation=()",
   });
   try {
-    const device = await getGuestDeviceSession(request);
+    const paired = await getGuestDeviceSession(request);
+    const trial = !paired && request.headers.get("sec-fetch-dest")==="iframe" &&
+      request.headers.get("sec-fetch-site")==="same-origin" && request.nextUrl.searchParams.get("surface")!=="x1"
+      ? trialPass(request) : null;
+    const device = paired ?? trial;
     const denied = () => new Response(null, {status:403,headers});
     if (!device) return denied();
     const roomDisplay = request.nextUrl.searchParams.get("surface") === "x1";
@@ -28,7 +33,7 @@ export async function GET(request: NextRequest) {
       if (request.headers.get("sec-fetch-dest") !== "iframe" ||
           request.headers.get("sec-fetch-site") !== "same-origin") return denied();
       if (device.room !== null && (!device.room || !(await readRoomProfile(device.room))?.enabled)) return denied();
-    } else if (device.room !== null || !await readDeskFaceAutoWakeEnabled() || !(await readWebVoice()).settings.enabled) {
+    } else if (device.room !== null || (!trial && !await readDeskFaceAutoWakeEnabled()) || !(await readWebVoice()).settings.enabled) {
       return denied();
     }
     const code = await unseal();
