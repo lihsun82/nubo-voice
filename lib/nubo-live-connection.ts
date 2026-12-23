@@ -86,12 +86,14 @@ export function startLiveCall(call: LiveCall) {
       cancelDeskPlayback?.();
       let disposed=false;
       const current=()=>!disposed && !ended && !closing && player.srcObject===stream;
-      let retry=0;
+      let retry=0, pending=false, blocked=false;
       const start=()=>{
-        if(!current())return;
-        void player.play().catch(error=>{
+        if(!current() || pending || blocked)return;
+        pending=true;
+        void player.play().then(()=>{ pending=false; },error=>{
+          pending=false;
           if(!current() || !player.paused)return;
-          if(error?.name==="NotAllowedError" || retry)call.blocked();
+          if(error?.name==="NotAllowedError" || retry){ blocked=true; call.blocked(); }
           else retry=window.setTimeout(start,180);
         });
       };
@@ -296,7 +298,7 @@ export function startLiveCall(call: LiveCall) {
     if(call.instant) {
       opening = await openInstantAudio(call.instant,outgoing,{
         signal:abort.signal, language, roomCall: room!==null,
-        liveWelcome:deskWelcome && (!!call.selectedLanguage || language==="nan"), selectedLanguage:call.selectedLanguage,
+        liveWelcome:deskWelcome, selectedLanguage:call.selectedLanguage,
         autoWake:!!call.autoWake, level:value=>call.openingLevel?.(value),
         caption:text=>call.openingText?.(text), failure:message=>finish(message,true),
       });
@@ -384,13 +386,14 @@ export function startLiveCall(call: LiveCall) {
         }
       }
     };
-    const fastDesk=deskWelcome && !call.selectedLanguage && language!=="nan";
-    const selection=deskWelcome && !fastDesk ? undefined : opening?.select();
+    // Face wake must not suppress the live greeting based on a scheduled
+    // local clip or a short microphone burst. Keep the buffered input intact.
+    const selection=deskWelcome ? undefined : opening?.select();
     await pc.setLocalDescription(await pc.createOffer());
     // An unavailable ringtone must never block the call.
     const [, , selected]=await Promise.all([gatherIce(pc, abort.signal), Promise.race([firstRing, dial]), selection]);
     // No playback or 160 ms audio check on the critical path for face wake.
-    openingMode=deskWelcome && !fastDesk && opening ? await opening.select() : selected ?? "cloud";
+    openingMode=selected ?? "cloud";
     if (ended || closing) return;
     if(opening && !call.autoWake) void dial.then(()=>opening?.afterRings(openingMode));
     const response = await fetch("/api/web-voice", {
@@ -398,7 +401,7 @@ export function startLiveCall(call: LiveCall) {
       headers: { "Content-Type": "application/json", "X-Nubo-Web-App": "1",
         ...(call.selectedLanguage ? {"X-Nubo-Selected-Language":language} : {}),
         ...(openingMode!=="cloud" ? {"X-Nubo-Opening":openingMode} : {}),
-        ...(deskWelcome && openingMode!=="local" ? {"X-Nubo-Desk-Speaker":"live-v2"} : {}),
+        ...(deskWelcome ? {"X-Nubo-Desk-Speaker":"live-v2"} : {}),
         ...(room ? { "X-Nubo-Voice-Room": room } : {}) },
       body: JSON.stringify({ sdp: pc.localDescription?.sdp, language, ...(roomHasMusic(room) ? {hasRoomTrack:true} : {}) }),
     });
