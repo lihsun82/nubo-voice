@@ -77,10 +77,34 @@ export function startLiveCall(call: LiveCall) {
   let openingMode: OpeningMode = "cloud";
   const deskWelcome = room === null && !!call.autoWake;
   let remote: MediaStream | undefined;
+  let cancelDeskPlayback: (()=>void)|undefined;
   function playRemote() {
     if (!remote || ended || closing || player.srcObject === remote) return;
     const stream = remote;
     player.srcObject = stream;
+    if (deskWelcome) {
+      cancelDeskPlayback?.();
+      let disposed=false;
+      const current=()=>!disposed && !ended && !closing && player.srcObject===stream;
+      let retry=0;
+      const start=()=>{
+        if(!current())return;
+        void player.play().catch(error=>{
+          if(!current() || !player.paused)return;
+          if(error?.name==="NotAllowedError" || retry)call.blocked();
+          else retry=window.setTimeout(start,180);
+        });
+      };
+      const check=()=>{if(current() && player.paused && !retry)start()};
+      const track=stream.getAudioTracks()[0];
+      track?.addEventListener("unmute",check,{once:true});
+      cancelDeskPlayback=()=>{
+        disposed=true;clearTimeout(retry);
+        track?.removeEventListener("unmute",check);
+      };
+      start();
+      return;
+    }
     void player.play().catch(() => {
       if (!ended && !closing && player.srcObject === stream) call.blocked();
     });
@@ -152,6 +176,7 @@ export function startLiveCall(call: LiveCall) {
   });
 
   function silence() {
+    cancelDeskPlayback?.();
     checks.close();
     if(floor) player.pause();
     floor?.close();
