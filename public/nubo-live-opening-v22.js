@@ -2,8 +2,12 @@
 // input (after any desk gate) enter this short-lived queue. No PCM crosses
 // the worklet port. Render silence until the provider accepts the session.
 class NuboLiveOpening extends AudioWorkletProcessor {
-  constructor() {
+  constructor(options) {
     super();
+    // Only face-woken desks use longer evidence. Keep the pre-roll and
+    // forward every buffered syllable regardless of this local cue.
+    this.deskWake=!!options?.processorOptions?.deskWake;
+    this.confirmSamples = sampleRate * (options?.processorOptions?.deskWake ? .24 : .075);
     this.blocks = [];
     this.read = 0;
     this.capturing = false;
@@ -53,7 +57,11 @@ class NuboLiveOpening extends AudioWorkletProcessor {
     this.quiet = loud ? 0 : this.quiet + n;
     if (loud && this.first < 0) this.first = this.blocks.length;
     this.voice = Math.max(0, this.voice + (rms >= .015 ? n : -2*n));
-    if (!this.notified && this.voice > .075*sampleRate) {
+    if (this.deskWake && !this.candidate && this.voice>.075*sampleRate) {
+      this.candidate=true;
+      this.port.postMessage("candidate");
+    }
+    if (!this.notified && this.voice > this.confirmSamples) {
       this.notified = true;
       this.port.postMessage("speech");
     }
