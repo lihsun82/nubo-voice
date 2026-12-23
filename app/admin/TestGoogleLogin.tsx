@@ -42,7 +42,7 @@ export default function TestGoogleLogin({clientId}:{clientId:string}) {
     <h2>櫃檯測試站登入</h2>
     <p role="status">{message}</p>
     <div ref={container}/>
-    <Script src="https://accounts.google.com/gsi/client" onReady={ready}
+    <Script src="https://accounts.google.com/gsi/client" onReady={()=>{void ready();}}
       onError={()=>setMessage("無法載入 Google，請檢查網路後重新整理。")}/>
   </>;
 }
