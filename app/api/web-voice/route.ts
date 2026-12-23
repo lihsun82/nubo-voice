@@ -94,6 +94,7 @@ async function handle(request: NextRequest, change: boolean) {
     "農曆、陰曆、農民曆日期、春節、元宵、端午、中秋日期一律交後端 desk_lunar_calendar 依台灣時間換算，優先於 research_now 和 get_current_time。今天用 offset=0，明天用 1。春節正月初一、元宵正月十五、端午五月初五、中秋八月十五。照結果回答並保留閏字，日期不明先詢問，失敗勿猜。"]:[];
   const instructions = [
     ...calendarRule,
+    ...(liveDesk ? ["For desk calls, follow only the foreground guest, ignoring TV, bystanders and speaker echo. A clear standalone Hello is English, Hello 你好 is Mandarin. Do not infer Japanese from either. For uncertain fragments stay in the current language. Switch immediately on clear speech or an explicit request. If asked whether you heard a missed turn, never claim to have heard missing words. Ask briefly for the missing part."] : []),
     locale === "nan" ? LIVE_TAIGI_RULE : LIVE_LANGUAGE_RULE, LIVE_TURN_RULE, ...(desk?[DESK_TURN_RULE]:[]), facts, LIVE_CONCIERGE_INSTRUCTION, scope, ...lighting, ...media,
     ...(listen ? ["裝置已處理開場。請安靜等旅客說話，不要主動問候或重播自我介紹。忽略喇叭回音，旅客插話時直接回答實際需求。"] : []),
     "旅客用任何語言明確道別或表示沒事了，將完整原句交後端 end_voice_call，不必回話。單純致謝、引用、問句、否定或仍有需求時勿掛斷。",

@@ -75,7 +75,7 @@ export function startLiveCall(call: LiveCall) {
   let microphone: MediaStream | undefined = call.wakeMic;
   let opening: Awaited<ReturnType<typeof openInstantAudio>>;
   let openingMode: OpeningMode = "cloud";
-  const deskWelcome = room === null && !!call.autoWake;
+  const deskWelcome = room === null && (!!call.autoWake || !!call.deskPresence);
   let remote: MediaStream | undefined;
   let cancelDeskPlayback: (()=>void)|undefined;
   function playRemote() {
@@ -386,7 +386,7 @@ export function startLiveCall(call: LiveCall) {
         }
       }
     };
-    // Face wake must not suppress the live greeting based on a scheduled
+    // Paired desk calls must not suppress the live greeting based on a scheduled
     // local clip or a short microphone burst. Keep the buffered input intact.
     const selection=deskWelcome ? undefined : opening?.select();
     await pc.setLocalDescription(await pc.createOffer());

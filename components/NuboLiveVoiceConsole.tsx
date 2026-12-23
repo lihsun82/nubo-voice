@@ -14,13 +14,13 @@ import { DeskCallPresence, FaceWakeGate } from "@/lib/nubo-face-wake-gate";
 import { executeNuboBrowserTool } from "@/lib/browser-nubo-tools-line";
 import { getNuboGuestConfigSnapshot } from "@/lib/nubo-guest-features";
 import { readGuestGuide } from "@/lib/nubo-kiosk-session";
-import { getNuboKioskLanguage, reportNuboKioskSpeech, useNuboKioskLanguage, type NuboKioskLanguage } from "@/lib/nubo-kiosk-language";
+import { getNuboKioskLanguage, reportNuboKioskSpeech, type NuboKioskLanguage } from "@/lib/nubo-kiosk-language";
 import { deskAvatarDefaults } from "@/lib/nubo-desk-avatar";
 import type { DeskAvatarFeed } from "@/lib/nubo-v5-timing";
 import { NuboDeskFaceWake } from "@/components/NuboDeskFaceWake";
 import { liveDisplayLanguage, liveReplyLanguage } from "@/lib/nubo-live-language";
 import { createLiveFarewellGate } from "@/lib/nubo-live-farewell";
-import { prepareInstantAudio, preloadInstantAudio, type InstantAudio } from "@/lib/nubo-instant-opening";
+import { prepareInstantAudio, type InstantAudio } from "@/lib/nubo-instant-opening";
 import { languageClock } from "@/lib/nubo-live-playback";
 import { startLiveCall } from "@/lib/nubo-live-connection";
 import { roomHasMusic, roomYouTube } from "@/lib/nubo-room-youtube";
@@ -66,7 +66,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
   const [deskPresence] = useState(() => new DeskCallPresence());
   const isDesk = deskFaceAutoWakeEnabled && room === null;
   const instant = useRef<InstantAudio | undefined>(undefined);
-  const {voiceLanguage,preference} = useNuboKioskLanguage();
+  const [audioCheck,setAudioCheck] = useState("");
   const paired = isDesk || room !== null;
   useEffect(() => {
     if (!paired) return;
@@ -78,8 +78,18 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
     };
   }, [paired]);
   useEffect(() => {
-    if (isDesk && preference === "auto") void preloadInstantAudio(voiceLanguage).catch(()=>{});
-  }, [isDesk,voiceLanguage,preference]);
+    if (!isDesk || state!=="connected" || micStatus!=="suspended") return;
+    const guard=mic.current;
+    const recover=()=>{ if(guard && mic.current===guard && !document.hidden) guard.resume(); };
+    const retry=window.setTimeout(recover,350);
+    window.addEventListener("pointerdown",recover);
+    window.addEventListener("focus",recover);
+    return ()=>{
+      window.clearTimeout(retry);
+      window.removeEventListener("pointerdown",recover);
+      window.removeEventListener("focus",recover);
+    };
+  },[isDesk,state,micStatus]);
   const active = useRef<(() => void) | null>(null);
   const liveCall = useRef<ReturnType<typeof startLiveCall> | null>(null);
   const browsing = useRef(false);
@@ -128,6 +138,20 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
     const timingEnabled = new URLSearchParams(window.location.search).get("voiceTiming") === "1";
     setTiming(timingEnabled ? "回應計時中" : "");
     const started = performance.now();
+    setAudioCheck("");
+    let lastInput=-Infinity, lastGate=-Infinity, lastSend=-Infinity, lastOutput=-Infinity, lastUpdate=-Infinity;
+    if(timingEnabled && isDesk && guard) {
+      guard.onMeter=(_,rms,open,status)=>{
+        const now=performance.now();
+        if(rms>=.006)lastInput=now;
+        if(open)lastGate=now;
+        if(now-lastUpdate<200)return;
+        lastUpdate=now;
+        const flag=(time:number)=>now-time<700?"有":"—";
+        setAudioCheck(status==="suspended"?"收音暫停，請點一下螢幕":
+          "麥克風"+flag(lastInput)+" · 放行"+flag(lastGate)+" · 送話音量"+flag(lastSend)+" · 回覆音量"+flag(lastOutput));
+      };
+    }
     const languageTime=timingEnabled ? languageClock() : undefined;
     let languageLabel="";
     let lastCaptionEnd=-Infinity;
@@ -224,7 +248,10 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
           handoff.spoken();
         } else if (lastSpeaker !== "assistant") handoff.playback(false);
       },
-      inputLevel:languageTime?.sample,
+      inputLevel:timingEnabled && isDesk ? (level,now)=>{
+        languageTime?.sample(level,now);
+        if(level!==undefined && level>=.006) lastSend=now;
+      } : languageTime?.sample,
       timing: timingEnabled ? ms => {
         if (stopping) return;
         const value = ms === "overlap" ? "可能重疊" : "約 " + (ms / 1000).toFixed(1) + " 秒";
@@ -232,7 +259,10 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
         languageLabel="";
       } : undefined,
       blocked() { setBlocked(true); },
-      remoteLevel: isDesk || room !== null ? (level, playable) => avatar.current?.level(level,playable) : undefined,
+      remoteLevel: isDesk || room !== null ? (level, playable) => {
+        if(timingEnabled && playable && level!==undefined && level>=.006) lastOutput=performance.now();
+        avatar.current?.level(level,playable);
+      } : undefined,
       caption(speaker, delta, startMs, endMs) {
         if (stopping) return;
         if (speaker === "assistant") avatar.current?.segment(delta,startMs,endMs);
@@ -348,6 +378,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
         }
         flushLastQuestion();
         stopping = true;
+        setAudioCheck("");
         music.dispose();
         farewell.dispose();
         clearTimeout(flushTimer);
@@ -409,8 +440,8 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
       getRoomPhotoFloor={() => handoff.roomPhotoFloor()}>
     </NuboConciergeKiosk>
     <audio autoPlay hidden ref={audio} />
-    {timing && <output data-nubo-timing style={{ ...actionStyle, pointerEvents: "none", padding: "6px 12px", fontSize: 14 }}>
-      {timing}
+    {timing && <output data-nubo-timing style={{ ...actionStyle, pointerEvents: "none", maxWidth:"96vw", padding: "6px 12px", fontSize: 14 }}>
+      {timing}{audioCheck && <><br />{audioCheck}</>}
     </output>}
     {blocked && <button type="button" style={actionStyle} onClick={() => {
       void audio.current?.play().then(() => setBlocked(false)).catch(() => setBlocked(true));
