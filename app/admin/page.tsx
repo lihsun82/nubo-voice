@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import TestGoogleLogin from "./TestGoogleLogin";
 import DeskAvatarControls from "./DeskAvatarControls";
 import Wake201 from "./Wake201";
 import AdminTools from "./AdminTools";
@@ -26,7 +27,7 @@ import {
 import type { NuboGuestRuntimeConfig } from "@/lib/nubo-guest-features";
 
 type AdminConfig = NuboGuestRuntimeConfig & { updatedAt: string };
-type AdminSession = { authenticated: boolean; email: string | null; clientId: string | null; configured: boolean };
+type AdminSession = { popup?: boolean; authenticated: boolean; email: string | null; clientId: string | null; configured: boolean };
 type LineStatus = {
   staff?: {kind:string;label:string;at?:string;state?:"pending"|"accepted"|"failed"|"partial"|"limited"}[];
   state: "ready" | "delivered" | "quota_exhausted" | "failed";
@@ -214,7 +215,9 @@ export default function AdminPage() {
         </header>
         {message ? <p role="status" style={{ padding: 12, background: "#263a5a", borderRadius: 10 }}>{message}</p> : null}
         {!session ? <p>正在檢查登入狀態…</p> : !session.configured ? (
-          <section style={card}>Google 後台登入尚未設定完成。</section>
+          <section style={card}>{session.popup ? "櫃檯測試站尚待設定 Google 網頁用戶端 ID 與管理員信箱。請勿更改 Android X1。" : "Google 後台登入尚未設定完成。"}</section>
+        ) : !session.authenticated && session.popup && session.clientId ? (
+          <section style={card}><TestGoogleLogin clientId={session.clientId} /></section>
         ) : !session.authenticated ? (
           <section style={card}>
             <h2>管理員登入</h2>
