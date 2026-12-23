@@ -77,10 +77,36 @@ export function startLiveCall(call: LiveCall) {
   let openingMode: OpeningMode = "cloud";
   const deskWelcome = room === null && !!call.autoWake;
   let remote: MediaStream | undefined;
+  let cancelDeskPlayback: (()=>void)|undefined;
   function playRemote() {
     if (!remote || ended || closing || player.srcObject === remote) return;
     const stream = remote;
     player.srcObject = stream;
+    if (deskWelcome) {
+      cancelDeskPlayback?.();
+      let disposed=false;
+      const current=()=>!disposed && !ended && !closing && player.srcObject===stream;
+      let retry=0, pending=false, blocked=false;
+      const start=()=>{
+        if(!current() || pending || blocked)return;
+        pending=true;
+        void player.play().then(()=>{ pending=false; },error=>{
+          pending=false;
+          if(!current() || !player.paused)return;
+          if(error?.name==="NotAllowedError" || retry){ blocked=true; call.blocked(); }
+          else retry=window.setTimeout(start,180);
+        });
+      };
+      const check=()=>{if(current() && player.paused && !retry)start()};
+      const track=stream.getAudioTracks()[0];
+      track?.addEventListener("unmute",check,{once:true});
+      cancelDeskPlayback=()=>{
+        disposed=true;clearTimeout(retry);
+        track?.removeEventListener("unmute",check);
+      };
+      start();
+      return;
+    }
     void player.play().catch(() => {
       if (!ended && !closing && player.srcObject === stream) call.blocked();
     });
@@ -152,6 +178,7 @@ export function startLiveCall(call: LiveCall) {
   });
 
   function silence() {
+    cancelDeskPlayback?.();
     checks.close();
     if(floor) player.pause();
     floor?.close();
@@ -271,7 +298,7 @@ export function startLiveCall(call: LiveCall) {
     if(call.instant) {
       opening = await openInstantAudio(call.instant,outgoing,{
         signal:abort.signal, language, roomCall: room!==null,
-        liveWelcome:deskWelcome && (!!call.selectedLanguage || language==="nan"), selectedLanguage:call.selectedLanguage,
+        liveWelcome:deskWelcome, selectedLanguage:call.selectedLanguage,
         autoWake:!!call.autoWake, level:value=>call.openingLevel?.(value),
         caption:text=>call.openingText?.(text), failure:message=>finish(message,true),
       });
@@ -359,13 +386,14 @@ export function startLiveCall(call: LiveCall) {
         }
       }
     };
-    const fastDesk=deskWelcome && !call.selectedLanguage && language!=="nan";
-    const selection=deskWelcome && !fastDesk ? undefined : opening?.select();
+    // Face wake must not suppress the live greeting based on a scheduled
+    // local clip or a short microphone burst. Keep the buffered input intact.
+    const selection=deskWelcome ? undefined : opening?.select();
     await pc.setLocalDescription(await pc.createOffer());
     // An unavailable ringtone must never block the call.
     const [, , selected]=await Promise.all([gatherIce(pc, abort.signal), Promise.race([firstRing, dial]), selection]);
     // No playback or 160 ms audio check on the critical path for face wake.
-    openingMode=deskWelcome && !fastDesk && opening ? await opening.select() : selected ?? "cloud";
+    openingMode=selected ?? "cloud";
     if (ended || closing) return;
     if(opening && !call.autoWake) void dial.then(()=>opening?.afterRings(openingMode));
     const response = await fetch("/api/web-voice", {
@@ -373,7 +401,7 @@ export function startLiveCall(call: LiveCall) {
       headers: { "Content-Type": "application/json", "X-Nubo-Web-App": "1",
         ...(call.selectedLanguage ? {"X-Nubo-Selected-Language":language} : {}),
         ...(openingMode!=="cloud" ? {"X-Nubo-Opening":openingMode} : {}),
-        ...(deskWelcome && openingMode!=="local" ? {"X-Nubo-Desk-Speaker":"live-v2"} : {}),
+        ...(deskWelcome ? {"X-Nubo-Desk-Speaker":"live-v2"} : {}),
         ...(room ? { "X-Nubo-Voice-Room": room } : {}) },
       body: JSON.stringify({ sdp: pc.localDescription?.sdp, language, ...(roomHasMusic(room) ? {hasRoomTrack:true} : {}) }),
     });
