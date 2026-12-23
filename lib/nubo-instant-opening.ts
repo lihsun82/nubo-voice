@@ -39,6 +39,8 @@ export async function openInstantAudio(audio:InstantAudio, outgoing:MediaStream,
   const {ctx, moduleReady} = audio;
   const {signal, autoWake, language, roomCall} = options;
   let stopped=false, voiced=false, armed=false, playing=false;
+  const deskWake=autoWake && !roomCall;
+  let rendered=false, candidate=false;
   let armTime=0, frame=0;
   let input:MediaStreamAudioSourceNode|undefined;
   let bridge:AudioWorkletNode|undefined;
@@ -114,7 +116,9 @@ export async function openInstantAudio(audio:InstantAudio, outgoing:MediaStream,
         meter.getFloatTimeDomainData(samples);
         let energy=0;
         for(const x of samples) energy+=x*x;
-        options.level(Math.sqrt(energy/samples.length));
+        const level=Math.sqrt(energy/samples.length);
+        if(deskWake && ctx.currentTime>started && level>.005) rendered=true;
+        options.level(level);
         if(ctx.currentTime-started>duration+.15) return stopSound();
         frame=requestAnimationFrame(measure);
       };
@@ -134,11 +138,13 @@ export async function openInstantAudio(audio:InstantAudio, outgoing:MediaStream,
     input=ctx.createMediaStreamSource(outgoing);
     dest=ctx.createMediaStreamDestination();
     bridge=new AudioWorkletNode(ctx,"nubo-live-opening",{
+      processorOptions:{deskWake},
       numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1],channelCount:1,channelCountMode:"explicit",
     });
     bridge.onprocessorerror=()=>{ if(!stopped) options.failure("收音中斷，請重新撥打。"); };
     bridge.port.onmessage=({data})=>{
       if(stopped || signal.aborted) return;
+      if(data==="candidate")candidate=true;
       if(data==="speech") { voiced=true; stopSound(); }
       if(data==="overflow") options.failure("連線較慢，請再撥一次並重說需求。");
     };
@@ -156,16 +162,31 @@ export async function openInstantAudio(audio:InstantAudio, outgoing:MediaStream,
         // wake buffer intact and let Live yield to an actual request.
         if(roomCall) return "cloud";
         // Explicit language choices retain a live opening. Never talk over buffered speech.
-        if(options.liveWelcome) return voiced ? "guest" : "cloud";
+        if(options.liveWelcome) return !deskWake && voiced ? "guest" : "cloud";
         if(!autoWake) return buffer && ctx.state==="running" ? "local" : "cloud";
         // The guest may continue in one breath. Count WebRTC preparation
         // toward the speech check, never add a full extra pause after ICE.
         const left=160-(performance.now()-armTime);
         if(left>0) await new Promise(resolve=>window.setTimeout(resolve,left));
         if(stopped || signal.aborted) return "cloud";
-        if(voiced) return "guest";
-        const started=play();
-        return voiced ? "guest" : started ? "local" : "cloud";
+        // A microphone energy cue alone must never put the desk session
+        // into listen-only mode. Live receives the buffered guest request.
+        // If speech was already starting, let a sustained turn win before
+        // the first syllable of the clip. Silence pays no additional delay.
+        if(candidate && !voiced && !stopped && !signal.aborted){
+          const remaining=300-(performance.now()-armTime);
+          if(remaining>0)await new Promise(resolve=>window.setTimeout(resolve,remaining));
+        }
+        if(voiced || !play()) return "cloud";
+        // start() schedules playback but does not establish that samples
+        // reached the graph. Check in parallel with ICE, bounded on WebView.
+        const until=performance.now()+220;
+        while(playing && !rendered && !stopped && !signal.aborted && performance.now()<until){
+          await new Promise(resolve=>window.setTimeout(resolve,12));
+        }
+        if(rendered) return "local";
+        stopSound(); // discard a late source before enabling the Live welcome
+        return "cloud";
       },
       afterRings(mode:OpeningMode) {
         if(stopped || autoWake) return;
