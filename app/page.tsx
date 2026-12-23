@@ -1,3 +1,4 @@
+import { NuboDeskText } from "@/components/NuboDeskText";
 import { NUBO_WEB_VERSION } from "@/lib/nubo-web-releases";
 import { cookies } from "next/headers";
 import { getAdminSession, getGuestDeviceSession } from "@/lib/nubo-admin-auth";
@@ -34,6 +35,10 @@ export default async function HomePage() {
   const liveTarget = sharedTarget && (await readWebVoice()).settings.enabled ? sharedTarget : null;
   const profile = resolveNuboVoiceProfile(Boolean(room?.enabled), config?.voiceProfile ?? null);
   const voiceRoom = room?.enabled && profile.engine === "openai" ? room.roomNumber : undefined;
+  const consoleView = <NuboVoiceConsole profile={profile} voiceRoom={voiceRoom} liveTarget={liveTarget}
+        deskFaceAutoWakeEnabled={Boolean(deskFaceAutoWakeEnabled && liveTarget?.room === null)} />;
+  const voice = device?.room === null || liveTarget?.room === null
+    ? <NuboDeskText>{consoleView}</NuboDeskText> : consoleView;
   return (
     <main className="shell nubo-guest-shell nubo-concierge-shell" data-paired-room={room?.enabled || undefined}>
       <NuboGuestConfigRuntime authorized={Boolean(device || admin)} wakeEnabled={Boolean(deskFaceAutoWakeEnabled && liveTarget)} />
@@ -41,8 +46,7 @@ export default async function HomePage() {
       <NuboAudioPrimeGuard />
       <NuboMultilingualRuntime />
       <NuboGuestMusicSlot />
-      <NuboVoiceConsole profile={profile} voiceRoom={voiceRoom} liveTarget={liveTarget}
-        deskFaceAutoWakeEnabled={Boolean(deskFaceAutoWakeEnabled && liveTarget?.room === null)} />
+      {voice}
       <NuboX1Entry>
         <img className="nubo-release-wordmark" src="/images/dunray-wordmark.png" alt="DUNRAY" width="143" height="27" />
         <img className="nubo-release-round-mark" src="/images/ainubo-hotels-mark.webp" alt="AINUBO HOTELS" width="32" height="32" />

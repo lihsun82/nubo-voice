@@ -1,4 +1,5 @@
 "use client";
+import { useDeskText } from "@/components/NuboDeskText";
 
 import { useEffect, useState, useRef, type MouseEventHandler } from "react";
 import { useNuboKioskLanguage } from "@/lib/nubo-kiosk-language";
@@ -43,6 +44,7 @@ function mapLink(place: NearbyPlace, area: string) {
 }
 
 export function NuboNearbyResults({onMap}: {onMap?: MouseEventHandler<HTMLAnchorElement>}) {
+  const display=useDeskText();
   const panel = useRef<HTMLElement>(null);
   const [search, setSearch] = useState<NearbyResult | null>(null);
   const { language } = useNuboKioskLanguage();
@@ -80,7 +82,7 @@ export function NuboNearbyResults({onMap}: {onMap?: MouseEventHandler<HTMLAnchor
 
   if (!search) return null;
   const [loading, empty, error, close, distance] = labels[language];
-  const heading = copy.heading(search.query || copy.places, search.location || copy.location);
+  const heading = copy.heading(display(search.query || copy.places), display(search.location || copy.location));
   const google = search.results.some(p => p.provider === "google");
   const osm = search.results.some(p => p.provider === "osm");
   return (
@@ -94,10 +96,10 @@ export function NuboNearbyResults({onMap}: {onMap?: MouseEventHandler<HTMLAnchor
           {search.results.map((place, index) => (
             <li key={place.name + index}>
               <a href={mapLink(place, search.location)} target="_blank" rel="noopener noreferrer" onClick={onMap}>
-                <strong>{place.name} ↗</strong>
-                <span>{[place.category, typeof place.rating === "number" ? "★ " + place.rating.toFixed(1) : "",
+                <strong>{display(place.name)} ↗</strong>
+                <span>{[place.category && display(place.category), typeof place.rating === "number" ? "★ " + place.rating.toFixed(1) : "",
                   typeof place.distanceMeters === "number" ? copy.distance(Math.round(place.distanceMeters)) : ""].filter(Boolean).join(" · ")}</span>
-                {place.address && <span>{place.address}</span>}
+                {place.address && <span>{display(place.address)}</span>}
               </a>
             </li>
           ))}

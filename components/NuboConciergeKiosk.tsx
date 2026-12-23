@@ -1,4 +1,5 @@
 "use client";
+import { useDeskText } from "@/components/NuboDeskText";
 import { staffButton } from "@/lib/nubo-staff-client";
 
 import type { RoomPhotoRequest, RoomPhotoFloor } from "@/lib/nubo-room-photos";
@@ -192,6 +193,8 @@ export function NuboConciergeKiosk({
   onBookingClick, contact, roomPhotoRequest, getRoomPhotoFloor, onPhotoBrowsingChange, children, deskAvatar, deskMic, x1Live, onRoomWake, onMusicHangup,
 }: Props) {
   const { language, voiceLanguage, preference } = useNuboKioskLanguage();
+  const display=useDeskText();
+  const caption=useMemo(()=>transcript ? display(transcript) : transcript,[display,transcript]);
   const openDuringCall = (event: MouseEvent<HTMLAnchorElement>) => {
     if (state !== "connected" && state !== "ringing" && state !== "connecting") return;
     if (tryNativeAndroidLaunch(event.currentTarget.href, "網站")) event.preventDefault();
@@ -423,7 +426,7 @@ export function NuboConciergeKiosk({
           <section className="nubo-kiosk-response" aria-labelledby="nubo-kiosk-response-title">
             <h2 id="nubo-kiosk-response-title"><Icon name="sparkle" />{guestCaption && transcript && !failure ? copy.guest : copy.response}</h2>
             <p className="voice-transcript" role={failure ? "alert" : undefined}>
-              {failure || transcript || (state === "idle" ? copy.greeting : status)}
+              {failure || caption || (state === "idle" ? copy.greeting : status)}
             </p>
           </section>
 
