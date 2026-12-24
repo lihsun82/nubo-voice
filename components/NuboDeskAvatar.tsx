@@ -51,7 +51,7 @@ export function NuboDeskAvatar({ gaze, player, feed, children, preferences, onCh
     const iframe = frame.current;
     if (!iframe || typeof MessageChannel !== "function") { setState("fallback"); return; }
     const {port1,port2} = new MessageChannel();
-    const trialC=!x1 && location.pathname==="/desk-live" && new URLSearchParams(location.search).get("v")==="C";
+    const trialC=!x1 && location.pathname==="/desk-live" && ["C","D"].includes(new URLSearchParams(location.search).get("v")??"");
     const url = x1 ? "/api/desk-avatar/v5?surface=x1" : trialC ? "/api/desk-avatar/v5?deskTrial=C" : "/api/desk-avatar/v5";
     const clock = new DeskLipClock();
     let raf = 0, closed = false, lastFrame = -Infinity, lastMeter = -Infinity, level = 0;
