@@ -15,7 +15,7 @@ const labels = {
   vi: ["Hãy đến gần", "Nhìn vào camera khi nói", "Đang nghe", "Hãy để lộ miệng", "Xin nói lần lượt", "Chạm để bật mic", "Giữ để nói"],
 };
 const position = {waiting:0,ready:1,passing:2,held:2,unavailable:3,ambiguous:4,suspended:5};
-export function NuboDeskMicControl({input,status,showLamp=false}:{showLamp?:boolean;input:DeskMicrophone;status:GateStatus}) {
+export function NuboDeskMicControl({input,status,showLamp=false,camNote}:{camNote?:string;showLamp?:boolean;input:DeskMicrophone;status:GateStatus}) {
   const {language}=useNuboKioskLanguage();
   const copy=labels[language];
   const open=status==="passing" || status==="held";
@@ -37,9 +37,9 @@ export function NuboDeskMicControl({input,status,showLamp=false}:{showLamp?:bool
     color:"#102b37",background:open?"#76e4c9":"#f1ddb0",border:"none",borderRadius:24,
     fontSize:15,fontWeight:700,minHeight:44,padding:"8px 18px",cursor:"pointer"};
   const locked=input.speech instanceof LockedVision;
-  return <div data-desk-vision={locked ? "2.2" : input.speech.vision ? "2.0" : undefined} data-desk-mic={input.speech.mode} data-desk-status={status}
+  return <div data-desk-vision={camNote?"2.2.1":locked ? "2.2" : input.speech.vision ? "2.0" : undefined} data-desk-mic={input.speech.mode} data-desk-status={status}
     style={{display:"flex",flexWrap:"wrap",gap:10,alignItems:"center",justifyContent:"center",fontSize:15,color:open?"#76e4c9":"#f3eddc"}}>
-    {locked && <small>Vision 2.2</small>}
+    {locked && <small>{camNote?"Vision 2.2.1 · CAM++ "+camNote:"Vision 2.2"}</small>}
     {status==="suspended" ? <button type="button" style={style} onClick={()=>input.resume()}>{copy[5]}</button> :
       <>
         {showLamp ? <DeskTrackingLamp input={input} language={language} reserve={copy[1]}

@@ -11,12 +11,16 @@ export default function DeskTrial(){
   const [note,setNote]=useState("正在確認測試資格…");
   const [version,setVersion]=useState("B");
   const [lock22,setLock22]=useState(false);
+  const [cam,setCam]=useState(false);
+  const [diagnostic,setDiagnostic]=useState("");
   const fast=version!=="B";
   const invite=useRef("");
   const audio=useRef<InstantAudio|undefined>(undefined);
   useEffect(()=>{
     const v=new URLSearchParams(location.search).get("v");
-    setLock22(v==="D" && new URLSearchParams(location.search).get("vision")==="22");
+    const mode=new URLSearchParams(location.search).get("vision");
+    setLock22(v==="D" && (mode==="22" || mode==="221"));
+    setCam(v==="D" && mode==="221");
     setVersion(v==="C"||v==="D"?v:"B");
     let active=true;
     const token=invite.current ||= location.hash.slice(1);
@@ -33,6 +37,23 @@ export default function DeskTrial(){
     void check().catch(()=>{if(active)setNote("測試站暫時無法連線，請重新開啟原連結。");});
     return ()=>{active=false;void audio.current?.ctx.close().catch(()=>{});};
   },[]);
+  useEffect(()=>{
+    if(!cam || state!=="ready" || new URLSearchParams(location.search).get("check")!=="cam")return;
+    let alive=true;
+    setDiagnostic("正在進行 CAM++ 空白輸入自測…");
+    const worker=new Worker("/ws/voice.js");
+    const end=(s:string)=>{if(alive)setDiagnostic(s);worker.terminate();clearTimeout(timer);};
+    const timer=setTimeout(()=>end("自測逾時"),60000);
+    worker.onerror=()=>end("自測載入失敗");
+    worker.onmessage=({data})=>{
+      if(data.kind==="ready")worker.postMessage({kind:"enroll",pcm:new Float32Array(30720)});
+      else if(data.kind==="enroll")worker.postMessage({kind:"verify",pcm:new Float32Array(15360)});
+      else end(data.kind==="verify" && Number.isFinite(data.score) ?
+        "CAM++ 自測完成 · 空白輸入推論 "+data.ms+" ms（未測真人）":"自測失敗");
+    };
+    worker.postMessage({kind:"init"});
+    return ()=>{alive=false;clearTimeout(timer);worker.terminate();};
+  },[cam,state]);
   async function start(){
     setState("request");setNote("請允許使用前鏡頭與麥克風。");
     const a=audio.current=prepareInstantAudio();
@@ -48,13 +69,15 @@ export default function DeskTrial(){
   }
   if(state==="live")return <main className="shell nubo-guest-shell nubo-concierge-shell">
     <NuboAudioPrimeGuard/><NuboMultilingualRuntime/>
-    <NuboDeskText><NuboLiveVoiceConsole trial={{lock22,audio:audio.current,fast,shortCue:version==="D"}} room={null} deskFaceAutoWakeEnabled onBackup={()=>location.reload()} /></NuboDeskText>
+    <NuboDeskText><NuboLiveVoiceConsole trial={{cam,lock22,audio:audio.current,fast,shortCue:version==="D"}} room={null} deskFaceAutoWakeEnabled onBackup={()=>location.reload()} /></NuboDeskText>
   </main>;
   return <main style={{minHeight:"100dvh",display:"grid",placeItems:"center",background:"radial-gradient(ellipse at top,#183549,#070d19 68%)",color:"#f3f6fa",padding:24}}>
     <section style={{width:"100%",maxWidth:420,lineHeight:1.75}}>
       <strong style={{color:"#85e3cf",letterSpacing:3}}>NUBO　／　櫃檯測試</strong>
-      <h1 style={{fontSize:29,margin:"18px 0 10px"}}>{lock22?"AinuboX1 Vision 2.2 · 主講者鎖定":"AI 直連迎賓 · 12/24 "+version}</h1>
-      {lock22&&<p>單人遮嘴時，請正對鏡頭說話。多人同時說話或戴口罩且旁人入鏡時，請按住說話。</p>}
+      <h1 style={{fontSize:29,margin:"18px 0 10px"}}>{cam?"AinuboX1 Vision 2.2.1 · WeSpeaker CAM++":lock22?"AinuboX1 Vision 2.2 · 主講者鎖定":"AI 直連迎賓 · 12/24 "+version}</h1>
+      {diagnostic&&<p>{diagnostic}</p>}
+      {cam&&<p>僅供本人或已同意的同事測試。迎賓後載入模型，等「待建立」再單人正對鏡頭說話約 3 秒，戴口罩可按住說話。聲紋只在本機比對，掛斷清除。按住說話會直接送出語音。</p>}
+      {lock22&&!cam&&<p>單人遮嘴時，請正對鏡頭說話。多人同時說話或戴口罩且旁人入鏡時，請按住說話。</p>}
       {fast&&<p>啟動及每次掛斷後，最多預連線 40 秒，可能產生語音費用。待機不傳送麥克風聲音。</p>}
       <p>請面向鏡頭，聽到問候後直接提問。待機時在本機偵測人臉，啟動通話後會將通過篩選的語音送至雲端 AI。</p>
       <p style={{color:"#b6c9dc"}}>離開鏡頭 15 秒後自動掛斷。關閉此頁即可結束測試。請勿輸入旅客個資。</p>

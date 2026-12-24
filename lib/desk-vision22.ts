@@ -106,6 +106,7 @@ export class LockedVision extends VisionSpeech {
     return "passing";
   }
   protected frequency(wave:Float32Array,rate:number){return periodic(wave,rate);}
+  get grouped(){return this.crowd;}
   eyeFresh(now:number){return !this.crowd && now-this.eyeAt<=240;}
   get eyePassing(){return this.eyeOpen;}
 }

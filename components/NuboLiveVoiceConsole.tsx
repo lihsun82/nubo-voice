@@ -36,7 +36,7 @@ import { inventoryPurpose } from "@/lib/nubo-booking-handoff";
 import type { RoomPhotoRequest } from "@/lib/nubo-room-photos";
 import { reportRoomVoiceFailure } from "@/lib/nubo-room-voice-status";
 
-type Props = { trial?:{lock22?:boolean;audio?:InstantAudio;fast?:boolean;shortCue?:boolean}; room: string | null; onBackup: () => void; deskFaceAutoWakeEnabled?: boolean };
+type Props = { trial?:{cam?:boolean;lock22?:boolean;audio?:InstantAudio;fast?:boolean;shortCue?:boolean}; room: string | null; onBackup: () => void; deskFaceAutoWakeEnabled?: boolean };
 const actionStyle: React.CSSProperties = {
   position: "fixed", zIndex: 105, bottom: "max(28px,env(safe-area-inset-bottom))",
   left: "50%", transform: "translateX(-50%)", background: "#132b48", color: "#fff",
@@ -59,6 +59,7 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
   const mic = useRef<DeskMicrophone | null>(null);
   const nextVision = useRef<VisionSettings|null>(null);
   const nextMode = useRef<DeskMicMode | null>(null);
+  const [camNote,setCamNote]=useState("");
   const [micStatus, setMicStatus] = useState<GateStatus>("waiting");
   const manualDeskEnd = useRef(false);
   const [deskHangups, setDeskHangups] = useState(0);
@@ -140,9 +141,14 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
     // Take a fresh settings snapshot for each desk call. A later admin edit
     // may affect the next call, never the conversation in progress.
     const vision = isDesk ? nextVision.current : null;
+    if(trial?.cam && !vision){setError("尚未取得 Vision 設定，請重啟測試。");return;}
     const speech = vision && trial?.lock22 ? new LockedVision(faces,vision.sensitivity) : vision ? new VisionSpeech(faces, {mode:"vision",sensitivity:vision.sensitivity,suppress:vision.suppress})
       : mode==="normal" ? null : new DeskSpeech(mode,faces);
     const guard = speech ? new DeskMicrophone(speech,setMicStatus,isDesk && !!vision) : null;
+    if(trial?.cam && isDesk && guard && speech instanceof LockedVision){
+      setCamNote("迎賓後載入");
+      guard.camReport=note=>{if(mic.current===guard)setCamNote(note);};
+    }
     mic.current = guard;
     setMicStatus("waiting");
     avatar.current?.reset();
@@ -259,6 +265,7 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
       playback(active) {
         if (stopping) return;
         playing = active;
+        if(active && trial?.cam)guard?.beginCam();
         syncNuboLivePlaybackPhase(active);
         // The existing booking handoff still needs the end of the transcript
         // AND the end of audible playback. A pause alone must not open a page.
@@ -282,6 +289,7 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
       remoteLevel: isDesk || room !== null ? (level, playable) => {
         if(timingEnabled && playable && level!==undefined && level>=.006) {
           lastOutput=performance.now();
+          if(trial?.cam)guard?.beginCam();
           if(trial && !stopping && !firstSound) {
             firstSound=Math.round(lastOutput-started);
             if(!samples)setTiming("收到 AI 語音 · " + firstSound + " 毫秒");
@@ -453,7 +461,7 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
         if(replace)old?.finishDeskChange();
       }} mic={mic} nextMode={nextMode} nextVision={nextVision}
       onWake={(faces,at) => toggle(getNuboKioskLanguage().voiceLanguage, true, faces,false,undefined,at)} />}
-    <NuboConciergeKiosk deskMic={state === "connected" && mic.current ? <NuboDeskMicControl showLamp input={mic.current} status={micStatus} /> : null}
+    <NuboConciergeKiosk deskMic={state === "connected" && mic.current ? <NuboDeskMicControl camNote={trial?.cam?camNote:undefined} showLamp input={mic.current} status={micStatus} /> : null}
       x1Live={room !== null ? {player:audio,feed:avatar} : undefined}
       deskAvatar={isDesk ? {player:audio,feed:avatar,preferences,gaze} : undefined} state={state} transcript={transcript} guestCaption={guestCaption} callError={error} canCancelDial
       onLanguageChange={choice => liveCall.current?.chooseLanguage(choice) ?? Promise.resolve(false)}

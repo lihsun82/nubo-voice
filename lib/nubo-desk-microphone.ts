@@ -1,3 +1,4 @@
+import {Cam221} from "./desk-cam221.ts";
 import {LockedVision} from "./desk-vision22.ts";
 import {DeskContinuity} from "./nubo-desk-continuity.ts";
 import {VisionSpeech} from "./nubo-desk-vision.ts";
@@ -7,6 +8,10 @@ import { DeskSpeech, preRollMs, type GateStatus } from "./nubo-desk-speech.ts";
 // The original microphone track is never attached to RTCPeerConnection in
 // either guarded mode. Only delayed, gated audio leaves the local graph.
 export class DeskMicrophone {
+  camReport?:(note:string)=>void;
+  private cam?:Cam221;
+  private startCam?:()=>void;
+  beginCam(){this.startCam?.();}
   readonly continuity?:DeskContinuity;
   onlyContinuation=false;
   readonly speech: DeskSpeech;
@@ -30,7 +35,7 @@ export class DeskMicrophone {
   hold(down:boolean) {
     if(this.speech.mode==="smart") this.floor?.press(down);
     this.continuity?.reset();
-    if(down) this.resume();
+    if(down){this.resume();this.beginCam();}
     this.speech.press(down,performance.now());
     this.update?.();
   }
@@ -49,6 +54,17 @@ export class DeskMicrophone {
     const manual=context.createGain();
     manual.gain.value=0;
     const dest=context.createMediaStreamDestination();
+    if(this.camReport && this.speech instanceof LockedVision){
+      const report=this.camReport;
+      const start=()=>{
+        this.startCam=undefined;
+        if(this.context!==context)return;
+        const cam=this.cam=new Cam221(context,input,dest,report);
+        void cam.start();
+      };
+      this.startCam=start;
+      // Fallback only for devices without playback statistics, after a guest press.
+    }
     input.connect(manual).connect(dest);
     input.connect(analyser);
     input.connect(delay).connect(gate).connect(dest);
@@ -63,11 +79,20 @@ export class DeskMicrophone {
       let status=context.state==="running"
         ? this.speech.sample(rms,now) : "suspended";
       const manualVoice=status==="held" && rms>=.006;
-      const confirmed=this.floor?.sample(status==="passing",
-        manualVoice || (status==="passing" && this.speech.voiceNow(now)),
+      const enrolled=!!this.cam?.guarded;
+      const confirmed=this.floor?.sample(!enrolled && status==="passing",
+        manualVoice || (!enrolled && status==="passing" && this.speech.voiceNow(now)),
         this.speech.canInterrupt(now)) ?? true;
       const lock=this.speech instanceof LockedVision ? this.speech : undefined;
-      if(lock) status=lock.fallback(status,samples,context.sampleRate,rms,now,confirmed);
+      if(lock && this.camReport){
+        const lip=status==="passing" && this.speech.voiceNow(now) &&
+          (lock.evidence==="高" || (!lock.grouped && lock.evidence==="中"));
+        this.cam?.tick(now,status!=="waiting" && status!=="suspended",lock.eyeFresh(now),
+          lock.grouped,lip,status==="held",confirmed && status!=="ambiguous",rms);
+        if(status!=="held" && this.cam?.guarded){
+          status=this.cam.sending?"passing":status==="passing"?"ready":status;
+        }else if(lock.grouped && status==="passing" && !lip)status="ambiguous";
+      }else if(lock) status=lock.fallback(status,samples,context.sampleRate,rms,now,confirmed);
       held=status==="held";
       const t=context.currentTime;
       // Each path expires on the audio clock even if the main thread stalls.
@@ -87,9 +112,9 @@ export class DeskMicrophone {
       const strong=!lock?.eyePassing&&confirmed&&status==="passing"&&this.speech.canInterrupt(now)&&
         this.speech.voiceNow(now)&&this.speech instanceof VisionSpeech&&this.speech.evidence==="高";
       const eligible=confirmed&&(status==="passing"||status==="ready"||status==="unavailable")&&t>=manualEnd;
-      const extra=this.continuity?.sample(samples,context.sampleRate,rms,now,strong,eligible)??false;
+      const extra=this.camReport ? false : this.continuity?.sample(samples,context.sampleRate,rms,now,strong,eligible)??false;
       this.onlyContinuation=extra&&tail<=t;
-      const allowed=(tail>t || extra) && t>=manualEnd;
+      const allowed=!this.cam?.guarded && (tail>t || extra) && t>=manualEnd;
       gate.gain.cancelScheduledValues(t);
       gate.gain.setTargetAtTime(allowed?1:0,t,.003);
       if(allowed) gate.gain.setTargetAtTime(0,lock && extra ? Math.max(t+.08,tail) : tail,.004);
@@ -113,6 +138,7 @@ export class DeskMicrophone {
   }
   stop() {
     this.continuity?.reset();
+    this.startCam=undefined;this.cam?.stop();this.cam=undefined;
     this.floor?.close(); this.floor=undefined;
     this.onMeter=undefined;
     this.stopAudio?.();
