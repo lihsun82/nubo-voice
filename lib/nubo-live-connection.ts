@@ -1,3 +1,8 @@
+import {prepareTrialDesk} from "./desk-trial-warm";
+import {NUBO_SELECTED_GREETINGS,NUBO_KIOSK_GREETINGS} from "./nubo-greetings";
+export function warmTrialDesk(ctx:AudioContext,language:NuboKioskLanguage,status:(s:string)=>void){
+  return prepareTrialDesk(ctx,language,gatherIce,status);
+}
 import { deskFloor, deskIntent, type DeskSignal } from "./nubo-desk-turn";
 import { createPublicCheck } from "./nubo-live-public-check";
 import { monitorLivePlayback, type VoiceGap } from "./nubo-live-playback";
@@ -31,6 +36,7 @@ import type { DeskMicrophone } from "./nubo-desk-microphone";
 import type { DeskCallPresence } from "./nubo-face-wake-gate";
 type LiveCall = {
   trial?:boolean;
+  warm?:ReturnType<typeof warmTrialDesk>;
   deskPresence?: DeskCallPresence;
   deskMic?: DeskMicrophone;
   deskVision?: boolean;
@@ -79,6 +85,10 @@ export function startLiveCall(call: LiveCall) {
   const deskWelcome = room === null && (!!call.autoWake || !!call.deskPresence);
   const trial = deskWelcome && !!call.trial;
 
+  let pendingWarm=call.warm;
+  if(!trial || !call.autoWake || pendingWarm?.language!==language){
+    pendingWarm?.close();pendingWarm=undefined;
+  }
   let remote: MediaStream | undefined;
   let cancelDeskPlayback: (()=>void)|undefined;
   function playRemote() {
@@ -194,6 +204,7 @@ export function startLiveCall(call: LiveCall) {
   });
 
   function silence() {
+    pendingWarm?.close();
     cancelDeskPlayback?.();
     checks.close();
     if(floor) player.pause();
@@ -326,7 +337,10 @@ export function startLiveCall(call: LiveCall) {
         outgoing=opening.stream;
       }
     }
-    const pc = new RTCPeerConnection();
+    const hot=pendingWarm ? await pendingWarm.claim(outgoing.getAudioTracks()[0],abort.signal) : undefined;
+    pendingWarm=undefined;
+    if(ended || closing){hot?.pc.close();return}
+    const pc = hot?.pc ?? new RTCPeerConnection();
     peer = pc;
     pc.ontrack = event => {
       if (ended || closing) return;
@@ -343,17 +357,12 @@ export function startLiveCall(call: LiveCall) {
     for (const track of stream.getAudioTracks()) {
       track.onended = () => finish("麥克風已中斷。");
     }
-    for (const track of outgoing.getAudioTracks()) pc.addTrack(track, outgoing);
-    channel = pc.createDataChannel("oai-events");
+    if(!hot)for (const track of outgoing.getAudioTracks()) pc.addTrack(track, outgoing);
+    channel = hot?.channel ?? pc.createDataChannel("oai-events");
     channel.onclose = () => closing ? finish() : finish(connectionError, true);
     channel.onerror = () => finish(connectionError, true);
-    channel.onmessage = ({ data }) => {
-      if (ended) return;
-      let event;
-      try { event = JSON.parse(data); } catch { return; }
-      if (event?.type === "session.closed") return finish();
-      if (closing) return;
-      if (event?.type === "session.started" && !ready) {
+    let heardMedia=false;
+    const connected=()=>{
         ready = true;
         lastActivity = Date.now();
         clearTimeout(timer);
@@ -361,9 +370,19 @@ export function startLiveCall(call: LiveCall) {
         opening?.accepted();
         call.connected();
         meter = monitorLivePlayback(pc, player, call.playback, call.timing, (level, playable) => {
+          if(level!==undefined && level>.005)heardMedia=true;
           floor?.remote(level);
           call.remoteLevel?.(level, playable);
         },call.inputLevel);
+    };
+    channel.onmessage = ({ data }) => {
+      if (ended) return;
+      let event;
+      try { event = JSON.parse(data); } catch { return; }
+      if (event?.type === "session.closed") return finish();
+      if (closing) return;
+      if (event?.type === "session.started" && !ready) {
+        connected();
       } else if (event?.type === "error" || event?.type === "session.error") {
         // Optional silent context must never tear down a healthy primary call.
         if (event.type === "error" && typeof event.error?.client_event_id === "string" &&
@@ -407,6 +426,24 @@ export function startLiveCall(call: LiveCall) {
         }
       }
     };
+    if(hot){
+      languageHandle=hot.handle;
+      remote=hot.remote;
+      playRemote();
+      connected();
+      if(ended||closing)return;
+      const line=(call.selectedLanguage?NUBO_SELECTED_GREETINGS:NUBO_KIOSK_GREETINGS)[language]
+        .replace(/\bNUBO\b/g,language==="zh"||language==="nan"?"努波":"Nu-bo");
+      const greet=()=>send({type:"session.commentary.append",delegation_id:null,content:line});
+      if(!greet())return finish(connectionError,true);
+      // No second channel or clip. Retry only when neither party has spoken.
+      const check=window.setTimeout(()=>{
+        if(ended||closing||heardGuest||heardMedia||captionIds.size||player.paused)return;
+        greet();
+      },3200);
+      abort.signal.addEventListener("abort",()=>clearTimeout(check),{once:true});
+      return;
+    }
     // Paired desk calls must not suppress the live greeting based on a scheduled
     // local clip or a short microphone burst. Keep the buffered input intact.
     const selection=deskWelcome ? undefined : opening?.select();

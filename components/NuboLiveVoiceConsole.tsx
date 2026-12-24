@@ -22,7 +22,7 @@ import { liveDisplayLanguage, liveReplyLanguage } from "@/lib/nubo-live-language
 import { createLiveFarewellGate } from "@/lib/nubo-live-farewell";
 import { prepareInstantAudio, type InstantAudio } from "@/lib/nubo-instant-opening";
 import { languageClock } from "@/lib/nubo-live-playback";
-import { startLiveCall } from "@/lib/nubo-live-connection";
+import { startLiveCall, warmTrialDesk } from "@/lib/nubo-live-connection";
 import { roomHasMusic, roomYouTube } from "@/lib/nubo-room-youtube";
 import { roomMusicTurn } from "@/lib/nubo-room-music-turn";
 import { executeRoomLight } from "@/lib/nubo-live-light";
@@ -35,7 +35,7 @@ import { inventoryPurpose } from "@/lib/nubo-booking-handoff";
 import type { RoomPhotoRequest } from "@/lib/nubo-room-photos";
 import { reportRoomVoiceFailure } from "@/lib/nubo-room-voice-status";
 
-type Props = { trial?:{audio?:InstantAudio}; room: string | null; onBackup: () => void; deskFaceAutoWakeEnabled?: boolean };
+type Props = { trial?:{audio?:InstantAudio;fast?:boolean}; room: string | null; onBackup: () => void; deskFaceAutoWakeEnabled?: boolean };
 const actionStyle: React.CSSProperties = {
   position: "fixed", zIndex: 105, bottom: "max(28px,env(safe-area-inset-bottom))",
   left: "50%", transform: "translateX(-50%)", background: "#132b48", color: "#fff",
@@ -90,6 +90,18 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
       window.removeEventListener("focus",recover);
     };
   },[isDesk,state,micStatus]);
+  const prepared=useRef<ReturnType<typeof warmTrialDesk>|undefined>(undefined);
+  useEffect(()=>{
+    if(!trial?.fast || !isDesk || state!=="idle" || document.hidden || !trial.audio)return;
+    const ctx=trial.audio.ctx;
+    const timer=window.setTimeout(()=>{
+      if(document.hidden || active.current)return;
+      setTiming("正在準備快速直連");
+      try{prepared.current=warmTrialDesk(ctx,getNuboKioskLanguage().voiceLanguage,setTiming)}
+      catch{setTiming("一般直連待命")}
+    },80);
+    return ()=>{clearTimeout(timer);const prev=prepared.current;prepared.current=undefined;prev?.close()};
+  },[trial?.fast,trial?.audio,isDesk,state]);
   const active = useRef<(() => void) | null>(null);
   const liveCall = useRef<ReturnType<typeof startLiveCall> | null>(null);
   const browsing = useRef(false);
@@ -198,7 +210,10 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
     };
     const pilot = room==="201" && getNuboGuestConfigSnapshot().room?.roomNumber===room &&
       getNuboGuestConfigSnapshot().roomWakeEnabled && getNuboGuestConfigSnapshot().wake201;
+    const warm=prepared.current;
+    prepared.current=undefined;
     const stop = startLiveCall({
+      warm,
       trial:!!trial,
       deskPresence: isDesk ? deskPresence : undefined,
       player, room, language, autoWake, deskMic: guard ?? undefined, deskVision: !!vision, browsing: () => browsing.current,
@@ -284,7 +299,7 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
         lastSpeaker = speaker;
         words = (words + delta).slice(-1600);
         setGuestCaption(speaker === "guest");
-        setTranscript(words);
+        setTranscript(trial && speaker==="assistant" ? words.replace(/努波/g,"NUBO") : words);
         if (speaker === "guest") {
           if (/[\p{L}\p{N}]/u.test(delta)) heard = true;
           if(room) music.input(delta);

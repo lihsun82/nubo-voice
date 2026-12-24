@@ -87,7 +87,9 @@ async function handle(request: NextRequest, change: boolean) {
   // Older clients may already have played a clip. Never double-greet them.
   const listen = opening === "guest" || ((!liveDesk || trial!==null) && opening === "local");
   const selected = body.language === locale && request.headers.get("x-nubo-selected-language") === locale;
-  const greeting = (room ? NUBO_ROOM_GREETINGS : selected ? NUBO_SELECTED_GREETINGS : NUBO_KIOSK_GREETINGS)[locale];
+  const warm = !!trial && liveDesk && !listen && request.headers.get("x-nubo-prepare")==="desk-c";
+  const originalGreeting = (room ? NUBO_ROOM_GREETINGS : selected ? NUBO_SELECTED_GREETINGS : NUBO_KIOSK_GREETINGS)[locale];
+  const greeting=trial ? originalGreeting.replace(/\bNUBO\b/g,locale==="zh"||locale==="nan"?"努波":"Nu-bo") : originalGreeting;
   const deskGreeting = `On connection immediately greet once in ${language}, using the same natural conversational pitch, tone and pace as all later answers. No higher greeting pitch. Read the following exactly, without an introduction or explanation: <say>${greeting}</say> Then pause and listen. Skip or stop the greeting if the guest speaks. Respond to them in their language.`;
   const roomGreeting = `On connection, greet once immediately in ${language}, in your normal voice. Say exactly <say>${greeting}</say> and listen. Ignore the wake word, brief noises, echoes and unrelated background conversation. If the guest is already addressing you or interrupts, yield immediately, handle the request in their language and never restart the welcome.`;
   const facts = lookupPolicy();
@@ -103,7 +105,9 @@ async function handle(request: NextRequest, change: boolean) {
     locale === "nan" ? LIVE_TAIGI_RULE : LIVE_LANGUAGE_RULE, LIVE_TURN_RULE, ...(desk?[DESK_TURN_RULE]:[]), facts, LIVE_CONCIERGE_INSTRUCTION, scope, ...lighting, ...media,
     ...(listen ? ["裝置已處理開場。請安靜等旅客說話，不要主動問候或重播自我介紹。忽略喇叭回音，旅客插話時直接回答實際需求。"] : []),
     "旅客用任何語言明確道別或表示沒事了，將完整原句交後端 end_voice_call，不必回話。單純致謝、引用、問句、否定或仍有需求時勿掛斷。",
-    ...voiceDirections(settings),
+    ...voiceDirections(settings).filter(line=>!trial || !line.startsWith("品牌 NUBO")),
+    ...(trial?["品牌 NUBO 永遠連讀為兩個音節「努波」(Noo-boh)，不可逐字母唸。"]:[]),
+    ...(warm?["Stay silent until the arrival commentary or guest speech. At the arrival commentary immediately say its greeting verbatim once, then listen. If the guest already spoke, answer them instead."]:[]),
     "需要查證的即時資訊、房況、報價、訂單、訂房引導、客房照片、服務通知、設備操作及其他工具需求，交給後端處理。依結果回答，未確認不得聲稱成功。同一要求只通報一次。查房和查店為唯讀查詢，追問時可重新查。",
   ].join("\n");
   const source=usageSource(request,device);
@@ -115,7 +119,7 @@ async function handle(request: NextRequest, change: boolean) {
       body: JSON.stringify({
         session: {
           model: LIVE_MODEL, ...replyPace(settings,desk), audio: { output: { voice } }, instructions, store: false,
-          ...(listen ? {wake_policy:{type:"speech"}} : {
+          ...(warm ? {} : listen ? {wake_policy:{type:"speech"}} : {
           input: [{ type: "message", role: "developer", content: [{ type: "input_text",
             text: room ? roomGreeting : selected || liveDesk || locale === "nan" ? deskGreeting
               : "僅開場使用" + language + "，接通立即主動問候，無須等旅客先說話。先打招呼，再簡短歡迎旅客到新寶智慧酒店，自我介紹是智慧管家 NUBO，然後停下聆聽。只開場一次。若旅客已開口，停止開場，直接用旅客當下的語言回答。" }] }],
@@ -143,7 +147,7 @@ async function handle(request: NextRequest, change: boolean) {
       return error(502, "answer");
     }
     if (liveDesk || speaker === "call-player-v1") {
-      const route = opening === "guest" ? "guest-first" : listen ? "legacy-clip" : "live";
+      const route = warm ? "desk-c" : opening === "guest" ? "guest-first" : listen ? "legacy-clip" : "live";
       console.info("[desk-opening] route=%s voice=%s", route, voice);
     }
     const answer = new NextResponse(transport.sdp, { headers: { ...headers, "Content-Type": "application/sdp" } });

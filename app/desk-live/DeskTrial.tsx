@@ -9,9 +9,11 @@ import {prepareInstantAudio,type InstantAudio} from "@/lib/nubo-instant-opening"
 export default function DeskTrial(){
   const [state,setState]=useState("checking");
   const [note,setNote]=useState("正在確認測試資格…");
+  const [fast,setFast]=useState(false);
   const invite=useRef("");
   const audio=useRef<InstantAudio|undefined>(undefined);
   useEffect(()=>{
+    setFast(new URLSearchParams(location.search).get("v")==="C");
     let active=true;
     const token=invite.current ||= location.hash.slice(1);
     history.replaceState(null,"",location.pathname+location.search);
@@ -42,12 +44,13 @@ export default function DeskTrial(){
   }
   if(state==="live")return <main className="shell nubo-guest-shell nubo-concierge-shell">
     <NuboAudioPrimeGuard/><NuboMultilingualRuntime/>
-    <NuboDeskText><NuboLiveVoiceConsole trial={{audio:audio.current}} room={null} deskFaceAutoWakeEnabled onBackup={()=>location.reload()} /></NuboDeskText>
+    <NuboDeskText><NuboLiveVoiceConsole trial={{audio:audio.current,fast}} room={null} deskFaceAutoWakeEnabled onBackup={()=>location.reload()} /></NuboDeskText>
   </main>;
   return <main style={{minHeight:"100dvh",display:"grid",placeItems:"center",background:"radial-gradient(ellipse at top,#183549,#070d19 68%)",color:"#f3f6fa",padding:24}}>
     <section style={{width:"100%",maxWidth:420,lineHeight:1.75}}>
       <strong style={{color:"#85e3cf",letterSpacing:3}}>NUBO　／　櫃檯測試</strong>
-      <h1 style={{fontSize:29,margin:"18px 0 10px"}}>AI 直連迎賓 · 12/24 B</h1>
+      <h1 style={{fontSize:29,margin:"18px 0 10px"}}>AI 直連迎賓 · 12/24 {fast?"C":"B"}</h1>
+      {fast&&<p>啟動及每次掛斷後，最多預連線 40 秒，可能產生語音費用。待機不傳送麥克風聲音。</p>}
       <p>請面向鏡頭，聽到問候後直接提問。待機時在本機偵測人臉，啟動通話後會將通過篩選的語音送至雲端 AI。</p>
       <p style={{color:"#b6c9dc"}}>離開鏡頭 15 秒後自動掛斷。關閉此頁即可結束測試。請勿輸入旅客個資。</p>
       <p role="status" style={{color:"#ffe2aa"}}>{note}</p>
