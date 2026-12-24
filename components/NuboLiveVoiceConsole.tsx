@@ -136,7 +136,7 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
     setTranscript("");
     setGuestCaption(false);
     const timingEnabled = !!trial || new URLSearchParams(window.location.search).get("voiceTiming") === "1";
-    setTiming(timingEnabled ? "回應計時中" : "");
+    setTiming(trial ? "AI 直連中" : timingEnabled ? "回應計時中" : "");
     const started = trial && arrivalAt!==undefined ? arrivalAt : performance.now();
     setAudioCheck("");
     let lastInput=-Infinity, lastGate=-Infinity, lastSend=-Infinity, lastOutput=-Infinity, lastUpdate=-Infinity;
@@ -261,7 +261,13 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
       } : undefined,
       blocked() { setBlocked(true); },
       remoteLevel: isDesk || room !== null ? (level, playable) => {
-        if(timingEnabled && playable && level!==undefined && level>=.006) lastOutput=performance.now();
+        if(timingEnabled && playable && level!==undefined && level>=.006) {
+          lastOutput=performance.now();
+          if(trial && !stopping && !firstSound) {
+            firstSound=Math.round(lastOutput-started);
+            if(!samples)setTiming("收到 AI 語音 · " + firstSound + " 毫秒");
+          }
+        }
         avatar.current?.level(level,playable);
       } : undefined,
       caption(speaker, delta, startMs, endMs) {

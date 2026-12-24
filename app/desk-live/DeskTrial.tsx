@@ -4,8 +4,7 @@ import {NuboLiveVoiceConsole} from "@/components/NuboLiveVoiceConsole";
 import {NuboDeskText} from "@/components/NuboDeskText";
 import {NuboMultilingualRuntime} from "@/components/NuboMultilingualRuntime";
 import {NuboAudioPrimeGuard} from "@/components/NuboAudioPrimeGuard";
-import {prepareInstantAudio,preloadInstantAudio,type InstantAudio} from "@/lib/nubo-instant-opening";
-import {getNuboKioskLanguage} from "@/lib/nubo-kiosk-language";
+import {prepareInstantAudio,type InstantAudio} from "@/lib/nubo-instant-opening";
 
 export default function DeskTrial(){
   const [state,setState]=useState("checking");
@@ -23,7 +22,6 @@ export default function DeskTrial(){
         setNote(response.status===409?"請用無痕視窗開啟原連結，保留本機既有配對。":"連結無效或已到期，請從原始測試連結開啟。");
         return;
       }
-      void preloadInstantAudio(getNuboKioskLanguage().voiceLanguage).catch(()=>{});
       setNote("");setState("ready");
     };
     void check().catch(()=>{if(active)setNote("測試站暫時無法連線，請重新開啟原連結。");});
@@ -49,7 +47,7 @@ export default function DeskTrial(){
   return <main style={{minHeight:"100dvh",display:"grid",placeItems:"center",background:"radial-gradient(ellipse at top,#183549,#070d19 68%)",color:"#f3f6fa",padding:24}}>
     <section style={{width:"100%",maxWidth:420,lineHeight:1.75}}>
       <strong style={{color:"#85e3cf",letterSpacing:3}}>NUBO　／　櫃檯測試</strong>
-      <h1 style={{fontSize:29,margin:"18px 0 10px"}}>快速迎賓與即時對話</h1>
+      <h1 style={{fontSize:29,margin:"18px 0 10px"}}>AI 直連迎賓 · 12/24 B</h1>
       <p>請面向鏡頭，聽到問候後直接提問。待機時在本機偵測人臉，啟動通話後會將通過篩選的語音送至雲端 AI。</p>
       <p style={{color:"#b6c9dc"}}>離開鏡頭 15 秒後自動掛斷。關閉此頁即可結束測試。請勿輸入旅客個資。</p>
       <p role="status" style={{color:"#ffe2aa"}}>{note}</p>
