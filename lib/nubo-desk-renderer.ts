@@ -29,6 +29,8 @@ export const deskRenderer = String.raw`
     };
     renderer.then(render => {
       if (!render) return fail();
+      const prioritizeCamera=new URLSearchParams(location.search).get("deskTrial")==="C";
+      let lastTick=0, idleUntil=0;
       function tick(ms) {
         if (failed) return;
         // A slow frame must not turn a map request into a new listening turn.
@@ -41,6 +43,13 @@ export const deskRenderer = String.raw`
         const hold = mode === "check" && state.laptopMs > 0 && performance.now() < deskUntil;
         const requested = hold ? "check" : state.mode;
         const wanted = lag < (requested === "check" ? 2200 : 800) ? requested : "listen";
+        // Leave the detector a continuous sampling window on slow renders.
+        // Never reduce the speaking or lookup animation rate.
+        if(prioritizeCamera){
+          if(lastTick && ms-lastTick>110)idleUntil=ms+780;
+          lastTick=ms;
+          if(wanted==="listen" && last && ms<idleUntil && ms-last<1400)return requestAnimationFrame(tick);
+        }
         if (ms-last < (wanted === "listen" ? 48 : 29)) return requestAnimationFrame(tick);
         const dt = Math.min(80, Math.max(1,ms-last));
         last = ms;
