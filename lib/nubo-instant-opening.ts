@@ -36,7 +36,7 @@ export function preloadInstantAudio(language:NuboKioskLanguage) {
   return language === "nan" ? Promise.resolve(undefined) : loadWelcome(language);
 }
 
-export async function openInstantAudio(audio:InstantAudio, outgoing:MediaStream, options:Options) {
+export async function openInstantAudio(audio:InstantAudio, outgoing:MediaStream|undefined, options:Options) {
   const {ctx, moduleReady} = audio;
   const {signal, autoWake, language, roomCall} = options;
   let stopped=false, voiced=false, armed=false, playing=false;
@@ -139,7 +139,7 @@ export async function openInstantAudio(audio:InstantAudio, outgoing:MediaStream,
       new Promise<false>(resolve=>window.setTimeout(()=>resolve(false),140)),
     ]);
     if(!ready || signal.aborted || ctx.state!=="running") return;
-    input=ctx.createMediaStreamSource(outgoing);
+    if(outgoing) input=ctx.createMediaStreamSource(outgoing);
     dest=ctx.createMediaStreamDestination();
     bridge=new AudioWorkletNode(ctx,"nubo-live-opening",{
       processorOptions:{deskWake},
@@ -152,12 +152,18 @@ export async function openInstantAudio(audio:InstantAudio, outgoing:MediaStream,
       if(data==="speech") { voiced=true; stopSound(); }
       if(data==="overflow") options.failure("連線較慢，請再撥一次並重說需求。");
     };
-    input.connect(bridge).connect(dest);
+    input?.connect(bridge);
+    bridge.connect(dest);
     ctx.addEventListener("statechange",checkState);
     signal.addEventListener("abort",stop,{once:true});
     if(autoWake) arm();
     return {
       stream:dest.stream,
+      connectGuarded(stream:MediaStream){
+        if(input || !bridge || stopped || signal.aborted) return;
+        input=ctx.createMediaStreamSource(stream);
+        input.connect(bridge);
+      },
       stop,
       interrupt:stopSound,
       accepted:()=>bridge?.port.postMessage("ready"),

@@ -283,6 +283,17 @@ export function startLiveCall(call: LiveCall) {
     if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) {
       return finish("請更新瀏覽器或 X1 的 Android System WebView 後重試。", true);
     }
+    const prepare = (source?:MediaStream)=>call.instant ? openInstantAudio(call.instant,source,{
+        signal:abort.signal, language, roomCall: room!==null,
+        liveWelcome:deskWelcome && !rapid, rapid, selectedLanguage:call.selectedLanguage,
+        autoWake:!!call.autoWake, level:value=>call.openingLevel?.(value),
+        caption:text=>call.openingText?.(text), failure:message=>finish(message,true),
+    }) : undefined;
+    // Do not wait for Android audio input initialization to start a verified greeting.
+    // No input enters the queue until the desk speech gate has been attached.
+    const early = rapid && call.instant ? prepare()?.then(audio=>({
+      audio, mode:audio?.select()
+    })) : undefined;
     const stream = microphone?.active ? microphone : await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true }, video: false,
     });
@@ -299,14 +310,12 @@ export function startLiveCall(call: LiveCall) {
     timer = window.setTimeout(() => finish("語音連線逾時，請再試一次。", true), 30_000);
     // Never give the opening buffer a second path around the desk speech gate.
     if(call.instant) {
-      opening = await openInstantAudio(call.instant,outgoing,{
-        signal:abort.signal, language, roomCall: room!==null,
-        liveWelcome:deskWelcome && !rapid, rapid, selectedLanguage:call.selectedLanguage,
-        autoWake:!!call.autoWake, level:value=>call.openingLevel?.(value),
-        caption:text=>call.openingText?.(text), failure:message=>finish(message,true),
-      });
+      opening = await (early ? early.then(value=>value.audio) : prepare(outgoing));
       if(ended) { opening?.stop(); return; }
-      if(opening) outgoing=opening.stream;
+      if(opening){
+        if(early)opening.connectGuarded(outgoing);
+        outgoing=opening.stream;
+      }
     }
     const pc = new RTCPeerConnection();
     peer = pc;
@@ -391,7 +400,7 @@ export function startLiveCall(call: LiveCall) {
     };
     // Paired desk calls must not suppress the live greeting based on a scheduled
     // local clip or a short microphone burst. Keep the buffered input intact.
-    const selection=deskWelcome && !rapid ? undefined : opening?.select();
+    const selection=early ? early.then(value=>value.mode) : deskWelcome ? undefined : opening?.select();
     await pc.setLocalDescription(await pc.createOffer());
     // An unavailable ringtone must never block the call.
     const [, , selected]=await Promise.all([gatherIce(pc, abort.signal), Promise.race([firstRing, dial]), selection]);
