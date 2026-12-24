@@ -79,12 +79,20 @@ export function startLiveCall(call: LiveCall) {
   const deskWelcome = room === null && (!!call.autoWake || !!call.deskPresence);
   const trial = deskWelcome && !!call.trial;
   const rapid = trial && !!call.autoWake && !call.selectedLanguage && language!=="nan";
+  const appleWake = rapid && (/iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (navigator.platform==="MacIntel" && navigator.maxTouchPoints>1));
+  let primer:MediaStream|undefined;
+  function releasePrimer(){
+    primer?.getTracks().forEach(track=>track.stop());
+    primer=undefined;
+  }
   let remote: MediaStream | undefined;
   let cancelDeskPlayback: (()=>void)|undefined;
   function playRemote() {
     if (!remote || ended || closing || player.srcObject === remote) return;
     const stream = remote;
     player.srcObject = stream;
+    releasePrimer();
     if (deskWelcome) {
       cancelDeskPlayback?.();
       let disposed=false;
@@ -192,6 +200,7 @@ export function startLiveCall(call: LiveCall) {
     microphone?.getTracks().forEach(track => track.stop());
     if(!floor) player.pause();
     player.srcObject = null;
+    releasePrimer();
   }
 
   function finish(error?: string, offerBackup = false) {
@@ -291,7 +300,7 @@ export function startLiveCall(call: LiveCall) {
     }) : undefined;
     // Do not wait for Android audio input initialization to start a verified greeting.
     // No input enters the queue until the desk speech gate has been attached.
-    const early = rapid && call.instant ? prepare()?.then(audio=>({
+    const early = rapid && !appleWake && call.instant ? prepare()?.then(audio=>({
       audio, mode:audio?.select()
     })) : undefined;
     const stream = microphone?.active ? microphone : await navigator.mediaDevices.getUserMedia({
@@ -317,6 +326,26 @@ export function startLiveCall(call: LiveCall) {
         outgoing=opening.stream;
       }
     }
+    // On iOS the first media stream can switch the output mid-sentence.
+    // Prime the actual call element AFTER capture. This empty destination
+    // has no inputs, in particular never connect the microphone to it.
+    const appleOpening = appleWake && opening && call.instant ? (async()=>{
+      const local=opening!;
+      const track=stream.getAudioTracks()[0];
+      try {
+        primer=call.instant!.ctx.createMediaStreamDestination().stream;
+        player.srcObject=primer;
+        const started=await Promise.race([
+          player.play().then(()=>true),
+          new Promise<false>(resolve=>window.setTimeout(()=>resolve(false),450)),
+        ]);
+        if(!started || ended || closing) return "cloud" as const;
+        await new Promise(resolve=>window.setTimeout(resolve,180));
+        if(ended || closing || player.paused || !track || track.muted || track.readyState!=="live")
+          return "cloud" as const;
+        return await local.select();
+      } catch { return "cloud" as const; }
+    })() : undefined;
     const pc = new RTCPeerConnection();
     peer = pc;
     pc.ontrack = event => {
@@ -400,7 +429,7 @@ export function startLiveCall(call: LiveCall) {
     };
     // Paired desk calls must not suppress the live greeting based on a scheduled
     // local clip or a short microphone burst. Keep the buffered input intact.
-    const selection=early ? early.then(value=>value.mode) : deskWelcome ? undefined : opening?.select();
+    const selection=early ? early.then(value=>value.mode) : appleOpening ?? (deskWelcome ? undefined : opening?.select());
     await pc.setLocalDescription(await pc.createOffer());
     // An unavailable ringtone must never block the call.
     const [, , selected]=await Promise.all([gatherIce(pc, abort.signal), Promise.race([firstRing, dial]), selection]);
