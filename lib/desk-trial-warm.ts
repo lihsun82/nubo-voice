@@ -3,7 +3,7 @@ import type { NuboKioskLanguage } from "./nubo-kiosk-language";
 // One short, single-use trial session. No microphone, face, or previous guest
 // state is available here. Never renew this automatically on expiry.
 export function prepareTrialDesk(ctx:AudioContext,language:NuboKioskLanguage,
-  gather:(pc:RTCPeerConnection,signal:AbortSignal)=>Promise<void>,status:(s:string)=>void){
+  gather:(pc:RTCPeerConnection,signal:AbortSignal)=>Promise<void>,status:(s:string)=>void,shortCue=false,selected=false){
   const ac=new AbortController();
   const pc=new RTCPeerConnection();
   const silence=ctx.createMediaStreamDestination().stream;
@@ -46,14 +46,15 @@ export function prepareTrialDesk(ctx:AudioContext,language:NuboKioskLanguage,
     await gather(pc,signal);
     const res=await fetch("/api/web-voice",{method:"POST",cache:"no-store",redirect:"error",signal,
       headers:{"Content-Type":"application/json","X-Nubo-Web-App":"1","X-Nubo-Desk-Trial":"1",
-        "X-Nubo-Desk-Speaker":"live-v2","X-Nubo-Prepare":"desk-c"},
+        "X-Nubo-Desk-Speaker":"live-v2","X-Nubo-Prepare":shortCue?"desk-d":"desk-c",
+        ...(shortCue&&selected?{"X-Nubo-Selected-Language":language}:{})},
       body:JSON.stringify({sdp:pc.localDescription?.sdp,language})});
     if(!res.ok)throw Error("unavailable");
     handle=res.headers.get("X-Nubo-Call-Language");
     await pc.setRemoteDescription({type:"answer",sdp:await res.text()});
   }
   void start().catch(close);
-  return {close,language,async claim(track:MediaStreamTrack,abort:AbortSignal){
+  return {close,language,shortCue,selected,async claim(track:MediaStreamTrack,abort:AbortSignal){
     if(taken||disposed||abort.aborted)return;
     taken=true;
     abort.addEventListener("abort",close,{once:true});
@@ -66,7 +67,7 @@ export function prepareTrialDesk(ctx:AudioContext,language:NuboKioskLanguage,
       pc.onconnectionstatechange=null;
       channel.onmessage=channel.onerror=channel.onclose=null;
       abort.removeEventListener("abort",close);
-      return {pc,channel,remote,handle};
+      return {pc,channel,remote,handle,shortCue};
     }catch{close();return}
   }};
 }

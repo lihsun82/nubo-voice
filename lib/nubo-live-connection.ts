@@ -1,7 +1,7 @@
 import {prepareTrialDesk} from "./desk-trial-warm";
 import {NUBO_SELECTED_GREETINGS,NUBO_KIOSK_GREETINGS} from "./nubo-greetings";
-export function warmTrialDesk(ctx:AudioContext,language:NuboKioskLanguage,status:(s:string)=>void){
-  return prepareTrialDesk(ctx,language,gatherIce,status);
+export function warmTrialDesk(ctx:AudioContext,language:NuboKioskLanguage,status:(s:string)=>void,shortCue=false,selected=false){
+  return prepareTrialDesk(ctx,language,gatherIce,status,shortCue,selected);
 }
 import { deskFloor, deskIntent, type DeskSignal } from "./nubo-desk-turn";
 import { createPublicCheck } from "./nubo-live-public-check";
@@ -86,7 +86,7 @@ export function startLiveCall(call: LiveCall) {
   const trial = deskWelcome && !!call.trial;
 
   let pendingWarm=call.warm;
-  if(!trial || !call.autoWake || pendingWarm?.language!==language){
+  if(!trial || !call.autoWake || pendingWarm?.language!==language || (pendingWarm.shortCue && pendingWarm.selected!==!!call.selectedLanguage)){
     pendingWarm?.close();pendingWarm=undefined;
   }
   let remote: MediaStream | undefined;
@@ -434,8 +434,12 @@ export function startLiveCall(call: LiveCall) {
       if(ended||closing)return;
       const line=(call.selectedLanguage?NUBO_SELECTED_GREETINGS:NUBO_KIOSK_GREETINGS)[language]
         .replace(/\bNUBO\b/g,language==="zh"||language==="nan"?"努波":"Nu-bo");
-      const greet=()=>send({type:"session.commentary.append",delegation_id:null,content:line});
+      // D already supplied the entire script at session creation. Send just the first word.
+      const cue=({zh:call.selectedLanguage?"您好":"Hello",nan:"恁好",ja:call.selectedLanguage?"こんにちは":"Hello",en:"Hello",vi:"Xin chào",ko:"안녕하세요"})[language];
+      const greet=()=>send({type:"session.commentary.append",delegation_id:null,content:hot.shortCue?cue:line});
       if(!greet())return finish(connectionError,true);
+      // A delayed first answer must never queue another greeting.
+      if(hot.shortCue)return;
       // No second channel or clip. Retry only when neither party has spoken.
       const check=window.setTimeout(()=>{
         if(ended||closing||heardGuest||heardMedia||captionIds.size||player.paused)return;

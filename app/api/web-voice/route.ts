@@ -87,7 +87,9 @@ async function handle(request: NextRequest, change: boolean) {
   // Older clients may already have played a clip. Never double-greet them.
   const listen = opening === "guest" || ((!liveDesk || trial!==null) && opening === "local");
   const selected = body.language === locale && request.headers.get("x-nubo-selected-language") === locale;
-  const warm = !!trial && liveDesk && !listen && request.headers.get("x-nubo-prepare")==="desk-c";
+  const mode=request.headers.get("x-nubo-prepare");
+  const shortCue=!!trial && liveDesk && !listen && mode==="desk-d";
+  const warm = shortCue || (!!trial && liveDesk && !listen && mode==="desk-c");
   const originalGreeting = (room ? NUBO_ROOM_GREETINGS : selected ? NUBO_SELECTED_GREETINGS : NUBO_KIOSK_GREETINGS)[locale];
   const greeting=trial ? originalGreeting.replace(/\bNUBO\b/g,locale==="zh"||locale==="nan"?"努波":"Nu-bo") : originalGreeting;
   const deskGreeting = `On connection immediately greet once in ${language}, using the same natural conversational pitch, tone and pace as all later answers. No higher greeting pitch. Read the following exactly, without an introduction or explanation: <say>${greeting}</say> Then pause and listen. Skip or stop the greeting if the guest speaks. Respond to them in their language.`;
@@ -107,7 +109,10 @@ async function handle(request: NextRequest, change: boolean) {
     "旅客用任何語言明確道別或表示沒事了，將完整原句交後端 end_voice_call，不必回話。單純致謝、引用、問句、否定或仍有需求時勿掛斷。",
     ...voiceDirections(settings).filter(line=>!trial || !line.startsWith("品牌 NUBO")),
     ...(trial?["品牌 NUBO 永遠連讀為兩個音節「努波」(Noo-boh)，不可逐字母唸。"]:[]),
-    ...(warm?["Stay silent until the arrival commentary or guest speech. At the arrival commentary immediately say its greeting verbatim once, then listen. If the guest already spoke, answer them instead."]:[]),
+    ...(shortCue?[
+      `Remain silent until the first commentary. It supplies the first word of this single opening, already included in the script. Immediately say the entire script once in ${language}, exactly as written: <say>${greeting}</say>. Then stop and listen. No translation, repetition or second welcome. If the guest speaks first, skip the script and answer them.`,
+      "Ignore background radio, TV, echo and bystanders. Never change languages based on your own words. Switch only on clear foreground guest speech or an explicit guest request. For Mandarin 早安 reply 早安, never 晚安."
+    ]:warm?["Stay silent until the arrival commentary or guest speech. At the arrival commentary immediately say its greeting verbatim once, then listen. If the guest already spoke, answer them instead."]:[]),
     "需要查證的即時資訊、房況、報價、訂單、訂房引導、客房照片、服務通知、設備操作及其他工具需求，交給後端處理。依結果回答，未確認不得聲稱成功。同一要求只通報一次。查房和查店為唯讀查詢，追問時可重新查。",
   ].join("\n");
   const source=usageSource(request,device);
@@ -147,7 +152,7 @@ async function handle(request: NextRequest, change: boolean) {
       return error(502, "answer");
     }
     if (liveDesk || speaker === "call-player-v1") {
-      const route = warm ? "desk-c" : opening === "guest" ? "guest-first" : listen ? "legacy-clip" : "live";
+      const route = shortCue ? "desk-d" : warm ? "desk-c" : opening === "guest" ? "guest-first" : listen ? "legacy-clip" : "live";
       console.info("[desk-opening] route=%s voice=%s", route, voice);
     }
     const answer = new NextResponse(transport.sdp, { headers: { ...headers, "Content-Type": "application/sdp" } });

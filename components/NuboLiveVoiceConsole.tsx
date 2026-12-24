@@ -35,7 +35,7 @@ import { inventoryPurpose } from "@/lib/nubo-booking-handoff";
 import type { RoomPhotoRequest } from "@/lib/nubo-room-photos";
 import { reportRoomVoiceFailure } from "@/lib/nubo-room-voice-status";
 
-type Props = { trial?:{audio?:InstantAudio;fast?:boolean}; room: string | null; onBackup: () => void; deskFaceAutoWakeEnabled?: boolean };
+type Props = { trial?:{audio?:InstantAudio;fast?:boolean;shortCue?:boolean}; room: string | null; onBackup: () => void; deskFaceAutoWakeEnabled?: boolean };
 const actionStyle: React.CSSProperties = {
   position: "fixed", zIndex: 105, bottom: "max(28px,env(safe-area-inset-bottom))",
   left: "50%", transform: "translateX(-50%)", background: "#132b48", color: "#fff",
@@ -97,11 +97,14 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
     const timer=window.setTimeout(()=>{
       if(document.hidden || active.current)return;
       setTiming("正在準備快速直連");
-      try{prepared.current=warmTrialDesk(ctx,getNuboKioskLanguage().voiceLanguage,setTiming)}
+      try{
+        const {voiceLanguage,preference}=getNuboKioskLanguage();
+        prepared.current=warmTrialDesk(ctx,voiceLanguage,setTiming,trial.shortCue,preference===voiceLanguage);
+      }
       catch{setTiming("一般直連待命")}
     },80);
     return ()=>{clearTimeout(timer);const prev=prepared.current;prepared.current=undefined;prev?.close()};
-  },[trial?.fast,trial?.audio,isDesk,state]);
+  },[trial?.fast,trial?.shortCue,trial?.audio,isDesk,state]);
   const active = useRef<(() => void) | null>(null);
   const liveCall = useRef<ReturnType<typeof startLiveCall> | null>(null);
   const browsing = useRef(false);
