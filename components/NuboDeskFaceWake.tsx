@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { LockedVision } from "@/lib/desk-vision22";
 import { DeskChange } from "@/lib/nubo-face-wake-gate";
 import type { DeskCallPresence, FaceWakeGate } from "@/lib/nubo-face-wake-gate";
 import { isDeskAvatarSettings, type DeskAvatarSettings } from "@/lib/nubo-desk-avatar";
@@ -9,6 +10,7 @@ import type { DeskGaze } from "@/lib/nubo-desk-gaze";
 import { isVisionSettings, type VisionSettings } from "@/lib/nubo-vision-settings";
 import { updateLamp } from "./DeskTrackingLamp";
 type Props = {
+  lock22?: boolean;
   nextVision: React.RefObject<VisionSettings | null>;
   gaze?: DeskGaze;
   gate: FaceWakeGate;
@@ -32,7 +34,7 @@ type Runtime = {
   inFlight: boolean;
   lastVideoTime: number;
 };
-export function NuboDeskFaceWake({ nextVision, gaze, gate, presence, onSuppressed, enabled, busy, manualHangups, onWake, onLeave, preferences, mic, nextMode }: Props) {
+export function NuboDeskFaceWake({ lock22, nextVision, gaze, gate, presence, onSuppressed, enabled, busy, manualHangups, onWake, onLeave, preferences, mic, nextMode }: Props) {
   const warming=useRef<Worker|null>(null);
   const video = useRef<HTMLVideoElement>(null);
   const attempt = useRef(0);
@@ -219,11 +221,17 @@ export function NuboDeskFaceWake({ nextVision, gaze, gate, presence, onSuppresse
             checking=false;
             return;
           }
-          gaze?.observe(faces,data.t,now);
+          const eyes=lock22 ? new Set(faces.filter((_,i)=>data.eyeLocks?.[i]===true)) : undefined;
+          if (!lock22) gaze?.observe(faces,data.t,now);
           if (busyRef.current) {
-            const arrival=change.current.observe(faces,data.t);
+            const arrival=change.current.observe(faces,data.t,eyes);
             const visible=arrival?[]:faces;
             const guest = mic.current?.speech.observe(visible,data.t,now);
+            if (lock22) {
+              gaze?.observe(guest?[guest]:[],data.t,now);
+              const speech=mic.current?.speech;
+              if (speech instanceof LockedVision) speech.eyes(!!guest && !!eyes?.has(guest),data.t);
+            }
             presence.observe(mic.current ? (guest ? [guest] : []) : visible,now);
             mic.current?.continuity?.frame(guest??null,!!guest && data.eyeLocks?.[faces.indexOf(guest)]===true,visible.length,data.t);
             if (mic.current) updateLamp(mic.current, guest?.gap,
@@ -236,11 +244,12 @@ export function NuboDeskFaceWake({ nextVision, gaze, gate, presence, onSuppresse
               return;
             }
           }
-          const result = gate.update(faces, data.t, busyRef.current);
+          const result = gate.update(faces, data.t, busyRef.current,-Infinity,eyes);
+          if(lock22 && !busyRef.current && result.candidate) gaze?.observe([result.candidate],data.t,now);
           checking = result.status==="approaching" || !!result.candidate;
           if (result.status==="suppressed") onSuppressed();
           if (result.wake) {
-            wakeRef.current(faces,result.arrivalAt);
+            wakeRef.current(lock22 && result.candidate?[result.candidate,...faces.filter(f=>f!==result.candidate)]:faces,result.arrivalAt);
           }
         }
       };
@@ -258,7 +267,7 @@ export function NuboDeskFaceWake({ nextVision, gaze, gate, presence, onSuppresse
       }
       stop();
     }
-  }, [enabled, stop, mic, nextMode, gate, onSuppressed, gaze, presence]);
+  }, [lock22, enabled, stop, mic, nextMode, gate, onSuppressed, gaze, presence]);
   useEffect(() => {
     if (!enabled) { stop(); return; }
     let revision = 0;

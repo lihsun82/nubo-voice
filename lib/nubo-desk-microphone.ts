@@ -1,3 +1,4 @@
+import {LockedVision} from "./desk-vision22.ts";
 import {DeskContinuity} from "./nubo-desk-continuity.ts";
 import {VisionSpeech} from "./nubo-desk-vision.ts";
 import type {DeskFloor} from "./nubo-desk-turn.ts";
@@ -52,25 +53,29 @@ export class DeskMicrophone {
     input.connect(analyser);
     input.connect(delay).connect(gate).connect(dest);
     let tail=-Infinity,manualEnd=-Infinity;
-    let held=false;
+    let held=false,eyeTail=false;
     const tick=()=>{
       if(this.context!==context) return;
       analyser.getFloatTimeDomainData(samples);
       let power=0;
       for (const x of samples) power+=x*x;
       const rms=Math.sqrt(power/samples.length), now=performance.now();
-      const status=context.state==="running"
+      let status=context.state==="running"
         ? this.speech.sample(rms,now) : "suspended";
       const manualVoice=status==="held" && rms>=.006;
       const confirmed=this.floor?.sample(status==="passing",
         manualVoice || (status==="passing" && this.speech.voiceNow(now)),
         this.speech.canInterrupt(now)) ?? true;
+      const lock=this.speech instanceof LockedVision ? this.speech : undefined;
+      if(lock) status=lock.fallback(status,samples,context.sampleRate,rms,now,confirmed);
       held=status==="held";
       const t=context.currentTime;
       // Each path expires on the audio clock even if the main thread stalls.
       manual.gain.cancelScheduledValues(t);
       manual.gain.setTargetAtTime(status==="held"?1:0,t,.003);
       if(status==="held") manual.gain.setTargetAtTime(0,t+.13,.004);
+      if (eyeTail && lock && !lock.eyePassing && status!=="passing" && !lock.eyeFresh(now)) tail=-Infinity;
+      if (status==="passing") eyeTail=!!lock?.eyePassing;
       if(!confirmed) tail=-Infinity;
       else if(status==="passing") tail=t+preRollMs/1000+.045;
       else if(status!=="ready") tail=-Infinity;
@@ -79,7 +84,7 @@ export class DeskMicrophone {
       if(held) manualEnd=t+preRollMs/1000;
       // Never mint a new turn, open while the assistant is speaking, or
       // extend the original audio tail on the strength of eye tracking.
-      const strong=confirmed&&status==="passing"&&this.speech.canInterrupt(now)&&
+      const strong=!lock?.eyePassing&&confirmed&&status==="passing"&&this.speech.canInterrupt(now)&&
         this.speech.voiceNow(now)&&this.speech instanceof VisionSpeech&&this.speech.evidence==="高";
       const eligible=confirmed&&(status==="passing"||status==="ready"||status==="unavailable")&&t>=manualEnd;
       const extra=this.continuity?.sample(samples,context.sampleRate,rms,now,strong,eligible)??false;
@@ -87,7 +92,7 @@ export class DeskMicrophone {
       const allowed=(tail>t || extra) && t>=manualEnd;
       gate.gain.cancelScheduledValues(t);
       gate.gain.setTargetAtTime(allowed?1:0,t,.003);
-      if(allowed) gate.gain.setTargetAtTime(0,tail,.004);
+      if(allowed) gate.gain.setTargetAtTime(0,lock && extra ? Math.max(t+.08,tail) : tail,.004);
       const shown=extra?"passing":status==="passing" && !confirmed ? "ready" : status;
       if(this.onMeter) {
         try {this.onMeter(samples,rms,allowed||held,shown);}

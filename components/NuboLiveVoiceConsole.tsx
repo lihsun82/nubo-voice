@@ -3,6 +3,7 @@ import { trackStaffTurn, staffTool } from "@/lib/nubo-staff-client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DeskGaze } from "@/lib/nubo-desk-gaze";
+import { LockedVision } from "@/lib/desk-vision22";
 import { VisionSpeech } from "@/lib/nubo-desk-vision";
 import type { VisionSettings } from "@/lib/nubo-vision-settings";
 import { DeskMicrophone } from "@/lib/nubo-desk-microphone";
@@ -35,7 +36,7 @@ import { inventoryPurpose } from "@/lib/nubo-booking-handoff";
 import type { RoomPhotoRequest } from "@/lib/nubo-room-photos";
 import { reportRoomVoiceFailure } from "@/lib/nubo-room-voice-status";
 
-type Props = { trial?:{audio?:InstantAudio;fast?:boolean;shortCue?:boolean}; room: string | null; onBackup: () => void; deskFaceAutoWakeEnabled?: boolean };
+type Props = { trial?:{lock22?:boolean;audio?:InstantAudio;fast?:boolean;shortCue?:boolean}; room: string | null; onBackup: () => void; deskFaceAutoWakeEnabled?: boolean };
 const actionStyle: React.CSSProperties = {
   position: "fixed", zIndex: 105, bottom: "max(28px,env(safe-area-inset-bottom))",
   left: "50%", transform: "translateX(-50%)", background: "#132b48", color: "#fff",
@@ -139,7 +140,7 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
     // Take a fresh settings snapshot for each desk call. A later admin edit
     // may affect the next call, never the conversation in progress.
     const vision = isDesk ? nextVision.current : null;
-    const speech = vision ? new VisionSpeech(faces, {mode:"vision",sensitivity:vision.sensitivity,suppress:vision.suppress})
+    const speech = vision && trial?.lock22 ? new LockedVision(faces,vision.sensitivity) : vision ? new VisionSpeech(faces, {mode:"vision",sensitivity:vision.sensitivity,suppress:vision.suppress})
       : mode==="normal" ? null : new DeskSpeech(mode,faces);
     const guard = speech ? new DeskMicrophone(speech,setMicStatus,isDesk && !!vision) : null;
     mic.current = guard;
@@ -444,7 +445,7 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
   }
 
   return <div data-nubo-web-call="live" data-instant-response={paired ? "2.2" : undefined} style={{ display: "contents" }}>
-    {deskFaceAutoWakeEnabled && room === null && <NuboDeskFaceWake enabled presence={deskPresence} gate={deskGate} gaze={gaze}
+    {deskFaceAutoWakeEnabled && room === null && <NuboDeskFaceWake lock22={trial?.lock22} enabled presence={deskPresence} gate={deskGate} gaze={gaze}
       onSuppressed={recordDeskSuppression} manualHangups={deskHangups} preferences={preferences}
       busy={state !== "idle" && state !== "error"} onLeave={replace => {
         const old=liveCall.current;

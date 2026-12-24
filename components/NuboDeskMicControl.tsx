@@ -4,6 +4,7 @@ import { useNuboKioskLanguage } from "@/lib/nubo-kiosk-language";
 import type { DeskMicrophone } from "@/lib/nubo-desk-microphone";
 import type { GateStatus } from "@/lib/nubo-desk-speech";
 
+import { LockedVision } from "@/lib/desk-vision22";
 import { DeskTrackingLamp } from "./DeskTrackingLamp";
 
 const labels = {
@@ -35,12 +36,14 @@ export function NuboDeskMicControl({input,status,showLamp=false}:{showLamp?:bool
   const style:React.CSSProperties={touchAction:"none",userSelect:"none",WebkitTouchCallout:"none",
     color:"#102b37",background:open?"#76e4c9":"#f1ddb0",border:"none",borderRadius:24,
     fontSize:15,fontWeight:700,minHeight:44,padding:"8px 18px",cursor:"pointer"};
-  return <div data-desk-vision={input.speech.vision ? "2.0" : undefined} data-desk-mic={input.speech.mode} data-desk-status={status}
+  const locked=input.speech instanceof LockedVision;
+  return <div data-desk-vision={locked ? "2.2" : input.speech.vision ? "2.0" : undefined} data-desk-mic={input.speech.mode} data-desk-status={status}
     style={{display:"flex",flexWrap:"wrap",gap:10,alignItems:"center",justifyContent:"center",fontSize:15,color:open?"#76e4c9":"#f3eddc"}}>
+    {locked && <small>Vision 2.2</small>}
     {status==="suspended" ? <button type="button" style={style} onClick={()=>input.resume()}>{copy[5]}</button> :
       <>
         {showLamp ? <DeskTrackingLamp input={input} language={language} reserve={copy[1]}
-          hint={open || status==="ambiguous" ? copy[position[status]] : ""}/> :
+          hint={locked && status==="ambiguous" ? copy[6] : open || status==="ambiguous" ? copy[position[status]] : ""}/> :
           <span>{copy[position[status]]}</span>}
         {input.speech.mode==="smart" && <button type="button" style={style}
           onPointerDown={e=>{

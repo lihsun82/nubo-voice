@@ -97,7 +97,7 @@ export class FaceWakeGate {
     this.finishGreeting(now, true);
   }
 
-  update(faces: FacePresence[], now: number, busy = false, notBefore = -Infinity): FaceWakeUpdate {
+  update(faces: FacePresence[], now: number, busy = false, notBefore = -Infinity, eyes?:ReadonlySet<FacePresence>): FaceWakeUpdate {
     const valid = faces.filter(eligible);
     const candidate = [...valid].sort((a,b) => b.width*b.height-a.width*a.height)[0] ?? null;
     const result = (status: FaceWakeStatus, wake=false) => ({status,wake,candidate});
@@ -128,14 +128,21 @@ export class FaceWakeGate {
       return result("waiting");
     }
     const p=this.pending;
-    const next=p && valid.find(f=>distance(f,p.face)<=.19 && Math.abs(f.width/p.face.width-1)<.5);
+    const near = p && eyes ? valid.map(f=>({f,cost:distance(f,p.face)+.1*Math.abs(Math.log(f.width/p.face.width))}))
+      .sort((a,b)=>a.cost-b.cost) : [];
+    if (p && eyes && (!near.length || near[0].cost>.14 || (near[1] && near[1].cost-near[0].cost<.05))) {
+      this.pending=null;
+      return {...result("waiting"),candidate:null};
+    }
+    const next=eyes ? near[0]?.f : p && valid.find(f=>distance(f,p.face)<=.19 && Math.abs(f.width/p.face.width-1)<.5);
     const c:Approach=this.pending=p && next
       ? {...p,face:next,t:now,n:p.n+1}
       : {face:candidate,t:now,start:now,n:1,confirmed:false,moved:false,checked:-Infinity};
     // Compare verified frames only. A still image can pass both models.
     // Small shifts in pose or scale count too; no speech or gesture required.
     const gap=c.face.gap;
-    if (gap!==undefined && Number.isFinite(gap) && gap>=0 && gap<=1.25 && now-c.checked>=160) {
+    const mouthOk=gap!==undefined && Number.isFinite(gap) && gap>=0 && gap<=1.25;
+    if ((mouthOk || eyes?.has(c.face)) && now-c.checked>=160) {
       if (!c.reference || now-c.checked>850 || now-c.reference.t>2200) {
         c.reference = {face:c.face,t:now};
         c.moved = c.confirmed = false;
@@ -143,13 +150,13 @@ export class FaceWakeGate {
         const first=c.reference.face;
         c.confirmed=true;
         c.moved ||= distance(first,c.face)>=.009 ||
-          Math.abs(c.face.width/first.width-1)>=.04 || Math.abs(gap-first.gap!)>=.035;
+          Math.abs(c.face.width/first.width-1)>=.04 || (mouthOk && first.gap!==undefined && Math.abs(gap!-first.gap)>=.035);
       }
       c.checked = now;
     }
     if (now-c.start<(handoff ? handoffMs : 400) || c.n<(handoff ? 4 : 5) ||
         (!handoff && now-this.lastWake<4000) || now<notBefore || !c.confirmed || !c.moved ||
-        now-c.checked>(handoff ? 260 : 500)) return result("approaching");
+        now-c.checked>(handoff ? 260 : 500)) return eyes ? {...result("approaching"),candidate:c.face} : result("approaching");
     // One silent guest must not block the next person. Two unanswered
     // automatic calls still require a button press or expiry of the window.
     if (this.limited(now)) {
@@ -163,7 +170,7 @@ export class FaceWakeGate {
     this.verified=c;
     this.lastWake=now;
     this.pending=null;
-    return {...result("locked",true),arrivalAt:c.start};
+    return {...result("locked",true),candidate:eyes?c.face:candidate,arrivalAt:c.start};
   }
 }
 
@@ -179,7 +186,7 @@ export class DeskChange {
     this.since=Infinity; this.count=0; this.previous=undefined;
     this.last=-Infinity; this.probe=undefined;
   }
-  observe(faces:FacePresence[],now:number) {
+  observe(faces:FacePresence[],now:number,eyes?:ReadonlySet<FacePresence>) {
     if(now<=this.last||now-this.last>maxFrameGap)this.reset();
     this.last=now;
     if(!faces.length) {
@@ -197,7 +204,7 @@ export class DeskChange {
     }
     this.count=0;this.since=Infinity;
     if(!this.probe){this.previous=f;return null;}
-    const result=this.probe.update(faces,now);
+    const result=this.probe.update(faces,now,false,-Infinity,eyes);
     return {ready:result.wake?this.probe:null};
   }
 }

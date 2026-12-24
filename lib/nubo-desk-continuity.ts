@@ -1,7 +1,7 @@
 // Local, short-lived continuity cues only. Do not store waveforms or identify people.
 // This is NOT source separation. No authority to start a turn or interrupt playback.
 type Box={cx:number;cy:number;width:number};
-function periodic(w:Float32Array,rate:number) {
+export function periodic(w:Float32Array,rate:number) {
   // Decimate to ~10 kHz, then look for the first strong autocorrelation peak.
   if(!Number.isFinite(rate)||rate<8000||rate>96000||w.length<1024)return 0;
   const step=Math.max(1,Math.round(rate/10000)),n=Math.floor(w.length/step);
