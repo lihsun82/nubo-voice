@@ -1,3 +1,4 @@
+import {sendDeskSales} from "./nubo-desk-sales-delivery";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getAdminSession, getGuestDeviceSession, isSameOriginRequest } from "@/lib/nubo-admin-auth";
@@ -29,7 +30,7 @@ const requestSchema = z.object({
     .optional(),
 });
 type Kind = StaffNeed["kind"];
-type Outcome = { state: "pending" | "accepted" | "failed" | "limited" | "partial"; at: string };
+type Outcome = { channel?:string; state: "pending" | "accepted" | "failed" | "limited" | "partial"; at: string };
 type Entry = { at: number; result: Promise<boolean> };
 type Bucket = { start: number; count: number };
 type State = {
@@ -53,8 +54,8 @@ function response(status: number, extra: Record<string, unknown> = {}) {
     { status, headers: { "Cache-Control": "private, no-store" } },
   );
 }
-function record(kind: Kind, status: Outcome["state"]) {
-  return (state.latest[kind] = { state: status, at: new Date().toISOString() });
+function record(kind: Kind, status: Outcome["state"], channel="line") {
+  return (state.latest[kind] = { channel, state: status, at: new Date().toISOString() });
 }
 function spend(source: string, now: number) {
   for (const [k, b] of state.rate) if (now - b.start >= 60_000) state.rate.delete(k);
@@ -62,18 +63,19 @@ function spend(source: string, now: number) {
   state.rate.set(source, bucket);
   return ++bucket.count <= 12;
 }
-async function deliver(kind: Kind, text: string) {
-  const progress = record(kind, "pending");
+async function deliver(kind: Kind, text: string, sales?:Parameters<typeof sendDeskSales>[0]) {
+  const channel=sales?"telegram":"line";
+  const progress = record(kind, "pending",channel);
   let outcome: Outcome["state"];
   try {
-    const result = await pushHotelLineText(text);
+    const result = sales ? await sendDeskSales(sales) : await pushHotelLineText(text);
     outcome = result.succeeded > 0 ? (result.failed ? "partial" : "accepted") : "failed";
     console.info("[staff-request]", kind, outcome, result.via);
   } catch {
     outcome = "failed";
     console.warn("[staff-request]", kind, "delivery failed");
   }
-  if (state.latest[kind] === progress) record(kind, outcome);
+  if (state.latest[kind] === progress) record(kind, outcome,channel);
   return outcome === "accepted" || outcome === "partial";
 }
 export async function sendStaffRequest(req: NextRequest, body: unknown, route: "arrival" | "amenity") {
@@ -154,6 +156,7 @@ export async function sendStaffRequest(req: NextRequest, body: unknown, route: "
     )
       keys.push(id + ":speech:" + kind);
   }
+  const sales=(source.role==="desk" || (source.role==="admin" && parsed.data.inquiry)) && kind==="booking" ? (parsed.data.inquiry ?? "booking") : undefined;
   if (keys.length) {
     if (!spend(id, now)) {
       record(kind, "limited");
@@ -181,7 +184,7 @@ export async function sendStaffRequest(req: NextRequest, body: unknown, route: "
     ]
       .filter(Boolean)
       .join("\n");
-    const entry = { at: now, result: deliver(kind, text) };
+    const entry = { at: now, result: deliver(kind, text, sales) };
     for (const key of keys) state.requests.set(key, entry);
     pending.add(entry);
     void entry.result.then((ok) => {
@@ -190,6 +193,6 @@ export async function sendStaffRequest(req: NextRequest, body: unknown, route: "
   }
   const ok = (await Promise.all([...pending].map((e) => e.result))).every(Boolean);
   return ok
-    ? response(200, { sent: !!keys.length, duplicate: !keys.length, channel: "line", kind })
-    : response(502, { error: "LINE 群組通知未確認，請聯絡櫃檯。" });
+    ? response(200, { sent: !!keys.length, duplicate: !keys.length, channel: sales?"telegram":"line", kind })
+    : response(502, { error: "群組通知未確認，請聯絡櫃檯。" });
 }

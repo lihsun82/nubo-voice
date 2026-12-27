@@ -28,7 +28,7 @@ import type { NuboGuestRuntimeConfig } from "@/lib/nubo-guest-features";
 type AdminConfig = NuboGuestRuntimeConfig & { updatedAt: string };
 type AdminSession = { authenticated: boolean; email: string | null; clientId: string | null; configured: boolean };
 type LineStatus = {
-  staff?: {kind:string;label:string;at?:string;state?:"pending"|"accepted"|"failed"|"partial"|"limited"}[];
+  staff?: {channel?:string;kind:string;label:string;at?:string;state?:"pending"|"accepted"|"failed"|"partial"|"limited"}[];
   state: "ready" | "delivered" | "quota_exhausted" | "failed";
   at: string | null;
   retryAfterSeconds: number;
@@ -237,7 +237,7 @@ export default function AdminPage() {
               <a style={{ ...button, color: "#c0fff1", background: "#154448", textDecoration: "none" }} href="/admin/usage">裝置與需求分析</a>
               <a style={{ ...button, color: "#c0fff1", background: "#154448", textDecoration: "none" }} href="/admin/usage/services">語音營運報表</a>
               <a style={{ ...button, color: "#a7f3e8", background: "#153849", textDecoration: "none" }} href="#web-voice">語音與旋律設定</a>
-              <a style={{ ...button, textDecoration: "none" }} href="#notifications">LINE 群組通知</a>
+              <a style={{ ...button, textDecoration: "none" }} href="#notifications">客務群組通知</a>
               <a style={{ ...button, textDecoration: "none" }} href="#wake">客房語音喚醒</a>
               <a style={{ ...button, textDecoration: "none" }} href="#desk-face">智慧迎賓設定 · AinuboX1 Vision 2.1.2 · 眼球追蹤模型</a>
               <a style={{ ...button, textDecoration: "none" }} href="#desk-avatar">人形動態設定</a>
@@ -256,13 +256,13 @@ export default function AdminPage() {
               <NuboRoomPhotoSettings fieldStyle={input} buttonStyle={button} />
             </section>
             <section id="notifications" style={card}>
-              <h2>LINE 群組通知</h2>
-              <p>旅客提出訂房、備品或入住需求時通知值班群組。以下為本次服務啟動後，各類最近一次的傳送結果。</p>
+              <h2>客務群組通知</h2>
+              <p>櫃檯詢房、問價和訂房透過 Telegram 通知，其他需求沿用 LINE。以下為本次服務啟動後，各類最近一次的傳送結果。</p>
               {lineStatus?.staff?.map(row => (
                 <div key={row.kind} style={{display:"flex",justifyContent:"space-between",gap:8,padding:"12px 0",borderBottom:"1px solid #8798ac44"}}>
-                  <strong>{row.label}</strong>
+                  <strong>{row.kind==="booking"?"詢房／問價／訂房":row.label}</strong>
                   <div style={{textAlign:"right",color:row.state==="failed"||row.state==="limited"||row.state==="partial"?"#ffbb8c":undefined}}>
-                    {row.state ? {pending:"傳送中",accepted:"LINE 通知服務已受理",failed:"傳送失敗，請確認群組",limited:"頻率過高，未發送",partial:"部分群組已受理"}[row.state] : "尚無紀錄"}
+                    {row.state ? {pending:"傳送中",accepted:row.channel==="telegram"?"Telegram 已受理":"LINE 通知服務已受理",failed:"傳送失敗，請確認群組",limited:"頻率過高，未發送",partial:"部分群組已受理"}[row.state] : "尚無紀錄"}
                     {row.at && <div><small>{new Date(row.at).toLocaleString("zh-TW",{timeZone:"Asia/Taipei",hour12:false})}</small></div>}
                   </div>
                 </div>
