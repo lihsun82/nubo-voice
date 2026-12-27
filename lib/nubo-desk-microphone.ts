@@ -17,6 +17,7 @@ export class DeskMicrophone {
   speech: DeskSpeech;
   relay=false;
   mask=false;
+  replyFix=false;
   private seenFace=-Infinity;
   private seenEyes=-Infinity;
   private seenLip=-Infinity;
@@ -151,8 +152,10 @@ export class DeskMicrophone {
         ? this.speech.sample(rms,now) : "suspended";
       const manualVoice=status==="held" && rms>=.006;
       const enrolled=!!this.cam?.guarded;
-      const confirmed=this.floor?.sample(!enrolled && status==="passing",
-        manualVoice || (!enrolled && status==="passing" && this.speech.voiceNow(now)),
+      const verified=this.replyFix && enrolled && !!this.cam?.sending &&
+        status!=="waiting" && status!=="held" && status!=="suspended";
+      const confirmed=this.floor?.sample(verified || (!enrolled && status==="passing"),
+        manualVoice || verified || (!enrolled && status==="passing" && this.speech.voiceNow(now)),
         this.speech.canInterrupt(now)) ?? true;
       const lock=this.speech instanceof LockedVision ? this.speech : undefined;
       if(lock && this.camReport){
@@ -197,7 +200,7 @@ export class DeskMicrophone {
       }
       const shown=extra?"passing":status==="passing" && !confirmed ? "ready" : status;
       if(this.onMeter) {
-        try {this.onMeter(samples,rms,allowed||held,shown);}
+        try {this.onMeter(samples,rms,allowed||held||(verified&&confirmed),shown);}
         catch { this.onMeter=undefined; } // a failed display cannot stop a call
       }
       if(shown!==this.status) { this.status=shown; this.notify(shown); }

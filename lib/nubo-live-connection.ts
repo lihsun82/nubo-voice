@@ -1,3 +1,4 @@
+import {replyRecovery} from "./desk-reply-recovery";
 import {prepareTrialDesk} from "./desk-trial-warm";
 import {NUBO_SELECTED_GREETINGS,NUBO_KIOSK_GREETINGS} from "./nubo-greetings";
 export function warmTrialDesk(ctx:AudioContext,language:NuboKioskLanguage,status:(s:string)=>void,shortCue=false,selected=false){
@@ -62,6 +63,7 @@ type LiveCall = {
   execute: (name: string, args: Record<string, unknown>, id: string) => Promise<unknown>;
   browsing: () => boolean;
   blocked: () => void;
+  restored?:()=>void;
 };
 
 export function startLiveCall(call: LiveCall) {
@@ -90,6 +92,7 @@ export function startLiveCall(call: LiveCall) {
     pendingWarm?.close();pendingWarm=undefined;
   }
   let remote: MediaStream | undefined;
+  let checkReply:(()=>void)|undefined;
   let cancelDeskPlayback: (()=>void)|undefined;
   function playRemote() {
     if (!remote || ended || closing || player.srcObject === remote) return;
@@ -121,11 +124,26 @@ export function startLiveCall(call: LiveCall) {
         recovered=true;
         check();
       };
+      const repair=call.deskMic?.replyFix ? replyRecovery(player,
+        ()=>current() && !pending && !document.hidden && !floor?.quiet() && !player.muted &&
+          !!track && track.readyState==="live",call.blocked,()=>{
+            blocked=false;call.restored?.();
+          }) : undefined;
+      checkReply=repair?.check;
       const detach=()=>player.removeEventListener?.("pause",recover);
-      if(trial)player.addEventListener?.("pause",recover);
+      if(repair){
+        player.addEventListener("pause",repair.check);
+        document.addEventListener("visibilitychange",repair.check);
+      }
+      if(trial && !repair)player.addEventListener?.("pause",recover);
       const cutoff=trial ? window.setTimeout(detach,5000) : undefined;
       cancelDeskPlayback=()=>{
         clearTimeout(cutoff);
+        if(repair){
+          repair.close();checkReply=undefined;
+          player.removeEventListener("pause",repair.check);
+          document.removeEventListener("visibilitychange",repair.check);
+        }
         if(trial)detach();
         disposed=true;clearTimeout(retry);
         track?.removeEventListener("unmute",check);
@@ -372,6 +390,7 @@ export function startLiveCall(call: LiveCall) {
         meter = monitorLivePlayback(pc, player, call.playback, call.timing, (level, playable) => {
           if(level!==undefined && level>.005)heardMedia=true;
           floor?.remote(level);
+          if((level??0)>.004)checkReply?.();
           call.remoteLevel?.(level, playable);
         },call.inputLevel);
     };
@@ -412,6 +431,7 @@ export function startLiveCall(call: LiveCall) {
           if (floor?.quiet()) return;
           screenHold=false;
           if(event.delta.trim()) floor?.output();
+          checkReply?.();
           meter?.caption();
           if (event.delta.trim()) checks.output();
         } else checks.input(event.delta, event.start_ms, event.end_ms);

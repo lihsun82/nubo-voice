@@ -37,15 +37,16 @@ export function NuboDeskMicControl({input,status,showLamp=false,camNote}:{camNot
     color:"#102b37",background:open?"#76e4c9":"#f1ddb0",border:"none",borderRadius:24,
     fontSize:15,fontWeight:700,minHeight:44,padding:"8px 18px",cursor:"pointer"};
   const locked=input.speech instanceof LockedVision;
-  return <div data-desk-vision={input.mask?"2.2.3":input.relay?"2.2.2":camNote?"2.2.1":locked ? "2.2" : input.speech.vision ? "2.0" : undefined} data-desk-mic={input.speech.mode} data-desk-status={status}
+  return <div data-desk-vision={input.replyFix?"2.2.4":input.mask?"2.2.3":input.relay?"2.2.2":camNote?"2.2.1":locked ? "2.2" : input.speech.vision ? "2.0" : undefined} data-desk-mic={input.speech.mode} data-desk-status={status}
     style={{display:"flex",flexWrap:"wrap",gap:10,alignItems:"center",justifyContent:"center",fontSize:15,color:open?"#76e4c9":"#f3eddc"}}>
-    {locked && <small>{camNote?(input.mask?"2.2.3 · CAM++ ":input.relay?"Vision 2.2.2 · ":"Vision 2.2.1 · CAM++ ")+camNote:"Vision 2.2"}</small>}
+    {locked && <small>{camNote?(input.replyFix?"2.2.4 · CAM++ ":input.mask?"2.2.3 · CAM++ ":input.relay?"Vision 2.2.2 · ":"Vision 2.2.1 · CAM++ ")+camNote:"Vision 2.2"}</small>}
     {input.mask && <Signals input={input}/>}
     {status==="suspended" ? <button type="button" style={style} onClick={()=>input.resume()}>{copy[5]}</button> :
       <>
         {showLamp ? <DeskTrackingLamp input={input} language={language} reserve={copy[1]}
           hint={locked && status==="ambiguous" ? copy[6] : open || status==="ambiguous" ? copy[position[status]] : ""}/> :
           <span>{copy[position[status]]}</span>}
+        {input.replyFix && input.speech.mode==="smart" && <strong style={{fontSize:16,color:"#fff",textShadow:"0 1px 4px #000"}}>{language==="zh"?"戴口罩，請先點「按住說話」":({en:"Wearing a mask? Hold to talk",ja:"マスク着用時は「押して話す」",ko:"마스크 착용 시 눌러서 말하기",vi:"Đeo khẩu trang? Giữ để nói"})[language]}</strong>}
         {input.speech.mode==="smart" && <button type="button" style={style}
           onPointerDown={e=>{
             if(!e.isPrimary||e.button!==0) return;

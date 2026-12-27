@@ -36,7 +36,7 @@ import { inventoryPurpose } from "@/lib/nubo-booking-handoff";
 import type { RoomPhotoRequest } from "@/lib/nubo-room-photos";
 import { reportRoomVoiceFailure } from "@/lib/nubo-room-voice-status";
 
-type Props = { trial?:{mask?:boolean;relay?:boolean;cam?:boolean;lock22?:boolean;audio?:InstantAudio;fast?:boolean;shortCue?:boolean}; room: string | null; onBackup: () => void; deskFaceAutoWakeEnabled?: boolean };
+type Props = { trial?:{replyFix?:boolean;mask?:boolean;relay?:boolean;cam?:boolean;lock22?:boolean;audio?:InstantAudio;fast?:boolean;shortCue?:boolean}; room: string | null; onBackup: () => void; deskFaceAutoWakeEnabled?: boolean };
 const actionStyle: React.CSSProperties = {
   position: "fixed", zIndex: 105, bottom: "max(28px,env(safe-area-inset-bottom))",
   left: "50%", transform: "translateX(-50%)", background: "#132b48", color: "#fff",
@@ -146,7 +146,7 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
       : mode==="normal" ? null : new DeskSpeech(mode,faces);
     const guard = speech ? new DeskMicrophone(speech,setMicStatus,isDesk && !!vision) : null;
     if(trial?.cam && isDesk && guard && speech instanceof LockedVision){
-      guard.relay=!!trial.relay;guard.mask=!!trial.mask;
+      guard.replyFix=!!trial.replyFix;guard.relay=!!trial.relay;guard.mask=!!trial.mask;
       setCamNote("迎賓後載入");
       guard.camReport=note=>{if(mic.current===guard)setCamNote(note);};
     }
@@ -163,6 +163,7 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
     const started = trial && arrivalAt!==undefined ? arrivalAt : performance.now();
     setAudioCheck("");
     let lastInput=-Infinity, lastGate=-Infinity, lastSend=-Infinity, lastOutput=-Infinity, lastUpdate=-Infinity;
+    let inbound=-Infinity;
     if(timingEnabled && isDesk && guard) {
       guard.onMeter=(_,rms,open,status)=>{
         const now=performance.now();
@@ -172,7 +173,7 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
         lastUpdate=now;
         const flag=(time:number)=>now-time<700?"有":"—";
         setAudioCheck(status==="suspended"?"收音暫停，請點一下螢幕":
-          "麥克風"+flag(lastInput)+" · 放行"+flag(lastGate)+" · 送話音量"+flag(lastSend)+" · 回覆音量"+flag(lastOutput));
+          "麥克風"+flag(lastInput)+" · 放行"+flag(lastGate)+" · 送話音量"+flag(lastSend)+(trial?.replyFix?" · AI 音訊"+flag(inbound)+" · "+(player.paused?"播放器暫停":player.muted?"暫時靜音":player.volume===0?"音量為零":"播放中"):" · 回覆音量"+flag(lastOutput)));
       };
     }
     const languageTime=timingEnabled ? languageClock() : undefined;
@@ -291,7 +292,9 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
         languageLabel="";
       } : undefined,
       blocked() { setBlocked(true); },
+      restored(){if(!stopping)setBlocked(false);},
       remoteLevel: isDesk || room !== null ? (level, playable) => {
+        if(trial?.replyFix && (level??0)>.005)inbound=performance.now();
         if(timingEnabled && playable && level!==undefined && level>=.006) {
           lastOutput=performance.now();
           if(trial?.cam)guard?.beginCam();
