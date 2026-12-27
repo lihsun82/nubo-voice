@@ -728,3 +728,17 @@ body:has(> .nubo-concierge-shell) > .pwa-install {
 .nubo-nearby-results li a { display: block; padding: 10px 0; border-top: 1px solid #293746; text-decoration: none; color: #e9f8ff; }
 .nubo-nearby-results li a:is(:focus-visible,:hover) strong { color: #91f5ef; text-decoration: underline; }
 .nubo-nearby-results small { display: block; margin-block: 8px 2px; color: #aeccde; }
+
+/* The desk's hold row is conditional. Keep the idle and room layouts intact. */
+.nubo-concierge-shell .nubo-kiosk-dock[data-hold-visible] .nubo-phone-button {
+  --compact-diameter: calc(var(--call-diameter) * .88);
+  width: var(--compact-diameter);
+  height: var(--compact-diameter);
+  min-width: var(--compact-diameter);
+  min-height: var(--compact-diameter);
+  padding: 0;
+}
+.nubo-concierge-shell .nubo-kiosk-dock[data-hold-visible] .nubo-phone-button svg {
+  width: 26px;
+  height: 26px;
+}
