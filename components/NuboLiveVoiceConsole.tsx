@@ -122,6 +122,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
       const version=new URLSearchParams(window.location.search).get("vision");
       const cam=version!=="22";
       guard.relay=cam && version!=="221";
+      guard.mask=guard.relay && version!=="222";
       setCamNote(cam?"迎賓後載入 · 本機比對，掛斷清除":"");
       if(cam)guard.camReport=note=>{if(mic.current===guard)setCamNote(note);};
     }
