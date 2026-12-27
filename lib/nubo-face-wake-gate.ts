@@ -235,6 +235,7 @@ export class DeskCallPresence {
   }
   // A foreground desk has two independent clocks. While the guest is gone
   // only check() may expire the conversation; the camera watchdog stays on.
+  transferred(now:number){this.returnedAt=now;this.missingSince=null;}
   defersIdle(now: number, idleMs: number) {
     return this.ended || this.missingSince !== null || now - this.returnedAt < idleMs;
   }

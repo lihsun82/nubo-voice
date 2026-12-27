@@ -36,6 +36,7 @@ export class VisionSpeech extends DeskSpeech {
   private bridge=false;
   private shortMotion=-Infinity;
   private latestMove=-Infinity;
+  pairedTurn=false;
   private competingAt=-Infinity;
   sync:number|null=null;
   evidence="待測";
@@ -137,11 +138,12 @@ export class VisionSpeech extends DeskSpeech {
       this.reason=this.bridge?"短暫遮擋，銜接中":"嘴部暫不可見";
       return this.bridge?"passing":basic==="passing"?"unavailable":basic;
     }
-    if(competing){
+    if(competing && !(this.pairedTurn && matched && repeated && now-this.latestMove<180)){
       this.lastPass=-Infinity;
       this.reason="旁人嘴型活動";
       return "ambiguous";
     }
+    if(this.pairedTurn && competing && matched && repeated)this.evidence="高";
     const candidate=basic==="passing" && (loud || now-this.lastPass<135);
     const gentle=!this.multiple&&now-this.latestMove<200&&matched&&
       (overlap.length>=2||recent.some(m=>now-m.t<180&&m.amount>.026))&&

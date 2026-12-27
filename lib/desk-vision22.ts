@@ -26,6 +26,7 @@ export class LockedVision extends VisionSpeech {
     this.owner=initial[0];
     this.rivals=initial.slice(1);
   }
+  seedPeer(face:Tracked){this.seedTracked(face);}
   private resetVoice(){
     this.onset=this.pitch=this.learned=0;
     this.voiced=this.eyeAt=this.lastLearn=-Infinity;

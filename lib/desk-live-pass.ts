@@ -7,15 +7,18 @@ export function sandbox(){
   return process.env.RAILWAY_SERVICE_ID==="a4c92987-dcf5-4bf8-9bf7-4fd26e90f768" &&
     process.env.RAILWAY_ENVIRONMENT_ID==="270ec68e-c228-4998-b520-9afc1bfea2ed";
 }
+export const pairExpiry=Date.parse("2026-12-31T00:00:00+08:00");
 export function valid(value:unknown):value is string{
-  return sandbox() && Date.now()<expires && typeof value==="string" && value.length===32 &&
-    createHash("sha256").update(value).digest("hex")==="4f1ad2d89117a8e5c20c8e7c90daaf54d9b1fb10922a2254f9626751650c0f49";
+  return sandbox() && typeof value==="string" && value.length===32 &&
+    ((Date.now()<expires && createHash("sha256").update(value).digest("hex")==="4f1ad2d89117a8e5c20c8e7c90daaf54d9b1fb10922a2254f9626751650c0f49") ||
+    (Date.now()<pairExpiry && createHash("sha256").update(value).digest("hex")==="ce1863ecc15b4c3881d252587f6559e80b421e957eed5a41b46ff37284d47e84"));
 }
+export function expiryFor(value:string){return createHash("sha256").update(value).digest("hex")==="ce1863ecc15b4c3881d252587f6559e80b421e957eed5a41b46ff37284d47e84"?pairExpiry:expires;}
 export function trialPass(req:NextRequest){
   const cookie=req.cookies.get(passName)?.value;
   if(!valid(cookie))return null;
   if(req.method!=="GET" && req.headers.get("origin")!==origin)return null;
-  return {id:"desk-live-20261224",room:null,expiresAt:expires};
+  return {id:"desk-live-20261224",room:null,expiresAt:expiryFor(cookie)};
 }
 // Bound the spend of a shared trial link independently of the room and admin paths.
 const calls:number[]=[];

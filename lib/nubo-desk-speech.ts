@@ -53,6 +53,9 @@ export class DeskSpeech {
     this.anchor=this.target={...list[0],gap:undefined};
   }
 
+  protected seedTracked(face:DeskFace){
+    if(valid(face))this.target=this.anchor={...face,gap:undefined};
+  }
   private clearMotion() {
     this.previous=undefined;
     this.smallMove=this.smallConfirmed=-Infinity;
