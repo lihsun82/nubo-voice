@@ -123,6 +123,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
       const cam=version!=="22";
       guard.relay=cam && version!=="221";
       guard.mask=guard.relay && version!=="222";
+      guard.assist=guard.replyFix=guard.mask && version!=="223";
       setCamNote(cam?"迎賓後載入 · 本機比對，掛斷清除":"");
       if(cam)guard.camReport=note=>{if(mic.current===guard)setCamNote(note);};
     }
@@ -245,6 +246,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
         setTiming(languageLabel + "第 " + (++samples) + " 次回應 · " + value);
         languageLabel="";
       } : undefined,
+      restored() { setBlocked(false); },
       blocked() { setBlocked(true); },
       remoteLevel: isDesk || room !== null ? (level, playable) => {
         if(playable && level!==undefined && level>=.006)guard?.beginCam();
@@ -426,7 +428,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
       getRoomPhotoFloor={() => handoff.roomPhotoFloor()}>
     </NuboConciergeKiosk>
     <audio autoPlay hidden ref={audio} />
-    {timing && <output data-nubo-timing style={{ ...actionStyle, pointerEvents: "none", padding: "6px 12px", fontSize: 14 }}>
+    {!mic.current?.assist && timing && <output data-nubo-timing style={{ ...actionStyle, pointerEvents: "none", padding: "6px 12px", fontSize: 14 }}>
       {timing}
     </output>}
     {blocked && <button type="button" style={actionStyle} onClick={() => {

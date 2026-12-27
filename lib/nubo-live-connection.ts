@@ -1,3 +1,4 @@
+import {replyRecovery} from "./desk-reply-recovery";
 import { deskFloor, deskIntent, type DeskSignal } from "./nubo-desk-turn";
 import { createPublicCheck } from "./nubo-live-public-check";
 import { monitorLivePlayback, type VoiceGap } from "./nubo-live-playback";
@@ -55,6 +56,7 @@ type LiveCall = {
   execute: (name: string, args: Record<string, unknown>, id: string) => Promise<unknown>;
   browsing: () => boolean;
   blocked: () => void;
+  restored?:()=>void;
 };
 
 export function startLiveCall(call: LiveCall) {
@@ -77,6 +79,7 @@ export function startLiveCall(call: LiveCall) {
   let openingMode: OpeningMode = "cloud";
   const deskWelcome = room === null && !!call.autoWake;
   let remote: MediaStream | undefined;
+  let checkReply:(()=>void)|undefined;
   let cancelDeskPlayback: (()=>void)|undefined;
   function playRemote() {
     if (!remote || ended || closing || player.srcObject === remote) return;
@@ -100,7 +103,23 @@ export function startLiveCall(call: LiveCall) {
       const check=()=>{if(current() && player.paused && !retry)start()};
       const track=stream.getAudioTracks()[0];
       track?.addEventListener("unmute",check,{once:true});
+      const repair=call.deskMic?.replyFix ? replyRecovery(player,
+        ()=>current() && !pending && !document.hidden && !floor?.quiet() && !player.muted &&
+          !!track && track.readyState==="live",call.blocked,()=>{
+            blocked=false;call.restored?.();
+          }) : undefined;
+      checkReply=repair?.check;
+      if(repair){
+        player.addEventListener("pause",repair.check);
+        document.addEventListener("visibilitychange",repair.check);
+      }
       cancelDeskPlayback=()=>{
+        if(repair){
+          repair.close();checkReply=undefined;
+          player.removeEventListener("pause",repair.check);
+          document.removeEventListener("visibilitychange",repair.check);
+        }
+
         disposed=true;clearTimeout(retry);
         track?.removeEventListener("unmute",check);
       };
@@ -341,6 +360,7 @@ export function startLiveCall(call: LiveCall) {
         call.connected();
         meter = monitorLivePlayback(pc, player, call.playback, call.timing, (level, playable) => {
           floor?.remote(level);
+          if((level??0)>.004)checkReply?.();
           call.remoteLevel?.(level, playable);
         },call.inputLevel);
       } else if (event?.type === "error" || event?.type === "session.error") {
@@ -372,6 +392,7 @@ export function startLiveCall(call: LiveCall) {
           if (floor?.quiet()) return;
           screenHold=false;
           if(event.delta.trim()) floor?.output();
+          checkReply?.();
           meter?.caption();
           if (event.delta.trim()) checks.output();
         } else checks.input(event.delta, event.start_ms, event.end_ms);

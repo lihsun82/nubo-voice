@@ -17,6 +17,9 @@ export class DeskMicrophone {
   speech: DeskSpeech;
   relay=false;
   mask=false;
+  replyFix=false;
+  assist=false;
+  lamps(t:number){return [this.seenFace,this.seenEyes,this.seenLip].map(at=>t>=at && t-at<450);}
   private seenFace=-Infinity;
   private seenEyes=-Infinity;
   private seenLip=-Infinity;
@@ -148,26 +151,30 @@ export class DeskMicrophone {
       let power=0;
       for (const x of samples) power+=x*x;
       const rms=Math.sqrt(power/samples.length), now=performance.now();
+      const lock=this.speech instanceof LockedVision ? this.speech : undefined;
+      const solo=this.assist && !!lock && !lock.grouped;
+      const boost=solo && lock.tuning.sensitivity==="normal" && lock.eyeFresh(now);
       let status=context.state==="running"
-        ? this.speech.sample(rms,now) : "suspended";
+        ? this.speech.sample(boost?rms*1.25:rms,now) : "suspended";
       const manualVoice=status==="held" && rms>=.006;
       if(this.cam?.failed){
         this.cam=undefined;this.camReport=undefined;this.relay=false;this.mask=false;this.continuity?.reset();
         tail=-Infinity;manualEnd=context.currentTime+preRollMs/1000;
       }
-      const enrolled=!!this.cam?.guarded;
-      const confirmed=this.floor?.sample(!enrolled && status==="passing",
-        manualVoice || (!enrolled && status==="passing" && this.speech.voiceNow(now)),
+      const enrolled=!solo && !!this.cam?.guarded;
+      const verified=this.replyFix && enrolled && !!this.cam?.sending &&
+        status!=="waiting" && status!=="held" && status!=="suspended";
+      const confirmed=this.floor?.sample(verified || (!enrolled && status==="passing"),
+        manualVoice || verified || (!enrolled && status==="passing" && this.speech.voiceNow(now)),
         this.speech.canInterrupt(now)) ?? true;
-      const lock=this.speech instanceof LockedVision ? this.speech : undefined;
       if(lock && this.camReport){
         const lip=status==="passing" && this.speech.voiceNow(now) &&
           (lock.evidence==="高" || ((this.relay || !lock.grouped) && lock.evidence==="中"));
         if(lip)this.seenLip=now;
         if(rms>.008)this.lastAudio=now;
         this.cam?.tick(now,status!=="waiting" && status!=="suspended",lock.eyeFresh(now),
-          lock.grouped,lip,status==="held",confirmed && (status!=="ambiguous" || (this.mask && enrolled)),rms);
-        if(status!=="held" && this.cam?.guarded){
+          lock.grouped,lip,status==="held",(!solo || !this.cam.guarded) && confirmed && (status!=="ambiguous" || (this.mask && enrolled)),rms);
+        if(!solo && status!=="held" && this.cam?.guarded){
           status=this.cam.sending?"passing":status==="passing"?"ready":status;
         }else if(lock.grouped && status==="passing" && !lip)status="ambiguous";
       }else if(lock) status=lock.fallback(status,samples,context.sampleRate,rms,now,confirmed);
@@ -179,7 +186,7 @@ export class DeskMicrophone {
       if(status==="held") manual.gain.setTargetAtTime(0,t+.13,.004);
       if (eyeTail && lock && !lock.eyePassing && status!=="passing" && !lock.eyeFresh(now)) tail=-Infinity;
       if (status==="passing") eyeTail=!!lock?.eyePassing;
-      if(!confirmed) tail=-Infinity;
+      if(!confirmed || (this.assist && this.cam?.guarded && !solo) || (this.assist && lock?.grouped && status!=="passing")) tail=-Infinity;
       else if(status==="passing") tail=t+preRollMs/1000+.045;
       else if(status!=="ready") tail=-Infinity;
       // Avoid playing the final syllable twice when the manual path
@@ -192,7 +199,7 @@ export class DeskMicrophone {
       const eligible=confirmed&&(status==="passing"||status==="ready"||status==="unavailable")&&t>=manualEnd;
       const extra=this.camReport ? false : this.continuity?.sample(samples,context.sampleRate,rms,now,strong,eligible)??false;
       this.onlyContinuation=extra&&tail<=t;
-      const allowed=!this.cam?.guarded && (tail>t || extra) && t>=manualEnd;
+      const allowed=(solo || !this.cam?.guarded) && (tail>t || extra) && t>=manualEnd;
       gate.gain.cancelScheduledValues(t);
       gate.gain.setTargetAtTime(allowed?1:0,t,.003);
       if(allowed) gate.gain.setTargetAtTime(0,lock && extra ? Math.max(t+.08,tail) : tail,.004);
@@ -202,7 +209,7 @@ export class DeskMicrophone {
       }
       const shown=extra?"passing":status==="passing" && !confirmed ? "ready" : status;
       if(this.onMeter) {
-        try {this.onMeter(samples,rms,allowed||held,shown);}
+        try {this.onMeter(samples,rms,allowed||held||(verified&&confirmed),shown);}
         catch { this.onMeter=undefined; } // a failed display cannot stop a call
       }
       if(shown!==this.status) { this.status=shown; this.notify(shown); }
