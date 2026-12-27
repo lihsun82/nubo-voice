@@ -469,7 +469,7 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
         if(replace)old?.finishDeskChange();
       }} mic={mic} nextMode={nextMode} nextVision={nextVision}
       onWake={(faces,at) => toggle(getNuboKioskLanguage().voiceLanguage, true, faces,false,undefined,at)} />}
-    <NuboConciergeKiosk deskMic={state === "connected" && mic.current ? <NuboDeskMicControl camNote={trial?.cam?camNote:undefined} showLamp input={mic.current} status={micStatus} /> : null}
+    <NuboConciergeKiosk micBelowCall={!!trial?.assist && isDesk} deskMic={state === "connected" && mic.current ? <NuboDeskMicControl camNote={trial?.cam?camNote:undefined} showLamp input={mic.current} status={micStatus} /> : null}
       x1Live={room !== null ? {player:audio,feed:avatar} : undefined}
       deskAvatar={isDesk ? {player:audio,feed:avatar,preferences,gaze} : undefined} state={state} transcript={transcript} guestCaption={guestCaption} callError={error} canCancelDial
       onLanguageChange={choice => liveCall.current?.chooseLanguage(choice) ?? Promise.resolve(false)}

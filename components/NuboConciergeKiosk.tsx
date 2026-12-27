@@ -166,6 +166,7 @@ function Icon({ name }: { name: keyof typeof ICONS }) {
 
 type Props = {
   deskMic?: ReactNode;
+  micBelowCall?: boolean;
   onRoomWake?: (takeMic:()=>MediaStream|undefined) => void;
   onMusicHangup?: () => void;
   x1Live?: Pick<React.ComponentProps<typeof NuboDeskAvatar>, "player" | "feed">;
@@ -190,7 +191,7 @@ type Props = {
 
 export function NuboConciergeKiosk({
   state, transcript, guestCaption, error, callError, sleeping, canCancelDial, onToggleCall, onLanguageChange, blockedBookingUrl,
-  onBookingClick, contact, roomPhotoRequest, getRoomPhotoFloor, onPhotoBrowsingChange, children, deskAvatar, deskMic, x1Live, onRoomWake, onMusicHangup,
+  onBookingClick, contact, roomPhotoRequest, getRoomPhotoFloor, onPhotoBrowsingChange, children, deskAvatar, deskMic, micBelowCall, x1Live, onRoomWake, onMusicHangup,
 }: Props) {
   const { language, voiceLanguage, preference } = useNuboKioskLanguage();
   const display=useDeskText();
@@ -419,10 +420,11 @@ export function NuboConciergeKiosk({
             <NuboPhoneAction state={inCall ? "connected" : state} onClick={() => onToggleCall(voiceLanguage)} kioskLabels={copy.controls} />
             <a href={FOOD_MAP_URL} onClick={listFood} target="_blank" rel="noopener noreferrer">{shortcut(1)}</a>
           </div>
+          {micBelowCall && deskMic}
         </div>
 
         <div className="nubo-kiosk-details">
-          {deskMic}
+          {!micBelowCall && deskMic}
           <section className="nubo-kiosk-response" aria-labelledby="nubo-kiosk-response-title">
             <h2 id="nubo-kiosk-response-title"><Icon name="sparkle" />{guestCaption && transcript && !failure ? copy.guest : copy.response}</h2>
             <p className="voice-transcript" role={failure ? "alert" : undefined}>
