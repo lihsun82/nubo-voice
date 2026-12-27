@@ -9,6 +9,7 @@ import { labels, supplies, type StaffNeed } from "@/lib/nubo-staff-intent";
 
 const requestSchema = z.object({
   kind: z.enum(["booking", "checkin", "amenity", "assistance"]),
+  inquiry: z.enum(["price","availability","booking"]).optional(),
   callId: z.string().regex(/^[\w-]{8,80}$/),
   via: z.enum(["voice", "button", "audio"]),
   guestLanguage: z.string().max(32).nullable().optional(),
@@ -159,8 +160,10 @@ export async function sendStaffRequest(req: NextRequest, body: unknown, route: "
       return response(429);
     }
     const clock = new Date(now).toLocaleString("zh-TW", { timeZone: "Asia/Taipei", hour12: false });
+    const topic=source.role!=="room" && kind==="booking" && parsed.data.inquiry;
+    const title=topic ? ({price:"房價詢問",availability:"房況／房型詢問",booking:"訂房需求"})[topic] : labels[kind];
     const text = [
-      "🛎️ NUBO｜" + labels[kind],
+      "🛎️ NUBO｜" + title,
       "來源：" + location + " · " + (via === "button" ? "按鍵" : "語音"),
       "時間：" + clock + "（台灣時間）",
       via !== "button" ? "旅客語言：" + formatNuboGuestLanguage(guestLanguage) : "",

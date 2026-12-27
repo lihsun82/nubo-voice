@@ -1,4 +1,5 @@
 "use client";
+import {deskSalesIntent} from "./desk-sales-intent.ts";
 import { detectNuboGuestSpeechLanguage, getNuboGuestSpeechLanguage } from "@/lib/nubo-kiosk-language";
 import {
   amenityProblem,
@@ -11,6 +12,7 @@ import {
 } from "./nubo-staff-intent.ts";
 
 let call = "";
+let deskSales=false;
 let lastTurn:
   | {
       receipts: Map<StaffNeed["kind"], ReturnType<typeof notify>>;
@@ -23,15 +25,17 @@ let lastTurn:
 function newId() {
   return window.crypto.randomUUID?.() ?? String(Date.now()) + "-" + Math.random().toString(36).slice(2);
 }
-export function startStaffSession() {
+export function startStaffSession(desk=false) {
+  deskSales=desk;
   call = newId();
   lastTurn = undefined;
 }
-async function notify(need: StaffNeed, via: "voice" | "button", speech = "") {
+async function notify(need: StaffNeed, via: "voice" | "button", speech = "", inquiry?:ReturnType<typeof deskSalesIntent>) {
   if (!call) call = newId();
   const path = need.kind === "amenity" ? "guest-service" : "arrival-intent";
   const body = JSON.stringify({
     ...need,
+    inquiry,
     callId: call,
     source: "staff_request_v1",
     via,
@@ -56,6 +60,8 @@ export function trackStaffTurn(speech: string, partial = true) {
   const text = cleanPhrase(speech);
   // Do not keep the transcript, name, contact or reservation number in this state.
   const needs = partial ? [] : staffNeeds(text);
+  const inquiry=deskSales && !partial && !needs.some(n=>n.kind==="checkin") ? deskSalesIntent(text) : undefined;
+  if(inquiry && !needs.some(n=>n.kind==="booking"))needs.push({kind:"booking"});
   const receipts = new Map<StaffNeed["kind"], ReturnType<typeof notify>>();
   lastTurn = {
     receipts,
@@ -64,7 +70,7 @@ export function trackStaffTurn(speech: string, partial = true) {
     partial,
     at: Date.now(),
   };
-  for (const need of needs) receipts.set(need.kind, notify(need, "voice", text));
+  for (const need of needs) receipts.set(need.kind, notify(need, "voice", text, need.kind==="booking"?inquiry:undefined));
 }
 export function staffButton(kind: "checkin" | "assistance") {
   void notify({ kind }, "button");

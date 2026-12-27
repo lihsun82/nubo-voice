@@ -57,8 +57,8 @@ let partial="";
 let timer:number|undefined;
 export function recordDeskSuppression(){ report("deskBlocked"); }
 export function recordDeskQuiet(){ report("deskQuiet"); }
-export function recordNuboConnection(pilot?:Entry["pilot"],trigger?:Entry["trigger"]) {
-  startStaffSession();
+export function recordNuboConnection(pilot?:Entry["pilot"],trigger?:Entry["trigger"],desk=false) {
+  startStaffSession(desk);
   window.clearTimeout(timer);partial="";
   last="";lastAt=0;awaitingSpeech=true;
   report("call",pilot,trigger);

@@ -1,5 +1,5 @@
 "use client";
-import { trackStaffTurn, staffTool } from "@/lib/nubo-staff-client";
+import { startStaffSession, trackStaffTurn, staffTool } from "@/lib/nubo-staff-client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DeskGaze } from "@/lib/nubo-desk-gaze";
@@ -183,7 +183,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
       lastSpeaker=""; words="";
     };
     if(guard?.relay)guard.onTransfer=()=>{
-      clearTimeout(flushTimer);flushLastQuestion();handoff.reset();resetLink();
+      clearTimeout(flushTimer);flushLastQuestion();startStaffSession(true);handoff.reset();resetLink();
       setTranscript("");setPhoto(null);languageWords="";languageTime?.reset();
     };
     const pilot = room==="201" && getNuboGuestConfigSnapshot().room?.roomNumber===room &&
@@ -222,7 +222,7 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
           setTiming((firstSound ? "本機問候 " + firstSound + " 毫秒 · " : "") +
             "接通 " + Math.round(performance.now()-started) + " 毫秒");
         recordNuboConnection(pilot ? (roomWake ? "voice" : "button") : undefined,
-          isDesk ? (faceCall ? "face" : "button") : room ? (roomWake ? "voice" : "button") : undefined);
+          isDesk ? (faceCall ? "face" : "button") : room ? (roomWake ? "voice" : "button") : undefined, isDesk);
         setState("connected");
         syncNuboLivePlaybackPhase(false);
       },
