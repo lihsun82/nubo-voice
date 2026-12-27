@@ -1,9 +1,19 @@
+import {Cam221} from "./desk-cam221.ts";
+import {LockedVision} from "./desk-vision22.ts";
+import {DeskContinuity} from "./nubo-desk-continuity.ts";
+import {VisionSpeech} from "./nubo-desk-vision.ts";
 import type {DeskFloor} from "./nubo-desk-turn.ts";
 import { DeskSpeech, preRollMs, type GateStatus } from "./nubo-desk-speech.ts";
 
 // The original microphone track is never attached to RTCPeerConnection in
 // either guarded mode. Only delayed, gated audio leaves the local graph.
 export class DeskMicrophone {
+  camReport?:(note:string)=>void;
+  private cam?:Cam221;
+  private startCam?:()=>void;
+  beginCam(){this.startCam?.();}
+  readonly continuity?:DeskContinuity;
+  onlyContinuation=false;
   readonly speech: DeskSpeech;
   floor?:DeskFloor;
   // Optional local display. Borrowed buffer, valid only during this tick.
@@ -13,7 +23,9 @@ export class DeskMicrophone {
   private status?: GateStatus;
   private notify: (status:GateStatus)=>void;
   private update?:()=>void;
-  constructor(speech:DeskSpeech, notify:(status:GateStatus)=>void) {
+  constructor(speech:DeskSpeech, notify:(status:GateStatus)=>void, protect=false) {
+    if(protect&&speech instanceof VisionSpeech&&speech.tuning.mode==="vision")
+      this.continuity=new DeskContinuity(speech.tuning.sensitivity==="noisy");
     this.speech=speech;
     this.notify=notify;
   }
@@ -22,7 +34,8 @@ export class DeskMicrophone {
 
   hold(down:boolean) {
     if(this.speech.mode==="smart") this.floor?.press(down);
-    if(down) this.resume();
+    this.continuity?.reset();
+    if(down){this.resume();this.beginCam();}
     this.speech.press(down,performance.now());
     this.update?.();
   }
@@ -41,40 +54,76 @@ export class DeskMicrophone {
     const manual=context.createGain();
     manual.gain.value=0;
     const dest=context.createMediaStreamDestination();
+    if(this.camReport && this.speech instanceof LockedVision){
+      const notifyCam=this.camReport;
+      const report=(note:string)=>notifyCam(this.cam?.failed?"":note);
+      const start=()=>{
+        this.startCam=undefined;
+        if(this.context!==context)return;
+        const cam=this.cam=new Cam221(context,input,dest,report);
+        void cam.start();
+      };
+      this.startCam=start;
+      // Fallback only for devices without playback statistics, after a guest press.
+    }
     input.connect(manual).connect(dest);
     input.connect(analyser);
     input.connect(delay).connect(gate).connect(dest);
     let tail=-Infinity,manualEnd=-Infinity;
-    let held=false;
+    let held=false,eyeTail=false;
     const tick=()=>{
       if(this.context!==context) return;
       analyser.getFloatTimeDomainData(samples);
       let power=0;
       for (const x of samples) power+=x*x;
       const rms=Math.sqrt(power/samples.length), now=performance.now();
-      const status=context.state==="running"
+      let status=context.state==="running"
         ? this.speech.sample(rms,now) : "suspended";
       const manualVoice=status==="held" && rms>=.006;
-      const confirmed=this.floor?.sample(status==="passing",
-        manualVoice || (status==="passing" && this.speech.voiceNow(now)),
+      if(this.cam?.failed){
+        this.cam=undefined;this.camReport=undefined;this.continuity?.reset();
+        tail=-Infinity;manualEnd=context.currentTime+preRollMs/1000;
+      }
+      const enrolled=!!this.cam?.guarded;
+      const confirmed=this.floor?.sample(!enrolled && status==="passing",
+        manualVoice || (!enrolled && status==="passing" && this.speech.voiceNow(now)),
         this.speech.canInterrupt(now)) ?? true;
+      const lock=this.speech instanceof LockedVision ? this.speech : undefined;
+      if(lock && this.camReport){
+        const lip=status==="passing" && this.speech.voiceNow(now) &&
+          (lock.evidence==="高" || (!lock.grouped && lock.evidence==="中"));
+        this.cam?.tick(now,status!=="waiting" && status!=="suspended",lock.eyeFresh(now),
+          lock.grouped,lip,status==="held",confirmed && status!=="ambiguous",rms);
+        if(status!=="held" && this.cam?.guarded){
+          status=this.cam.sending?"passing":status==="passing"?"ready":status;
+        }else if(lock.grouped && status==="passing" && !lip)status="ambiguous";
+      }else if(lock) status=lock.fallback(status,samples,context.sampleRate,rms,now,confirmed);
       held=status==="held";
       const t=context.currentTime;
       // Each path expires on the audio clock even if the main thread stalls.
       manual.gain.cancelScheduledValues(t);
       manual.gain.setTargetAtTime(status==="held"?1:0,t,.003);
       if(status==="held") manual.gain.setTargetAtTime(0,t+.13,.004);
+      if (eyeTail && lock && !lock.eyePassing && status!=="passing" && !lock.eyeFresh(now)) tail=-Infinity;
+      if (status==="passing") eyeTail=!!lock?.eyePassing;
       if(!confirmed) tail=-Infinity;
       else if(status==="passing") tail=t+preRollMs/1000+.045;
       else if(status!=="ready") tail=-Infinity;
       // Avoid playing the final syllable twice when the manual path
       // hands back to the delayed lip-gated track.
       if(held) manualEnd=t+preRollMs/1000;
-      const allowed=tail>t && t>=manualEnd;
+      // Never mint a new turn, open while the assistant is speaking, or
+      // extend the original audio tail on the strength of eye tracking.
+      const strong=!lock?.eyePassing&&confirmed&&status==="passing"&&this.speech.canInterrupt(now)&&
+        this.speech.voiceNow(now)&&this.speech instanceof VisionSpeech&&this.speech.evidence==="高";
+      const eligible=confirmed&&(status==="passing"||status==="ready"||status==="unavailable")&&t>=manualEnd;
+      const extra=this.camReport ? false : this.continuity?.sample(samples,context.sampleRate,rms,now,strong,eligible)??false;
+      this.onlyContinuation=extra&&tail<=t;
+      const allowed=!this.cam?.guarded && (tail>t || extra) && t>=manualEnd;
       gate.gain.cancelScheduledValues(t);
       gate.gain.setTargetAtTime(allowed?1:0,t,.003);
-      if(allowed) gate.gain.setTargetAtTime(0,tail,.004);
-      const shown=status==="passing" && !confirmed ? "ready" : status;
+      if(allowed) gate.gain.setTargetAtTime(0,lock && extra ? Math.max(t+.08,tail) : tail,.004);
+      const shown=extra?"passing":status==="passing" && !confirmed ? "ready" : status;
       if(this.onMeter) {
         try {this.onMeter(samples,rms,allowed||held,shown);}
         catch { this.onMeter=undefined; } // a failed display cannot stop a call
@@ -93,6 +142,8 @@ export class DeskMicrophone {
     return dest.stream;
   }
   stop() {
+    this.continuity?.reset();
+    this.startCam=undefined;this.cam?.stop();this.cam=undefined;
     this.floor?.close(); this.floor=undefined;
     this.onMeter=undefined;
     this.stopAudio?.();
