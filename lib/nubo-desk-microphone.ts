@@ -3,7 +3,7 @@ import {LockedVision} from "./desk-vision22.ts";
 import {DeskContinuity} from "./nubo-desk-continuity.ts";
 import {VisionSpeech} from "./nubo-desk-vision.ts";
 import type {DeskFloor} from "./nubo-desk-turn.ts";
-import { DeskSpeech, preRollMs, type GateStatus } from "./nubo-desk-speech.ts";
+import { DeskSpeech, preRollMs, type DeskFace, type GateStatus } from "./nubo-desk-speech.ts";
 
 // The original microphone track is never attached to RTCPeerConnection in
 // either guarded mode. Only delayed, gated audio leaves the local graph.
@@ -14,7 +14,52 @@ export class DeskMicrophone {
   beginCam(){this.startCam?.();}
   readonly continuity?:DeskContinuity;
   onlyContinuation=false;
-  readonly speech: DeskSpeech;
+  speech: DeskSpeech;
+  relay=false;
+  onTransfer?:()=>void;
+  private restart?:()=>void;
+  private peer?:{face:DeskFace;at:number;count:number};
+  private missing=0;
+  private previousFrame=-Infinity;
+  observePair(faces:DeskFace[],t:number,now:number){
+    const fresh=t>this.previousFrame && t<=now+10 && now-t<=500;
+    if(!fresh || t-this.previousFrame>450){this.peer=undefined;this.missing=0;}
+    if(fresh)this.previousFrame=t;
+    if(this.speech instanceof LockedVision)this.speech.pairedTurn=!!this.cam?.guarded;
+    const guest=this.speech.observe(faces,t,now);
+    const same=(a:DeskFace,b:DeskFace)=>Math.hypot(a.cx-b.cx,a.cy-b.cy)<.115 &&
+      Math.abs(Math.log(a.width/b.width))<.45;
+    const peer=this.peer;
+    if(guest){
+      this.missing=0;
+      const other=faces.length===2?faces.find(f=>f!==guest):undefined;
+      if(other && other.width>=.1 && other.height>=.12){
+        this.peer={face:other,at:t,count:peer&&same(peer.face,other)?peer.count+1:1};
+      }else if(!peer || t-peer.at>320 || faces.length>2)this.peer=undefined;
+      return {guest,changed:false,pending:false};
+    }
+    const next=faces[0];
+    if(!fresh || !peer || faces.length!==1 || !same(peer.face,next) ||
+       next.width<.10 || next.height<.12 || !(this.speech instanceof LockedVision)){
+      if(!faces.length || !fresh || (peer && t-peer.at>420))this.peer=undefined;
+      this.missing=0;
+      return {guest:null,changed:false,pending:false};
+    }
+    this.peer={face:next,at:t,count:peer.count+1};
+    if(++this.missing<3 || this.peer.count<4)return {guest:null,changed:false,pending:true};
+    // Only the person observed beside the original guest may take this turn.
+    const replacement=new LockedVision([peer.face],this.speech.tuning.sensitivity);
+    replacement.seedPeer(peer.face);
+    replacement.observe([peer.face],peer.at,now);
+    const chosen=replacement.observe([next],t,now);
+    if(!chosen)return {guest:null,changed:false,pending:false};
+    this.speech.press(false,now);this.floor?.press(false);
+    this.continuity?.reset();this.speech=replacement;
+    this.peer=undefined;this.missing=0;
+    this.restart?.();this.onTransfer?.();
+    this.camReport?.("已換主講者 · 請直接說話");
+    return {guest:chosen,changed:true,pending:false};
+  }
   floor?:DeskFloor;
   // Optional local display. Borrowed buffer, valid only during this tick.
   onMeter?:(wave:Float32Array, rms:number, open:boolean, status:GateStatus)=>void;
@@ -60,7 +105,7 @@ export class DeskMicrophone {
       const start=()=>{
         this.startCam=undefined;
         if(this.context!==context)return;
-        const cam=this.cam=new Cam221(context,input,dest,report);
+        const cam=this.cam=new Cam221(context,input,dest,report,this.relay);
         void cam.start();
       };
       this.startCam=start;
@@ -71,6 +116,16 @@ export class DeskMicrophone {
     input.connect(delay).connect(gate).connect(dest);
     let tail=-Infinity,manualEnd=-Infinity;
     let held=false,eyeTail=false;
+    if(this.relay)this.restart=()=>{
+      const t=context.currentTime;
+      tail=-Infinity;eyeTail=false;manualEnd=t+preRollMs/1000;
+      for(const g of [gate,manual]){g.gain.cancelScheduledValues(t);g.gain.setTargetAtTime(0,t,.003);}
+      this.cam?.stop();this.cam=undefined;this.startCam=undefined;
+      if(this.camReport){
+        const cam=this.cam=new Cam221(context,input,dest,note=>this.camReport?.(this.cam?.failed?"":note),true);
+        void cam.start();
+      }
+    };
     const tick=()=>{
       if(this.context!==context) return;
       analyser.getFloatTimeDomainData(samples);
@@ -81,7 +136,7 @@ export class DeskMicrophone {
         ? this.speech.sample(rms,now) : "suspended";
       const manualVoice=status==="held" && rms>=.006;
       if(this.cam?.failed){
-        this.cam=undefined;this.camReport=undefined;this.continuity?.reset();
+        this.cam=undefined;this.camReport=undefined;this.relay=false;this.continuity?.reset();
         tail=-Infinity;manualEnd=context.currentTime+preRollMs/1000;
       }
       const enrolled=!!this.cam?.guarded;
@@ -91,7 +146,7 @@ export class DeskMicrophone {
       const lock=this.speech instanceof LockedVision ? this.speech : undefined;
       if(lock && this.camReport){
         const lip=status==="passing" && this.speech.voiceNow(now) &&
-          (lock.evidence==="高" || (!lock.grouped && lock.evidence==="中"));
+          (lock.evidence==="高" || ((this.relay || !lock.grouped) && lock.evidence==="中"));
         this.cam?.tick(now,status!=="waiting" && status!=="suspended",lock.eyeFresh(now),
           lock.grouped,lip,status==="held",confirmed && status!=="ambiguous",rms);
         if(status!=="held" && this.cam?.guarded){
@@ -143,7 +198,7 @@ export class DeskMicrophone {
   }
   stop() {
     this.continuity?.reset();
-    this.startCam=undefined;this.cam?.stop();this.cam=undefined;
+    this.restart=undefined;this.startCam=undefined;this.cam?.stop();this.cam=undefined;
     this.floor?.close(); this.floor=undefined;
     this.onMeter=undefined;
     this.stopAudio?.();

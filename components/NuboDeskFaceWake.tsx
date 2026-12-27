@@ -227,13 +227,16 @@ export function NuboDeskFaceWake({ lock22, nextVision, gaze, gate, presence, onS
           if (busyRef.current) {
             const arrival=change.current.observe(faces,data.t,eyes);
             const visible=arrival?[]:faces;
-            const guest = mic.current?.speech.observe(visible,data.t,now);
+            const guard=mic.current;
+            const turn=guard?.relay && !arrival ? guard.observePair(visible,data.t,now) : undefined;
+            const guest=turn ? turn.guest : guard?.speech.observe(visible,data.t,now);
+            if(turn?.changed){presence.transferred(now);gaze?.clear();change.current.reset();}
             if (useLock) {
               gaze?.observe(guest?[guest]:[],data.t,now);
               const speech=mic.current?.speech;
               if (speech instanceof LockedVision) speech.eyes(!!guest && !!eyes?.has(guest),data.t);
             }
-            presence.observe(mic.current ? (guest ? [guest] : []) : visible,now);
+            presence.observe(turn?.pending ? visible : mic.current ? (guest ? [guest] : []) : visible,now);
             mic.current?.continuity?.frame(guest??null,!!guest && data.eyeLocks?.[faces.indexOf(guest)]===true,visible.length,data.t);
             if (mic.current) updateLamp(mic.current, guest?.gap,
               !!guest && data.eyeLocks?.[faces.indexOf(guest)] === true, data.t, now);

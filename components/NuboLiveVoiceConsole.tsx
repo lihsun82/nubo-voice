@@ -119,7 +119,9 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
       : mode==="normal" ? null : new DeskSpeech(mode,faces);
     const guard = speech ? new DeskMicrophone(speech,setMicStatus,!!vision) : null;
     if(isDesk && guard && vision){
-      const cam=new URLSearchParams(window.location.search).get("vision")!=="22";
+      const version=new URLSearchParams(window.location.search).get("vision");
+      const cam=version!=="22";
+      guard.relay=cam && version!=="221";
       setCamNote(cam?"迎賓後載入 · 本機比對，掛斷清除":"");
       if(cam)guard.camReport=note=>{if(mic.current===guard)setCamNote(note);};
     }
@@ -177,6 +179,10 @@ export function NuboLiveVoiceConsole({ room, onBackup, deskFaceAutoWakeEnabled =
     const flushLastQuestion = () => {
       if(lastSpeaker==="guest" && words.trim()) recordNuboQuestion(words);
       lastSpeaker=""; words="";
+    };
+    if(guard?.relay)guard.onTransfer=()=>{
+      clearTimeout(flushTimer);flushLastQuestion();handoff.reset();resetLink();
+      setTranscript("");setPhoto(null);languageWords="";languageTime?.reset();
     };
     const pilot = room==="201" && getNuboGuestConfigSnapshot().room?.roomNumber===room &&
       getNuboGuestConfigSnapshot().roomWakeEnabled && getNuboGuestConfigSnapshot().wake201;

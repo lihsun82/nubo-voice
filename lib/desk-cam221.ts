@@ -25,6 +25,7 @@ export class Cam221 {
   private lastTick=-Infinity;
   private lastBlock=-Infinity;
   private lastSound=-Infinity;
+  private capture=false;
   private accept=false;
   private learn=false;
   private sources=new Set<AudioBufferSourceNode>();
@@ -38,8 +39,10 @@ export class Cam221 {
   private input:MediaStreamAudioSourceNode;
   private dest:MediaStreamAudioDestinationNode;
   private report:(s:string)=>void;
+  private relay:boolean;
   constructor(ctx:AudioContext,input:MediaStreamAudioSourceNode,
-    dest:MediaStreamAudioDestinationNode,report:(s:string)=>void){
+    dest:MediaStreamAudioDestinationNode,report:(s:string)=>void,relay=false){
+    this.relay=relay;
     this.ctx=ctx;this.input=input;this.dest=dest;this.report=report;
   }
   async start(){
@@ -78,7 +81,8 @@ export class Cam221 {
   tick(now:number,visible:boolean,eyes:boolean,group:boolean,lip:boolean,held:boolean,listen:boolean,rms:number){
     if(!this.ready||this.stopped)return;
     if(visible)this.lastSeen=now;
-    if(this.accept && group!==this.wasGroup)this.cancel();
+    if(!this.relay && this.accept && group!==this.wasGroup)this.cancel();
+    if(this.relay && group && !this.wasGroup && now-this.lastLip<270)this.groupLip=this.lastLip;
     this.wasGroup=group;
     if(!visible || group || !listen)this.lastEye=this.lastLip=-Infinity;
     if(visible && eyes && !group && listen)this.lastEye=now;
@@ -96,12 +100,16 @@ export class Cam221 {
     this.lastTick=now;
     const safe=visible && listen && !document.hidden && this.ctx.state==="running";
     const learn=!this.enrolled && safe && tracking && !group && (held || now-this.lastLip<320);
-    const accept=safe && !held && this.guarded && (group ? now-this.groupLip<310 : tracking || now-this.lastLip<310);
+    const linked=group ? now-this.groupLip<310 : tracking || now-this.lastLip<310;
+    // Admission and draining are separate. Losing lip sync stops new audio,
+    // without destroying a verified syllable already travelling to the AI.
+    const accept=safe && !held && this.guarded && (linked || (this.relay && group));
+    this.capture=linked;
     if(!fresh || (this.accept && !accept) || (this.learn && !learn && !this.pending && !this.enrolled)){
       this.cancel();
     }
     this.learn=learn;this.accept=accept;
-    if(!visible && now-this.lastSeen>1200 && (this.enrolled||this.pending)){
+    if(!visible && now-this.lastSeen>(this.relay?2200:1200) && (this.enrolled||this.pending)){
       this.protectedMode=true;this.stop();this.say("追蹤中斷 · 已清除，請按住說話");
     }
   }
@@ -111,6 +119,11 @@ export class Cam221 {
     this.lastBlock=t;
     const training=!this.enrolled && !this.pending && this.learn;
     if(!training && !this.accept)return;
+    if(this.relay && this.wasGroup && !this.blocks.length && t-this.groupLip>65)return;
+    if(this.relay && !training && !this.capture){
+      if(!this.blocks.length)return;
+      b.fill(0);
+    }
     const loud=b.reduce((n,x)=>n+x*x,0)>BLOCK*.008**2;
     if(!loud && !this.blocks.length)return;
     this.blocks.push(b);if(loud)this.spoken++;
