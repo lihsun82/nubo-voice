@@ -1,6 +1,6 @@
 // Sandbox only. One local model, one enrolment and one uplink per call.
 // The capture worklet provides 80 ms mono blocks at 16 kHz.
-type Job={length:number;kind:"enroll"|"verify";pcm:Float32Array;epoch:number;until:number};
+type Job={crowd:boolean;length:number;kind:"enroll"|"verify";pcm:Float32Array;epoch:number;until:number};
 const BLOCK=1280, ENROLL=24, VERIFY=12;
 export const threshold=.46;
 export class Cam221 {
@@ -39,8 +39,13 @@ export class Cam221 {
   private dest:MediaStreamAudioDestinationNode;
   private report:(s:string)=>void;
   private relay:boolean;
+  private mask:boolean;
+  private crowdSample=false;
+  private lastTrusted=-Infinity;
+
   constructor(ctx:AudioContext,input:MediaStreamAudioSourceNode,
-    dest:MediaStreamAudioDestinationNode,report:(s:string)=>void,relay=false){
+    dest:MediaStreamAudioDestinationNode,report:(s:string)=>void,relay=false,mask=false){
+    this.mask=mask;
     this.relay=relay;
     this.ctx=ctx;this.input=input;this.dest=dest;this.report=report;
   }
@@ -67,7 +72,7 @@ export class Cam221 {
   get sending(){return this.sources.size>0;}
   private clearBlocks(){
     for(const b of this.blocks)b.fill(0);
-    this.blocks=[];this.spoken=0;
+    this.blocks=[];this.spoken=0;this.crowdSample=false;
   }
   private cancel(){
     if(this.blocks.length && !this.enrolled && !this.pending)this.say("待建立 · 請單人連續說話");
@@ -93,18 +98,25 @@ export class Cam221 {
     // Use the first pause, with a hard cap for steady background noise.
     if(this.enrolled && !this.protectedMode && !held &&
         (now-this.lastSound>160 || !listen || now-this.activeSince>3000)){
-      this.protectedMode=true;this.say("已建立 · 等待比對");
+      this.protectedMode=true;this.say(this.mask?"聲紋已建立 · 等待比對":"已建立 · 等待比對");
     }
     const fresh=now-this.lastTick<=180;
     this.lastTick=now;
     const safe=visible && listen && !document.hidden && this.ctx.state==="running";
-    const learn=!this.enrolled && safe && tracking && !group && (held || now-this.lastLip<320);
-    const linked=group ? now-this.groupLip<310 : tracking || now-this.lastLip<310;
+    const learn=!this.enrolled && safe && !group && (this.mask
+      ? (held || (tracking && now-this.lastLip<320) || lip)
+      : tracking && (held || now-this.lastLip<320));
+    if(learn)this.lastTrusted=now;
+    // Accumulate short trusted phrases from one uninterrupted visual track.
+    // Never fill gaps with untrusted microphone samples.
+    const retain=this.mask && safe && !group && !this.pending && !this.enrolled && now-this.lastTrusted<3500;
+    if(this.mask && !this.enrolled && !this.pending && this.blocks.length && !retain)this.cancel();
+    const linked=this.mask && this.guarded && visible ? true : group ? now-this.groupLip<310 : tracking || now-this.lastLip<310;
     // Admission and draining are separate. Losing lip sync stops new audio,
     // without destroying a verified syllable already travelling to the AI.
     const accept=safe && !held && this.guarded && (linked || (this.relay && group));
     this.capture=linked;
-    if(!fresh || (this.accept && !accept) || (this.learn && !learn && !this.pending && !this.enrolled)){
+    if(!fresh || (this.accept && !accept) || (!retain && this.learn && !learn && !this.pending && !this.enrolled)){
       this.cancel();
     }
     this.learn=learn;this.accept=accept;
@@ -118,13 +130,14 @@ export class Cam221 {
     this.lastBlock=t;
     const training=!this.enrolled && !this.pending && this.learn;
     if(!training && !this.accept)return;
-    if(this.relay && this.wasGroup && !this.blocks.length && t-this.groupLip>65)return;
+    if(!this.mask && this.relay && this.wasGroup && !this.blocks.length && t-this.groupLip>65)return;
     if(this.relay && !training && !this.capture){
       if(!this.blocks.length)return;
       b.fill(0);
     }
     const loud=b.reduce((n,x)=>n+x*x,0)>BLOCK*.008**2;
     if(!loud && !this.blocks.length)return;
+    this.crowdSample ||= this.wasGroup;
     this.blocks.push(b);if(loud)this.spoken++;
     const n=training?ENROLL:VERIFY;
     if(training && this.blocks.length%6===0)this.say("建立中 "+Math.round(100*this.blocks.length/n)+"%");
@@ -136,12 +149,13 @@ export class Cam221 {
       this.clearBlocks();if(training)this.say("待建立 · 請連續說話");return;
     }
     const pcm=new Float32Array(n*BLOCK);
+    const crowd=this.crowdSample;
     const length=this.blocks.length*BLOCK;
     this.blocks.forEach((x,i)=>pcm.set(x,i*BLOCK));
     this.clearBlocks();
     if(training){this.pending=true;this.say("建立聲紋中");}
     if(this.queue.length>=1){this.cancel();this.say("推論過慢 · 請按住說話");return;}
-    this.queue.push({length,kind:training?"enroll":"verify",pcm,epoch:this.epoch,until:t+1900});
+    this.queue.push({crowd,length,kind:training?"enroll":"verify",pcm,epoch:this.epoch,until:t+1900});
     this.pump();
   }
   private pump(){
@@ -154,7 +168,7 @@ export class Cam221 {
     if(this.stopped)return;
     clearTimeout(this.timer);
     if(d.kind==="ready" && !this.ready){
-      this.ready=true;this.say("待建立 · 單人說話約 3 秒");return;
+      this.ready=true;this.say(this.mask?"待建立 · 單人說話，遮嘴請先按住說話":"待建立 · 單人說話約 3 秒");return;
     }
     const job=this.inflight;
     if(!job || d.kind!==job.kind || !Number.isFinite(d.score) || Math.abs(d.score)>1.001)return this.fail();
@@ -164,7 +178,8 @@ export class Cam221 {
       this.pending=false;this.enrolled=true;this.activeSince=t;this.say("已建立 · 停頓後開始比對");
     }else if(this.accept && job.epoch===this.epoch && t-this.lastTick<130 && !document.hidden &&
       t<=job.until && this.ctx.state==="running"){
-      const ok=d.score>=threshold;
+      const min=this.mask && (job.crowd || this.wasGroup) ? .55 : threshold;
+      const ok=d.score>=min;
       this.say((ok?"通過 ":"攔截 ")+d.score.toFixed(2)+" · "+Math.round(d.ms)+" ms");
       if(ok){
         try{

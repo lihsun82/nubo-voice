@@ -16,6 +16,22 @@ export class DeskMicrophone {
   onlyContinuation=false;
   speech: DeskSpeech;
   relay=false;
+  mask=false;
+  private seenFace=-Infinity;
+  private seenEyes=-Infinity;
+  private seenLip=-Infinity;
+  private lastAudio=-Infinity;
+  private outgoing=-Infinity;
+  private route="";
+  visual(face:boolean,eyes:boolean,t:number){
+    this.seenFace=face?t:-Infinity;
+    this.seenEyes=eyes?t:-Infinity;
+  }
+  signals(t:number){
+    return [(t-this.seenFace<450?"🟢":"🔴")+"臉部",(t-this.seenEyes<450?"🟢":"🔴")+"雙眼",
+      (t-this.seenLip<450?"🟢":"⚪")+"嘴型同步",t-this.lastAudio<400?"有聲音":"安靜",
+      this.cam?.guarded?"聲紋已建立":"聲紋未就緒",t-this.outgoing<280?this.route:"未放行"].join(" · ");
+  }
   onTransfer?:()=>void;
   private restart?:()=>void;
   private peer?:{face:DeskFace;at:number;count:number};
@@ -56,7 +72,7 @@ export class DeskMicrophone {
     this.speech.press(false,now);this.floor?.press(false);
     this.continuity?.reset();this.speech=replacement;
     this.peer=undefined;this.missing=0;
-    this.restart?.();this.onTransfer?.();
+    this.seenLip=this.outgoing=-Infinity;this.restart?.();this.onTransfer?.();
     this.camReport?.("已換主講者 · 請直接說話");
     return {guest:chosen,changed:true,pending:false};
   }
@@ -104,7 +120,7 @@ export class DeskMicrophone {
       const start=()=>{
         this.startCam=undefined;
         if(this.context!==context)return;
-        const cam=this.cam=new Cam221(context,input,dest,report,this.relay);
+        const cam=this.cam=new Cam221(context,input,dest,report,this.relay,this.mask);
         void cam.start();
       };
       this.startCam=start;
@@ -121,7 +137,7 @@ export class DeskMicrophone {
       for(const g of [gate,manual]){g.gain.cancelScheduledValues(t);g.gain.setTargetAtTime(0,t,.003);}
       this.cam?.stop();this.cam=undefined;this.startCam=undefined;
       if(this.camReport){
-        const cam=this.cam=new Cam221(context,input,dest,this.camReport,true);
+        const cam=this.cam=new Cam221(context,input,dest,this.camReport,true,this.mask);
         void cam.start();
       }
     };
@@ -142,8 +158,10 @@ export class DeskMicrophone {
       if(lock && this.camReport){
         const lip=status==="passing" && this.speech.voiceNow(now) &&
           (lock.evidence==="高" || ((this.relay || !lock.grouped) && lock.evidence==="中"));
+        if(lip)this.seenLip=now;
+        if(rms>.008)this.lastAudio=now;
         this.cam?.tick(now,status!=="waiting" && status!=="suspended",lock.eyeFresh(now),
-          lock.grouped,lip,status==="held",confirmed && status!=="ambiguous",rms);
+          lock.grouped,lip,status==="held",confirmed && (status!=="ambiguous" || (this.mask && enrolled)),rms);
         if(status!=="held" && this.cam?.guarded){
           status=this.cam.sending?"passing":status==="passing"?"ready":status;
         }else if(lock.grouped && status==="passing" && !lip)status="ambiguous";
@@ -173,6 +191,10 @@ export class DeskMicrophone {
       gate.gain.cancelScheduledValues(t);
       gate.gain.setTargetAtTime(allowed?1:0,t,.003);
       if(allowed) gate.gain.setTargetAtTime(0,lock && extra ? Math.max(t+.08,tail) : tail,.004);
+      if(this.mask && (allowed || held || this.cam?.sending)){
+        this.outgoing=now;
+        this.route=held?"手動放行":this.cam?.sending?"聲紋放行":"嘴型放行";
+      }
       const shown=extra?"passing":status==="passing" && !confirmed ? "ready" : status;
       if(this.onMeter) {
         try {this.onMeter(samples,rms,allowed||held,shown);}

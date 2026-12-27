@@ -1,5 +1,5 @@
 "use client";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useNuboKioskLanguage } from "@/lib/nubo-kiosk-language";
 import type { DeskMicrophone } from "@/lib/nubo-desk-microphone";
 import type { GateStatus } from "@/lib/nubo-desk-speech";
@@ -37,9 +37,10 @@ export function NuboDeskMicControl({input,status,showLamp=false,camNote}:{camNot
     color:"#102b37",background:open?"#76e4c9":"#f1ddb0",border:"none",borderRadius:24,
     fontSize:15,fontWeight:700,minHeight:44,padding:"8px 18px",cursor:"pointer"};
   const locked=input.speech instanceof LockedVision;
-  return <div data-desk-vision={input.relay?"2.2.2":camNote?"2.2.1":locked ? "2.2" : input.speech.vision ? "2.0" : undefined} data-desk-mic={input.speech.mode} data-desk-status={status}
+  return <div data-desk-vision={input.mask?"2.2.3":input.relay?"2.2.2":camNote?"2.2.1":locked ? "2.2" : input.speech.vision ? "2.0" : undefined} data-desk-mic={input.speech.mode} data-desk-status={status}
     style={{display:"flex",flexWrap:"wrap",gap:10,alignItems:"center",justifyContent:"center",fontSize:15,color:open?"#76e4c9":"#f3eddc"}}>
-    {locked && <small>{camNote?(input.relay?"Vision 2.2.2 · ":"Vision 2.2.1 · CAM++ ")+camNote:"Vision 2.2"}</small>}
+    {locked && <small>{camNote?(input.mask?"2.2.3 · CAM++ ":input.relay?"Vision 2.2.2 · ":"Vision 2.2.1 · CAM++ ")+camNote:"Vision 2.2"}</small>}
+    {input.mask && <Signals input={input}/>}
     {status==="suspended" ? <button type="button" style={style} onClick={()=>input.resume()}>{copy[5]}</button> :
       <>
         {showLamp ? <DeskTrackingLamp input={input} language={language} reserve={copy[1]}
@@ -60,4 +61,14 @@ export function NuboDeskMicControl({input,status,showLamp=false,camNote}:{camNot
         </button>}
       </>}
   </div>;
+}
+
+function Signals({input}:{input:DeskMicrophone}){
+  const [info,setInfo]=useState("");
+  useEffect(()=>{
+    const refresh=()=>setInfo(input.signals(performance.now()));
+    refresh();const id=window.setInterval(refresh,200);
+    return ()=>window.clearInterval(id);
+  },[input]);
+  return <small style={{flexBasis:"100%",textAlign:"center",lineHeight:1.4}}>{info}</small>;
 }
