@@ -36,7 +36,7 @@ import { inventoryPurpose } from "@/lib/nubo-booking-handoff";
 import type { RoomPhotoRequest } from "@/lib/nubo-room-photos";
 import { reportRoomVoiceFailure } from "@/lib/nubo-room-voice-status";
 
-type Props = { trial?:{replyFix?:boolean;mask?:boolean;relay?:boolean;cam?:boolean;lock22?:boolean;audio?:InstantAudio;fast?:boolean;shortCue?:boolean}; room: string | null; onBackup: () => void; deskFaceAutoWakeEnabled?: boolean };
+type Props = { trial?:{assist?:boolean;replyFix?:boolean;mask?:boolean;relay?:boolean;cam?:boolean;lock22?:boolean;audio?:InstantAudio;fast?:boolean;shortCue?:boolean}; room: string | null; onBackup: () => void; deskFaceAutoWakeEnabled?: boolean };
 const actionStyle: React.CSSProperties = {
   position: "fixed", zIndex: 105, bottom: "max(28px,env(safe-area-inset-bottom))",
   left: "50%", transform: "translateX(-50%)", background: "#132b48", color: "#fff",
@@ -146,7 +146,7 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
       : mode==="normal" ? null : new DeskSpeech(mode,faces);
     const guard = speech ? new DeskMicrophone(speech,setMicStatus,isDesk && !!vision) : null;
     if(trial?.cam && isDesk && guard && speech instanceof LockedVision){
-      guard.replyFix=!!trial.replyFix;guard.relay=!!trial.relay;guard.mask=!!trial.mask;
+      guard.assist=!!trial.assist;guard.replyFix=!!trial.replyFix;guard.relay=!!trial.relay;guard.mask=!!trial.mask;
       setCamNote("迎賓後載入");
       guard.camReport=note=>{if(mic.current===guard)setCamNote(note);};
     }
@@ -483,7 +483,7 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
       getRoomPhotoFloor={() => handoff.roomPhotoFloor()}>
     </NuboConciergeKiosk>
     <audio autoPlay hidden ref={audio} />
-    {timing && <output data-nubo-timing style={{ ...actionStyle, pointerEvents: "none", maxWidth:"96vw", padding: "6px 12px", fontSize: 14 }}>
+    {!trial?.assist && timing && <output data-nubo-timing style={{ ...actionStyle, pointerEvents: "none", maxWidth:"96vw", padding: "6px 12px", fontSize: 14 }}>
       {timing}{audioCheck && <><br />{audioCheck}</>}
     </output>}
     {blocked && <button type="button" style={actionStyle} onClick={() => {
