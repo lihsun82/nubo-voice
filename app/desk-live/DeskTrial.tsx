@@ -19,7 +19,7 @@ export default function DeskTrial(){
   const [cam,setCam]=useState(false);
   const [diagnostic,setDiagnostic]=useState("");
   const fast=version!=="B";
-  const invite=useRef("");
+  const [attempt,retry]=useState<{value:string}|null>(null);
   const audio=useRef<InstantAudio|undefined>(undefined);
   useEffect(()=>{
     const v=new URLSearchParams(location.search).get("v");
@@ -34,20 +34,36 @@ export default function DeskTrial(){
     setCam(v==="D" && (mode==="221" || (mode==="222" || (mode==="223" || mode==="224"))));
     setVersion(v==="C"||v==="D"?v:"B");
     let active=true;
-    const token=invite.current ||= location.hash.slice(1);
-    history.replaceState(null,"",location.pathname+location.search);
-    const check=async()=>{
-      const response=await fetch("/api/desk-live",{method:"POST",headers:{"X-Nubo-Trial":"1"},body:token,cache:"no-store",redirect:"error"});
+    const token=(attempt?.value??location.hash).split("#").pop()!.trim();
+    const controller=new AbortController();
+    const timer=window.setTimeout(()=>controller.abort(),15000);
+    const submit=(body:string)=>fetch("/api/desk-live",{method:"POST",headers:{"X-Nubo-Trial":"1"},body,credentials:"same-origin",signal:controller.signal,cache:"no-store",redirect:"error"});
+    const fail=(message:string)=>{
       if(!active)return;
-      if(!response.ok){
-        setNote(response.status===409?"請用無痕視窗開啟原連結，保留本機既有配對。":"連結無效或已到期，請從原始測試連結開啟。");
-        return;
+      setNote(message);setState("invite");
+    };
+    const check=async()=>{
+      let response=await submit(token);
+      if(response.status===401 && token && attempt===null){
+        const existing=await submit("");
+        if(existing.ok)response=existing;
       }
+      if(!active)return;
+      if(response.status===409){setNote("本機已有配對。請用 Chrome 無痕分頁開啟測試連結，保留原配對。");setState("paired");return;}
+      if(!response.ok){
+        fail(response.status===401?(token?"邀請碼不正確或已到期，請重新貼上。":"未收到邀請碼，請貼上邀請碼或完整測試連結。"):
+          "測試站無法驗證（"+response.status+"），請在 Chrome 開啟原始連結。");return;
+      }
+      if(token && !(await submit("")).ok){
+        fail("無法保留測試資格，請用 Chrome 並允許本站 Cookie。");return;
+      }
+      if(!active)return;
+      if(location.hash)history.replaceState(null,"",location.pathname+location.search);
       setNote("");setState("ready");
     };
-    void check().catch(()=>{if(active)setNote("測試站暫時無法連線，請重新開啟原連結。");});
-    return ()=>{active=false;void audio.current?.ctx.close().catch(()=>{});};
-  },[]);
+    void check().catch(()=>fail("驗證連線中斷，請重新貼上邀請碼或重新整理。")).finally(()=>window.clearTimeout(timer));
+    return ()=>{active=false;window.clearTimeout(timer);controller.abort();void audio.current?.ctx.close().catch(()=>{});};
+  },[attempt]);
   useEffect(()=>{
     if(!cam || state!=="ready" || new URLSearchParams(location.search).get("check")!=="cam")return;
     let alive=true;
@@ -98,6 +114,16 @@ export default function DeskTrial(){
       <p>請面向鏡頭，聽到問候後直接提問。待機時在本機偵測人臉，啟動通話後會將通過篩選的語音送至雲端 AI。</p>
       <p style={{color:"#b6c9dc"}}>離開鏡頭 15 秒後自動掛斷。關閉此頁即可結束測試。請勿輸入旅客個資。</p>
       <p role="status" style={{color:"#ffe2aa"}}>{note}</p>
+      {state==="invite"&&<form onSubmit={e=>{
+        e.preventDefault();
+        const field=e.currentTarget.elements.namedItem("invite") as HTMLInputElement;
+        const value=field.value.trim();
+        if(!value)return;
+        setNote("正在驗證邀請碼…");setState("checking");retry({value});
+      }}>
+        <label>測試邀請碼<input name="invite" type="text" required autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="貼上邀請碼或完整測試連結" style={{display:"block",width:"100%",boxSizing:"border-box",padding:12,borderRadius:12,color:"#102b37",background:"#fff",fontSize:16}}/></label>
+        <button type="submit" style={{width:"100%",marginTop:12,padding:14,border:0,borderRadius:15,background:"#8ae6d1",color:"#08283a",fontSize:18}}>驗證邀請碼</button>
+      </form>}
       {state==="ready"&&<button onClick={start} style={{width:"100%",padding:17,border:0,borderRadius:18,background:"#8ae6d1",color:"#08283a",fontSize:19,fontWeight:700}}>啟動櫃檯實測</button>}
     </section>
   </main>;
