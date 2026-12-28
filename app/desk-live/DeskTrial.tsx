@@ -11,6 +11,7 @@ export default function DeskTrial(){
   const [note,setNote]=useState("正在確認測試資格…");
   const [version,setVersion]=useState("B");
   const [lock22,setLock22]=useState(false);
+  const [independent,setIndependent]=useState(false);
   const [assist,setAssist]=useState(false);
   const [replyFix,setReplyFix]=useState(false);
   const [mask,setMask]=useState(false);
@@ -23,8 +24,9 @@ export default function DeskTrial(){
   useEffect(()=>{
     const v=new URLSearchParams(location.search).get("v");
     const requested=new URLSearchParams(location.search).get("vision");
-    setAssist(v==="D" && requested==="225");
-    const mode=requested==="225"?"224":requested;
+    setIndependent(v==="D" && requested==="226");
+    setAssist(v==="D" && (requested==="225" || requested==="226"));
+    const mode=requested==="225" || requested==="226"?"224":requested;
     setReplyFix(v==="D" && mode==="224");
     setMask(v==="D" && (mode==="223" || mode==="224"));
     setRelay(v==="D" && (mode==="222" || (mode==="223" || mode==="224")));
@@ -78,13 +80,14 @@ export default function DeskTrial(){
   }
   if(state==="live")return <main className="shell nubo-guest-shell nubo-concierge-shell">
     <NuboAudioPrimeGuard/><NuboMultilingualRuntime/>
-    <NuboDeskText><NuboLiveVoiceConsole trial={{assist,replyFix,mask,relay,cam,lock22,audio:audio.current,fast,shortCue:version==="D"}} room={null} deskFaceAutoWakeEnabled onBackup={()=>location.reload()} /></NuboDeskText>
+    <NuboDeskText><NuboLiveVoiceConsole trial={{independent,assist,replyFix,mask,relay,cam,lock22,audio:audio.current,fast,shortCue:version==="D"}} room={null} deskFaceAutoWakeEnabled onBackup={()=>location.reload()} /></NuboDeskText>
   </main>;
   return <main style={{minHeight:"100dvh",display:"grid",placeItems:"center",background:"radial-gradient(ellipse at top,#183549,#070d19 68%)",color:"#f3f6fa",padding:24}}>
     <section style={{width:"100%",maxWidth:420,lineHeight:1.75}}>
       <strong style={{color:"#85e3cf",letterSpacing:3}}>NUBO　／　櫃檯測試</strong>
-      <h1 style={{fontSize:29,margin:"18px 0 10px"}}>{assist?"AinuboX1 Vision 2.2.5 · 智慧收音":replyFix?"AinuboX1 Vision 2.2.4 · 遮嘴語音回覆":mask?"AinuboX1 Vision 2.2.3 · 遮嘴續談":relay?"AinuboX1 Vision 2.2.2 · 雙人接話":cam?"AinuboX1 Vision 2.2.1 · WeSpeaker CAM++":lock22?"AinuboX1 Vision 2.2 · 主講者鎖定":"AI 直連迎賓 · 12/24 "+version}</h1>
+      <h1 style={{fontSize:29,margin:"18px 0 10px"}}>{independent?"AinuboX1 Vision 2.2.6 · 獨立追蹤燈號":assist?"AinuboX1 Vision 2.2.5 · 智慧收音":replyFix?"AinuboX1 Vision 2.2.4 · 遮嘴語音回覆":mask?"AinuboX1 Vision 2.2.3 · 遮嘴續談":relay?"AinuboX1 Vision 2.2.2 · 雙人接話":cam?"AinuboX1 Vision 2.2.1 · WeSpeaker CAM++":lock22?"AinuboX1 Vision 2.2 · 主講者鎖定":"AI 直連迎賓 · 12/24 "+version}</h1>
       {diagnostic&&<p>{diagnostic}</p>}
+      {independent&&<p>三燈由左至右為臉部、雙眼、嘴型。綠燈表示追蹤到特徵，收音另行判斷。</p>}
       {assist&&<p><strong>戴口罩，請先點「按住說話」</strong>，說完再放開。未戴口罩可直接說話。請僅與同意測試的同事使用，聲紋在本機比對，掛斷清除。</p>}
       {!assist&&replyFix&&<p><strong>戴口罩，請先點「按住說話」</strong>，持續按住說話約 3 秒後放開。</p>}
       {!assist&&mask&&<p>單人先正常說話，從一開始就戴口罩請按住說話約 3 秒。等「聲紋已建立」後再遮嘴提問。按住說話會直接送出語音，不經聲紋比對。</p>}

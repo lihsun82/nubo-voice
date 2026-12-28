@@ -36,7 +36,7 @@ import { inventoryPurpose } from "@/lib/nubo-booking-handoff";
 import type { RoomPhotoRequest } from "@/lib/nubo-room-photos";
 import { reportRoomVoiceFailure } from "@/lib/nubo-room-voice-status";
 
-type Props = { trial?:{assist?:boolean;replyFix?:boolean;mask?:boolean;relay?:boolean;cam?:boolean;lock22?:boolean;audio?:InstantAudio;fast?:boolean;shortCue?:boolean}; room: string | null; onBackup: () => void; deskFaceAutoWakeEnabled?: boolean };
+type Props = { trial?:{independent?:boolean;assist?:boolean;replyFix?:boolean;mask?:boolean;relay?:boolean;cam?:boolean;lock22?:boolean;audio?:InstantAudio;fast?:boolean;shortCue?:boolean}; room: string | null; onBackup: () => void; deskFaceAutoWakeEnabled?: boolean };
 const actionStyle: React.CSSProperties = {
   position: "fixed", zIndex: 105, bottom: "max(28px,env(safe-area-inset-bottom))",
   left: "50%", transform: "translateX(-50%)", background: "#132b48", color: "#fff",
@@ -146,6 +146,7 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
       : mode==="normal" ? null : new DeskSpeech(mode,faces);
     const guard = speech ? new DeskMicrophone(speech,setMicStatus,isDesk && !!vision) : null;
     if(trial?.cam && isDesk && guard && speech instanceof LockedVision){
+      guard.independent=!!trial.independent;
       guard.assist=!!trial.assist;guard.replyFix=!!trial.replyFix;guard.relay=!!trial.relay;guard.mask=!!trial.mask;
       setCamNote("迎賓後載入");
       guard.camReport=note=>{if(mic.current===guard)setCamNote(note);};

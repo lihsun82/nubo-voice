@@ -8,6 +8,8 @@ export class Cam221 {
   private tap?:AudioWorkletNode;
   private sink?:GainNode;
   private timer?:ReturnType<typeof setTimeout>;
+  private independent:boolean;
+  failed=false;
   private stopped=false;
   private ready=false;
   private enrolled=false;
@@ -44,7 +46,8 @@ export class Cam221 {
   private lastTrusted=-Infinity;
 
   constructor(ctx:AudioContext,input:MediaStreamAudioSourceNode,
-    dest:MediaStreamAudioDestinationNode,report:(s:string)=>void,relay=false,mask=false){
+    dest:MediaStreamAudioDestinationNode,report:(s:string)=>void,relay=false,mask=false,independent=false){
+    this.independent=independent;
     this.mask=mask;
     this.relay=relay;
     this.ctx=ctx;this.input=input;this.dest=dest;this.report=report;
@@ -154,7 +157,7 @@ export class Cam221 {
     this.blocks.forEach((x,i)=>pcm.set(x,i*BLOCK));
     this.clearBlocks();
     if(training){this.pending=true;this.say("建立聲紋中");}
-    if(this.queue.length>=1){this.cancel();this.say("推論過慢 · 請按住說話");return;}
+    if(this.queue.length>=1){if(this.independent){this.fail();return;}this.cancel();this.say("推論過慢 · 請按住說話");return;}
     this.queue.push({crowd,length,kind:training?"enroll":"verify",pcm,epoch:this.epoch,until:t+1900});
     this.pump();
   }
@@ -201,6 +204,7 @@ export class Cam221 {
   }
   private fail(){
     if(this.stopped)return;
+    this.failed=true;
     if(this.enrolled)this.protectedMode=true;
     this.stop();this.say(this.guarded?"失效 · 僅按住說話":"未啟用 · 嘴型或按住說話");
   }
