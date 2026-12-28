@@ -1,3 +1,4 @@
+import {DeskVisualLamps} from "./desk-visual-lamps.ts";
 import {Cam221} from "./desk-cam221.ts";
 import {LockedVision} from "./desk-vision22.ts";
 import {DeskContinuity} from "./nubo-desk-continuity.ts";
@@ -19,7 +20,9 @@ export class DeskMicrophone {
   mask=false;
   replyFix=false;
   assist=false;
-  lamps(t:number){return [this.seenFace,this.seenEyes,this.seenLip].map(at=>t>=at && t-at<450);}
+  independent=false;
+  readonly tracking=new DeskVisualLamps();
+  lamps(t:number){return this.independent?this.tracking.read(t):[this.seenFace,this.seenEyes,this.seenLip].map(at=>t>=at && t-at<450);}
   private seenFace=-Infinity;
   private seenEyes=-Infinity;
   private seenLip=-Infinity;
@@ -75,6 +78,7 @@ export class DeskMicrophone {
     this.speech.press(false,now);this.floor?.press(false);
     this.continuity?.reset();this.speech=replacement;
     this.peer=undefined;this.missing=0;
+    this.tracking.reset();
     this.seenLip=this.outgoing=-Infinity;this.restart?.();this.onTransfer?.();
     this.camReport?.("已換主講者 · 請直接說話");
     return {guest:chosen,changed:true,pending:false};
@@ -157,7 +161,9 @@ export class DeskMicrophone {
       let status=context.state==="running"
         ? this.speech.sample(boost?rms*1.25:rms,now) : "suspended";
       const manualVoice=status==="held" && rms>=.006;
-      if(this.cam?.failed){
+      if(this.independent && this.cam?.failed){
+        this.cam=undefined;this.continuity?.reset();tail=-Infinity;
+      }else if(this.cam?.failed){
         this.cam=undefined;this.camReport=undefined;this.relay=false;this.mask=false;this.continuity?.reset();
         tail=-Infinity;manualEnd=context.currentTime+preRollMs/1000;
       }
@@ -170,13 +176,13 @@ export class DeskMicrophone {
       if(lock && this.camReport){
         const lip=status==="passing" && this.speech.voiceNow(now) &&
           (lock.evidence==="高" || ((this.relay || !lock.grouped) && lock.evidence==="中"));
-        if(lip)this.seenLip=now;
+        if(!this.independent && lip)this.seenLip=now;
         if(rms>.008)this.lastAudio=now;
         this.cam?.tick(now,status!=="waiting" && status!=="suspended",lock.eyeFresh(now),
           lock.grouped,lip,status==="held",(!solo || !this.cam.guarded) && confirmed && (status!=="ambiguous" || (this.mask && enrolled)),rms);
         if(!solo && status!=="held" && this.cam?.guarded){
           status=this.cam.sending?"passing":status==="passing"?"ready":status;
-        }else if(lock.grouped && status==="passing" && !lip)status="ambiguous";
+        }else if(lock.grouped && status==="passing" && (!lip || (this.independent && !this.cam && lock.evidence!=="高")))status="ambiguous";
       }else if(lock) status=lock.fallback(status,samples,context.sampleRate,rms,now,confirmed);
       held=status==="held";
       const t=context.currentTime;
@@ -226,6 +232,7 @@ export class DeskMicrophone {
     return dest.stream;
   }
   stop() {
+    this.tracking.reset();
     this.continuity?.reset();
     this.restart=undefined;this.startCam=undefined;this.cam?.stop();this.cam=undefined;
     this.floor?.close(); this.floor=undefined;

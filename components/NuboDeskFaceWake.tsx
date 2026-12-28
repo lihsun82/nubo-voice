@@ -234,7 +234,8 @@ export function NuboDeskFaceWake({ lock22, nextVision, gaze, gate, presence, onS
             if (useLock) {
               gaze?.observe(guest?[guest]:[],data.t,now);
               const speech=mic.current?.speech;
-              if(guard?.mask)guard.visual(!!guest,!!guest && !!eyes?.has(guest),data.t);
+              if(guard?.independent)guard.tracking.observe(guest,!!guest && !!eyes?.has(guest),data.t,now);
+              else if(guard?.mask)guard.visual(!!guest,!!guest && !!eyes?.has(guest),data.t);
               if (speech instanceof LockedVision) speech.eyes(!!guest && !!eyes?.has(guest),data.t);
             }
             presence.observe(turn?.pending ? visible : mic.current ? (guest ? [guest] : []) : visible,now);
