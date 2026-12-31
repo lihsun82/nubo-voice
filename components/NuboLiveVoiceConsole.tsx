@@ -1,4 +1,6 @@
 "use client";
+import {orderMessage,type DeskOrderMode} from "@/lib/desk-order";
+import {submitDeskOrder} from "@/lib/desk-order-client";
 import { trackStaffTurn, staffTool } from "@/lib/nubo-staff-client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -36,7 +38,7 @@ import { inventoryPurpose } from "@/lib/nubo-booking-handoff";
 import type { RoomPhotoRequest } from "@/lib/nubo-room-photos";
 import { reportRoomVoiceFailure } from "@/lib/nubo-room-voice-status";
 
-type Props = { trial?:{independent?:boolean;assist?:boolean;replyFix?:boolean;mask?:boolean;relay?:boolean;cam?:boolean;lock22?:boolean;audio?:InstantAudio;fast?:boolean;shortCue?:boolean}; room: string | null; onBackup: () => void; deskFaceAutoWakeEnabled?: boolean };
+type Props = { trial?:{orderMode?:DeskOrderMode;independent?:boolean;assist?:boolean;replyFix?:boolean;mask?:boolean;relay?:boolean;cam?:boolean;lock22?:boolean;audio?:InstantAudio;fast?:boolean;shortCue?:boolean}; room: string | null; onBackup: () => void; deskFaceAutoWakeEnabled?: boolean };
 const actionStyle: React.CSSProperties = {
   position: "fixed", zIndex: 105, bottom: "max(28px,env(safe-area-inset-bottom))",
   left: "50%", transform: "translateX(-50%)", background: "#132b48", color: "#fff",
@@ -67,6 +69,8 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
   const [deskGate] = useState(() => new FaceWakeGate());
   const [deskPresence] = useState(() => new DeskCallPresence());
   const isDesk = deskFaceAutoWakeEnabled && room === null;
+  const orderMode=isDesk?trial?.orderMode:undefined;
+  const [orderNote,setOrderNote]=useState("");
   const instant = useRef<InstantAudio | undefined>(undefined);
   const [audioCheck,setAudioCheck] = useState("");
   const paired = isDesk || room !== null;
@@ -202,13 +206,18 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
       ({name,args})=>roomYouTube(name,args));
     const bookingLink = loadGuestBookingLink();
     const recentAlerts = new Map<string, number>();
+    let orderRequest:AbortController|undefined;
+    function cancelOrder(){
+      orderRequest?.abort();
+      orderRequest=undefined;
+      if(orderMode)setOrderNote("");
+    }
 
     function flush() {
       clearTimeout(flushTimer);
       if (stopping) return;
       if (lastSpeaker === "guest" && words.trim()) {
-        handoff.finishGuestSpeech();
-        recordNuboQuestion(words.trim());
+        if(!orderMode){handoff.finishGuestSpeech();recordNuboQuestion(words.trim());}
       } else if (lastSpeaker === "assistant") {
         handoff.endReply();
         if (!playing) handoff.playback(false);
@@ -218,10 +227,11 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
     }
 
     const flushLastQuestion = () => {
-      if(lastSpeaker==="guest" && words.trim()) recordNuboQuestion(words);
+      if(!orderMode && lastSpeaker==="guest" && words.trim()) recordNuboQuestion(words);
       lastSpeaker=""; words="";
     };
     if(guard?.relay)guard.onTransfer=()=>{
+      cancelOrder();
       clearTimeout(flushTimer);flushLastQuestion();handoff.reset();resetLink();
       setTranscript("");setPhoto(null);languageWords="";languageTime?.reset();
     };
@@ -313,14 +323,16 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
         if (speaker !== lastSpeaker || Date.now() - lastDelta > 1600) {
           if (lastSpeaker === "assistant" && speaker === "guest") handoff.interrupt();
           flush();
-          if (speaker === "guest") handoff.guestTurn();
+          if (speaker === "guest") {cancelOrder();handoff.guestTurn();}
           else handoff.playback(true);
         }
         lastDelta = Date.now();
         lastSpeaker = speaker;
         words = (words + delta).slice(-1600);
         setGuestCaption(speaker === "guest");
-        setTranscript(trial && speaker==="assistant" ? words.replace(/努波/g,"NUBO") : words);
+        setTranscript(orderMode && speaker==="guest" ? "正在聆聽…" :
+          orderMode ? words.replace(/努波/g,"NUBO").replace(/[0-9０-９]{3,}/g,"•••") :
+          trial && speaker==="assistant" ? words.replace(/努波/g,"NUBO") : words);
         if (speaker === "guest") {
           if (/[\p{L}\p{N}]/u.test(delta)) heard = true;
           if(room) music.input(delta);
@@ -337,8 +349,7 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
             languageLabel=label+(elapsed===undefined ? " · " : " 判定約 "+elapsed+" 毫秒 · ");
             setTiming(languageLabel+"等待回應");
           }
-          trackStaffTurn(words);
-          handoff.guestTranscript(words);
+          if(!orderMode){trackStaffTurn(words);handoff.guestTranscript(words);}
         } else {
           if(room) music.reply();
           handoff.replyTranscript(delta);
@@ -351,6 +362,28 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
         if (stopping) return { ok: false };
         const { room: current, musicEnabled } = getNuboGuestConfigSnapshot();
         if ((current?.roomNumber ?? null) !== room) return { ok: false, error: "room_changed" };
+        if(orderMode && name==="desk_lookup_source_order"){
+          cancelOrder();handoff.invalidate();resetLink();
+          const controller=orderRequest=new AbortController();
+          const finish=avatar.current?.beginLookup("pms_lookup_reservation");
+          setOrderNote(orderMode==="practice"?"演練核對中":"正在連線查詢");
+          try{
+            const answer=await submitDeskOrder(args,orderMode,controller.signal);
+            if(stopping||controller.signal.aborted||orderRequest!==controller){
+              return {superseded:true,instruction:"Discard the old result and answer only the current guest."};
+            }
+            const speechText=orderMessage(answer);
+            setOrderNote(answer.via==="pms" && answer.asOf
+              ? "PMS 回覆 · "+new Date(answer.asOf).toLocaleTimeString("zh-TW",{timeZone:"Asia/Taipei",hour12:false})+
+                (answer.outcome==="verified"?" · 已核對":" · 請人工核對")
+              : answer.outcome==="verified"?"演練核對成功":answer.outcome==="review"?"演練無法核對":"無法完成核對");
+            return {via:answer.via,outcome:answer.outcome,speechText};
+          }finally{
+            if(orderRequest===controller)orderRequest=undefined;
+            finish?.();
+          }
+        }
+        if(orderMode && ["pms_lookup_reservation","guide_guest_booking"].includes(name))return {ok:false,error:"trial_read_only"};
         const definition = webVoiceTools(current && { ...current, musicEnabled },isDesk).find(tool => tool.name === name);
         if (!definition || definition.parameters.required.some(key => args[key] == null) ||
             Object.keys(args).some(key => !Object.hasOwn(definition.parameters.properties, key))) {
@@ -420,7 +453,7 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
           deskGate.finishGreeting(performance.now(), heard);
           if (faceCall && connected && !heard) recordDeskQuiet();
         }
-        flushLastQuestion();
+        flushLastQuestion();cancelOrder();
         stopping = true;
         setAudioCheck("");
         music.dispose();
@@ -450,7 +483,7 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
     });
     liveCall.current = stop;
     active.current = () => {
-      flushLastQuestion();
+      flushLastQuestion();cancelOrder();
       stopping = true;
       music.dispose();
       avatar.current?.reset();
@@ -483,6 +516,9 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
       blockedBookingUrl={link.blocked ? link.url : undefined} onBookingClick={url => handoff.manual(url)}
       getRoomPhotoFloor={() => handoff.roomPhotoFloor()}>
     </NuboConciergeKiosk>
+    {orderMode&&<output role="status" style={{position:"fixed",zIndex:112,bottom:"max(6px,env(safe-area-inset-bottom))",left:"50%",transform:"translateX(-50%)",fontSize:13,lineHeight:1.35,padding:"4px 10px",pointerEvents:"none",whiteSpace:"nowrap",borderRadius:12,background:"#091a30ed",color:orderMode==="practice"?"#ffda96":"#9feecf"}}>
+      {orderMode==="practice"?"T1 · 虛構訂單演練":"T1 · 來源單號即時查詢"}{orderNote?"　"+orderNote:""}
+    </output>}
     <audio autoPlay hidden ref={audio} />
     {!trial?.assist && timing && <output data-nubo-timing style={{ ...actionStyle, pointerEvents: "none", maxWidth:"96vw", padding: "6px 12px", fontSize: 14 }}>
       {timing}{audioCheck && <><br />{audioCheck}</>}
