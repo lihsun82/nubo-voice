@@ -1,7 +1,8 @@
 import {NextRequest,NextResponse} from "next/server";
 import {origin,sandbox,trialPass} from "@/lib/desk-live-pass";
 import {getGuestDeviceSession} from "@/lib/nubo-admin-auth";
-import {liveOrderQuery,orderBudget} from "@/lib/desk-order-live";
+import {trialRoundTrip,testOrderConnection} from "@/lib/desk-order-probe";
+import {liveOrderQuery,orderBudget,liveOrderConfigured} from "@/lib/desk-order-live";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -22,6 +23,14 @@ export async function POST(req:NextRequest){
     if(Buffer.byteLength(raw)>1024)return invalid();
     input=JSON.parse(raw);
   }catch{return invalid();}
+  if(input && typeof input==="object" && !Array.isArray(input) && Object.keys(input).length===1){
+    if("checkConnection" in input&&input.checkConnection===true)return json(await testOrderConnection(req.signal),200);
+    if("fixture" in input){
+      const practice=await trialRoundTrip(input.fixture,req.signal);
+      return json(practice,practice.via==="practice"?200:practice.outcome==="invalid"?400:503);
+    }
+  }
+  if(!liveOrderConfigured())return json({outcome:"unavailable",via:"none"},503);
   const result=await liveOrderQuery(input,req.signal);
   return json(result,result.outcome==="invalid"?400:result.outcome==="limited"?429:result.via==="pms"?200:503);
 }

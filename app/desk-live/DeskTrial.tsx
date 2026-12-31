@@ -10,6 +10,7 @@ import {prepareInstantAudio,type InstantAudio} from "@/lib/nubo-instant-opening"
 
 export default function DeskTrial(){
   const [orderMode,setOrderMode]=useState<DeskOrderMode|null>(null);
+  const [incomplete,setIncomplete]=useState(false);
   const [state,setState]=useState("checking");
   const [note,setNote]=useState("正在確認測試資格…");
   const [version,setVersion]=useState("B");
@@ -64,6 +65,10 @@ export default function DeskTrial(){
       const info=await response.json();
       if(!active)return;
       if(info.orderMode!=="practice"&&info.orderMode!=="live"){fail("請重新整理測試頁。");return;}
+      if(info.release!=="T2"||!["missing","incomplete","ready"].includes(info.orderConfig)){
+        fail("測試站版本已變更，請重新整理。");return;
+      }
+      setIncomplete(info.orderConfig==="incomplete");
       setOrderMode(info.orderMode);
       if(location.hash)history.replaceState(null,"",location.pathname+location.search);
       setNote("");setState("ready");
@@ -107,10 +112,10 @@ export default function DeskTrial(){
   </main>;
   return <main style={{minHeight:"100dvh",display:"grid",placeItems:"center",background:"radial-gradient(ellipse at top,#183549,#070d19 68%)",color:"#f3f6fa",padding:24}}>
     <section style={{width:"100%",maxWidth:475,lineHeight:1.75}}>
-      <strong style={{color:"#85e3cf",letterSpacing:3}}>NUBO　／　錦新館櫃檯測試 · T1</strong>
+      <strong style={{color:"#85e3cf",letterSpacing:3}}>NUBO　／　錦新館櫃檯測試 · T2</strong>
       <h1 style={{fontSize:29,margin:"18px 0 10px"}}>{independent?"AinuboX1 Vision 2.2.6 · 獨立追蹤燈號":assist?"AinuboX1 Vision 2.2.5 · 智慧收音":replyFix?"AinuboX1 Vision 2.2.4 · 遮嘴語音回覆":mask?"AinuboX1 Vision 2.2.3 · 遮嘴續談":relay?"AinuboX1 Vision 2.2.2 · 雙人接話":cam?"AinuboX1 Vision 2.2.1 · WeSpeaker CAM++":lock22?"AinuboX1 Vision 2.2 · 主講者鎖定":"AI 直連迎賓 · 12/24 "+version}</h1>
-      {state==="ready"&&orderMode&&<DeskOrderTest mode={orderMode}/>}
-      {state==="ready"&&<p style={{fontSize:15}}>語音測試請說「我在 Booking 訂好了，要辦理入住」，等 NUBO 詢問，再提供測試編號和姓氏。語音會送往雲端辨識。</p>}
+      {state==="ready"&&orderMode&&<DeskOrderTest mode={orderMode} incomplete={incomplete}/>}
+      {state==="ready"&&!incomplete&&<p style={{fontSize:15}}>語音測試請說「我在 Booking 訂好了，要辦理入住」。{orderMode==="practice"?"等 NUBO 詢問後，說「訂單編號零零一二三四五六，我姓林」。":"請使用館方核准的測試資料。"}語音會送往雲端辨識。</p>}
       {diagnostic&&<p>{diagnostic}</p>}
       {independent&&<p>三燈由左至右為臉部、雙眼、嘴型。綠燈表示追蹤到特徵，收音另行判斷。</p>}
       {assist&&<p><strong>戴口罩，請先點「按住說話」</strong>，說完再放開。未戴口罩可直接說話。請僅與同意測試的同事使用，聲紋在本機比對，掛斷清除。</p>}
@@ -133,7 +138,7 @@ export default function DeskTrial(){
         <label>測試邀請碼<input name="invite" type="password" required autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="貼上邀請碼或完整測試連結" style={{display:"block",width:"100%",boxSizing:"border-box",padding:12,borderRadius:12,color:"#102b37",background:"#fff",fontSize:16}}/></label>
         <button type="submit" style={{width:"100%",marginTop:12,padding:14,border:0,borderRadius:15,background:"#8ae6d1",color:"#08283a",fontSize:18}}>驗證邀請碼</button>
       </form>}
-      {state==="ready"&&<button onClick={start} style={{width:"100%",padding:17,border:0,borderRadius:18,background:"#8ae6d1",color:"#08283a",fontSize:19,fontWeight:700}}>{orderMode==="practice"?"啟動語音演練":"啟動櫃檯實測"}</button>}
+      {state==="ready"&&!incomplete&&<button onClick={start} style={{width:"100%",padding:17,border:0,borderRadius:18,background:"#8ae6d1",color:"#08283a",fontSize:19,fontWeight:700}}>{orderMode==="practice"?"啟動語音演練":"啟動櫃檯實測"}</button>}
     </section>
   </main>;
 }

@@ -7,11 +7,11 @@ type Settings={NUBO_DESK_ORDER_READ_URL?:string;NUBO_DESK_ORDER_READ_TOKEN?:stri
 function config(env:Settings){
   const token=env.NUBO_DESK_ORDER_READ_TOKEN?.trim();
   const address=env.NUBO_DESK_ORDER_READ_URL?.trim();
-  if(!address||!token||!/^\S{32,512}$/.test(token))return null;
+  if(!address||!token||!/^[A-Za-z0-9._~-]{32,512}$/.test(token))return null;
   try{
     const url=new URL(address);
     if(url.origin!=="https://pms.ainubohub.com"||url.username||url.password||url.search||url.hash||
-       !url.pathname.startsWith("/api/")||url.pathname.includes("%")||!/(?:reservation|source-order|order-lookup)/i.test(url.pathname))return null;
+       !/^\/api\/(?:[a-zA-Z0-9_-]+\/)*(?:[a-zA-Z0-9_-]*-)?(?:reservation|source-order|order-lookup)\/?$/.test(url.pathname))return null;
     return {url:url.toString(),token};
   }catch{return null;}
 }
@@ -19,7 +19,11 @@ function settings():Settings{
   return {NUBO_DESK_ORDER_READ_URL:process.env.NUBO_DESK_ORDER_READ_URL,
           NUBO_DESK_ORDER_READ_TOKEN:process.env.NUBO_DESK_ORDER_READ_TOKEN};
 }
-export function liveOrderConfigured(){return !!config(settings());}
+export function orderConfiguration(env:Settings=settings()):"missing"|"incomplete"|"ready" {
+  if(env.NUBO_DESK_ORDER_READ_URL===undefined&&env.NUBO_DESK_ORDER_READ_TOKEN===undefined)return "missing";
+  return config(env)?"ready":"incomplete";
+}
+export function liveOrderConfigured(){return orderConfiguration()==="ready";}
 
 const unverified=():DeskAnswer=>({outcome:"unavailable",via:"none"});
 function validDate(day:unknown):day is string{
@@ -31,7 +35,7 @@ export function arrivalDate(now:number){
 }
 function object(v:unknown):v is Record<string,unknown>{return !!v && typeof v==="object" && !Array.isArray(v);}
 export function evaluateOrder(raw:unknown,id:string,sentAt:number,now:number):DeskAnswer{
-  if(!object(raw)||raw.propertyId!==hotel || raw.requestId!==id || raw.source!=="live" ||
+  if(now<sentAt||now-sentAt>4000||!object(raw)||raw.propertyId!==hotel || raw.requestId!==id || raw.source!=="live" ||
      raw.matchedBy!=="sourceOrderNo+surname" || typeof raw.asOf!=="string" ||
      !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?(?:Z|[+-]\d\d:\d\d)$/.test(raw.asOf) ||
      !validDate(raw.asOf.slice(0,10)) || !Number.isFinite(Date.parse(raw.asOf)) ||
@@ -39,11 +43,11 @@ export function evaluateOrder(raw:unknown,id:string,sentAt:number,now:number):De
      typeof raw.matched!=="boolean" || typeof raw.matchCount!=="number" ||
      !Number.isSafeInteger(raw.matchCount)||raw.matchCount<0) return unverified();
   const review:DeskAnswer={via:"pms",outcome:"review",asOf:raw.asOf};
-  if(!raw.matched || raw.matchCount!==1) return review;
+  if(!raw.matched || raw.matchCount!==1 || raw.ambiguous===true) return review;
   const row=raw.reservation;
   if(!object(row)||!validDate(row.checkIn)||!validDate(row.checkOut)||row.checkOut<=row.checkIn ||
       typeof row.status!=="string" || typeof row.stayStatus!=="string")return unverified();
-  if(row.status!=="confirmed"||row.stayStatus!=="not_checked_in"||row.checkIn!==arrivalDate(now)) return review;
+  if(row.ambiguous===true||row.status!=="confirmed"||row.stayStatus!=="not_checked_in"||row.checkIn!==arrivalDate(now)) return review;
   return {via:"pms",outcome:"verified",asOf:raw.asOf};
 }
 

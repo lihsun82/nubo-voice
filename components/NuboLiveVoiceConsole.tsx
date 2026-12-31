@@ -383,7 +383,7 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
             finish?.();
           }
         }
-        if(orderMode && ["pms_lookup_reservation","guide_guest_booking"].includes(name))return {ok:false,error:"trial_read_only"};
+        if(orderMode && ["pms_lookup_reservation","guide_guest_booking","research_now","search_nearby","open_mobile_app","travel_plan","get_weather"].includes(name))return {ok:false,error:"trial_read_only"};
         const definition = webVoiceTools(current && { ...current, musicEnabled },isDesk).find(tool => tool.name === name);
         if (!definition || definition.parameters.required.some(key => args[key] == null) ||
             Object.keys(args).some(key => !Object.hasOwn(definition.parameters.properties, key))) {
@@ -517,7 +517,7 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
       getRoomPhotoFloor={() => handoff.roomPhotoFloor()}>
     </NuboConciergeKiosk>
     {orderMode&&<output role="status" style={{position:"fixed",zIndex:112,bottom:"max(6px,env(safe-area-inset-bottom))",left:"50%",transform:"translateX(-50%)",fontSize:13,lineHeight:1.35,padding:"4px 10px",pointerEvents:"none",whiteSpace:"nowrap",borderRadius:12,background:"#091a30ed",color:orderMode==="practice"?"#ffda96":"#9feecf"}}>
-      {orderMode==="practice"?"T1 · 虛構訂單演練":"T1 · 來源單號即時查詢"}{orderNote?"　"+orderNote:""}
+      {orderMode==="practice"?"T2 · 虛構訂單演練":"T2 · 來源單號即時查詢"}{orderNote?"　"+orderNote:""}
     </output>}
     <audio autoPlay hidden ref={audio} />
     {!trial?.assist && timing && <output data-nubo-timing style={{ ...actionStyle, pointerEvents: "none", maxWidth:"96vw", padding: "6px 12px", fontSize: 14 }}>

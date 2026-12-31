@@ -1,10 +1,10 @@
-import {liveOrderConfigured} from "@/lib/desk-order-live";
+import {orderConfiguration} from "@/lib/desk-order-live";
 import {NextRequest,NextResponse} from "next/server";
 import {expiryFor,origin,passName,trialPass,valid,sandbox} from "@/lib/desk-live-pass";
 import {getGuestDeviceSession} from "@/lib/nubo-admin-auth";
 export const runtime="nodejs";
 export async function POST(req:NextRequest){
-  const reply=(status:number)=>NextResponse.json({ok:status===200,...(status===200?{orderMode:liveOrderConfigured()?"live":"practice"}:{})},{status,headers:{"Cache-Control":"private, no-store"}});
+  const reply=(status:number)=>NextResponse.json({ok:status===200,...(status===200?{orderMode:orderConfiguration()==="missing"?"practice":"live",orderConfig:orderConfiguration(),release:"T2"}:{})},{status,headers:{"Cache-Control":"private, no-store"}});
   if(!sandbox() || req.headers.get("origin")!==origin || req.headers.get("x-nubo-trial")!=="1")return reply(403);
   if(await getGuestDeviceSession(req))return reply(409);
   if(Number(req.headers.get("content-length"))>256)return reply(400);

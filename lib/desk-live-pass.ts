@@ -7,14 +7,18 @@ export function sandbox(){
   return process.env.RAILWAY_SERVICE_ID==="a4c92987-dcf5-4bf8-9bf7-4fd26e90f768" &&
     process.env.RAILWAY_ENVIRONMENT_ID==="270ec68e-c228-4998-b520-9afc1bfea2ed";
 }
-const trialInvite=()=>process.env.NUBO_DESK_ORDER_INVITE_SHA256?.trim();
+function trialInvite(value:string) {
+  const dig=createHash("sha256").update(value).digest("hex");
+  return dig===process.env.NUBO_DESK_ORDER_INVITE_SHA256?.trim()||
+    dig===process.env.NUBO_JINXIN_T2_INVITE_SHA256?.trim();
+}
 export const pairExpiry=Date.parse("2027-01-04T00:00:00+08:00");
 export function valid(value:unknown):value is string{
   return sandbox() && typeof value==="string" && value.length===32 &&
     ((Date.now()<expires && createHash("sha256").update(value).digest("hex")==="4f1ad2d89117a8e5c20c8e7c90daaf54d9b1fb10922a2254f9626751650c0f49") ||
-    (Date.now()<pairExpiry && createHash("sha256").update(value).digest("hex")===trialInvite()));
+    (Date.now()<pairExpiry && trialInvite(value)));
 }
-export function expiryFor(value:string){return createHash("sha256").update(value).digest("hex")===trialInvite()?pairExpiry:expires;}
+export function expiryFor(value:string){return trialInvite(value)?pairExpiry:expires;}
 export function trialPass(req:NextRequest){
   const cookie=req.cookies.get(passName)?.value;
   if(!valid(cookie))return null;

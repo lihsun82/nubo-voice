@@ -6,7 +6,7 @@ export type DeskAnswer = { outcome: Outcome; via: "pms" | "practice" | "none"; a
 
 const digits:Record<string,string> = {"零":"0","〇":"0","一":"1","幺":"1","二":"2","兩":"2","三":"3","四":"4","五":"5","六":"6","七":"7","八":"8","九":"9"};
 export function deskFields(input:unknown):DeskFields|null {
-  if (!input || typeof input!=="object" || Array.isArray(input)) return null;
+  if (!input || typeof input!=="object" || Array.isArray(input) || !Object.hasOwn(input,"sourceOrderNo") || !Object.hasOwn(input,"surname")) return null;
   const x=input as Record<string,unknown>;
   if (Object.keys(x).length!==2 || typeof x.sourceOrderNo!=="string" || typeof x.surname!=="string" ||
       x.sourceOrderNo.length>100 || x.surname.length>100 || /[\p{Cc}\p{Cf}]/u.test(x.sourceOrderNo+x.surname)) return null;
@@ -21,10 +21,18 @@ export function deskFields(input:unknown):DeskFields|null {
       surname.length>60) return null;
   return {sourceOrderNo:ref,surname};
 }
-export function practiceOnly(input:unknown):DeskAnswer {
-  const f=deskFields(input);
-  if (!f) return {outcome:"invalid",via:"practice"};
-  return {outcome:f.sourceOrderNo==="00123456" && f.surname==="林" ? "verified":"review",via:"practice"};
+export function practiceCode(fields:DeskFields){
+  if(fields.sourceOrderNo==="00123456"&&fields.surname==="陳")return "surname";
+  if(fields.surname!=="林")return "unmatched";
+  switch(fields.sourceOrderNo){
+    case "00123456":return "valid";
+    case "00123457":return "cancelled";
+    case "00123458":return "duplicate";
+    case "00123459":return "checked";
+    case "00123460":return "tomorrow";
+    case "JX-5432":return "internal";
+    default:return "unmatched";
+  }
 }
 
 export function orderMessage(answer:DeskAnswer):string {
@@ -47,8 +55,8 @@ export const deskOrderTool={
 };
 export function deskOrderInstructions(live:boolean) {
   return `錦新館櫃檯查單測試。只核對訂單，不得執行或承諾入住、收款、製卡、通知、訂房或跳頁。
-${live ? "使用當次 PMS 即時結果。只有 via=pms 且 outcome=verified 才能說已核對訂單。" :
+${live ? "使用當次 PMS 即時結果。只有 via=pms 且 outcome=verified 才能說已核對訂單。連線失敗時告知暫時無法核對，勿使用測試資料替代。" :
 "目前只有虛構訂單演練。開始查單時要先說「這是演練，請只用測試資料」。回答結果也要先說是演練，不可宣稱查過真實 PMS。"}
-只說要入住先問是否已訂房。確認已訂房就請提供訂房平台的完整訂單編號和訂房人姓氏，已提供其中一項只問另一項。不得索取 PIN、證件、全名或電話。未聽清楚請對方重說，不補零、不猜字、不從其他人或先前通話帶入。請勿重述單號與姓名。
+旅客的訂房平台編號就是要核對的來源單號（通路單號），不接受館內主單號、房號、末幾碼或入住 PIN。只說要入住先問是否已訂房。確認已訂房就請提供訂房平台的完整訂單編號和訂房人姓氏，已提供其中一項只問另一項。不得索取 PIN、證件、全名或電話。未聽清楚請對方重說，不補零、不猜字、不從其他人或先前通話帶入。請勿重述單號與姓名。
 兩項齊全即委派 desk_lookup_source_order(sourceOrderNo,surname)，每次更正後重新查詢。不可用空房、其他工具、前次回答或臆測代替。絕對不能將個資傳給搜尋工具。完全依本輪工具 speechText 翻成旅客語言回答。未核對時不可說查無訂單，不透露是哪個欄位不符。已核對也僅引導自助機驗證身分，不得宣稱已辦妥入住。`;
 }
