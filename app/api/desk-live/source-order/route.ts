@@ -1,5 +1,6 @@
 import {NextRequest,NextResponse} from "next/server";
-import {origin,sandbox,trialPass} from "@/lib/desk-live-pass";
+import {origin,sandbox,trialPass,isT2Desk} from "@/lib/desk-live-pass";
+import {workstationReady} from "@/lib/desk-pms-link";
 import {getGuestDeviceSession} from "@/lib/nubo-admin-auth";
 import {trialRoundTrip,testOrderConnection} from "@/lib/desk-order-probe";
 import {liveOrderQuery,orderBudget,liveOrderConfigured} from "@/lib/desk-order-live";
@@ -23,6 +24,7 @@ export async function POST(req:NextRequest){
     if(Buffer.byteLength(raw)>1024)return invalid();
     input=JSON.parse(raw);
   }catch{return invalid();}
+  if(workstationReady()&&!isT2Desk(req))return json({outcome:"expired",via:"none"},403);
   if(input && typeof input==="object" && !Array.isArray(input) && Object.keys(input).length===1){
     if("checkConnection" in input&&input.checkConnection===true)return json(await testOrderConnection(req.signal),200);
     if("fixture" in input){

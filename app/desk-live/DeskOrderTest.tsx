@@ -50,10 +50,10 @@ export default function DeskOrderTest({mode,incomplete}:{mode:DeskOrderMode;inco
       else if(r.status===429)message="測試次數已達上限，請稍後再試。";
       else if(r.ok){
         const data=await r.json();
-        if(data.connection==="missing")message="測試站有回應。尚未設定 PMS 查單網址與唯讀授權，請只使用下方測試單。";
+        if(data.connection==="missing")message="PMS 電腦尚未連線。連線後請重新整理 JJ1 測試頁。";
         if(data.connection==="incomplete")message="查單連線設定不完整，已停止查單。";
         if(data.connection==="responded"&&data.asOf&&Number.isFinite(Date.parse(data.asOf)))
-          message="PMS 已回應測試查詢（"+localTime(data.asOf)+"），實際訂單仍須逐筆核對。";
+          message="PMS 已回應測試查詢（"+localTime(data.asOf)+"）。"+(practice?"請重新整理後再查單。":"請用館方測試單逐筆核對。");
       }
     }catch{/* Show a neutral connection error. */}
     if(pending.current!==controller||controller.signal.aborted)return;
@@ -81,7 +81,7 @@ export default function DeskOrderTest({mode,incomplete}:{mode:DeskOrderMode;inco
     </div>
     <div aria-live="polite" role="status" style={{fontSize:15,color:"#ffd59a"}}>{connection}</div>
     <h2 style={{fontSize:22,lineHeight:1.4,margin:"10px 0 8px"}}>{practice?"測試單演練":"來源單號＋訂房人姓氏"}</h2>
-    {practice?<><p style={{fontSize:15,color:"#d3e5f5",margin:"0 0 10px"}}>僅使用虛構訂單。點選下方案例，再按「核對測試單」。測試站只接收案例代號，不會查詢真實旅客。</p>
+    {practice?<><p style={{fontSize:15,color:"#d3e5f5",margin:"0 0 10px"}}>PMS 電腦連線後請重新整理。現在僅使用虛構訂單。點選下方案例，再按「核對測試單」。測試站只接收案例代號，不會查詢真實旅客。</p>
       <div style={{display:"flex",gap:7,flexWrap:"wrap",marginBottom:14}}>{examples.map(([label,ref,name])=>
         <button style={{...button,fontSize:14,background:"#17364d"}} disabled={waiting} type="button" key={label} onClick={()=>fill(ref,name)}>{label}</button>)}</div></>:
       <p style={{fontSize:15,color:"#d3e5f5",margin:"0 0 12px"}}>{incomplete?"查單功能暫停，請聯絡管理員。":"只用館方核准的測試訂單。輸入完整通路單號，保留前導零。請勿填寫 PIN 或證件資料。"}</p>}

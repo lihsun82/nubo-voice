@@ -19,6 +19,10 @@ export function valid(value:unknown):value is string{
     (Date.now()<pairExpiry && trialInvite(value)));
 }
 export function expiryFor(value:string){return trialInvite(value)?pairExpiry:expires;}
+export function isT2Desk(req:NextRequest){
+  const cookie=req.cookies.get(passName)?.value;
+  return valid(cookie)&&createHash("sha256").update(cookie).digest("hex")===process.env.NUBO_JINXIN_T2_INVITE_SHA256?.trim();
+}
 export function trialPass(req:NextRequest){
   const cookie=req.cookies.get(passName)?.value;
   if(!valid(cookie))return null;

@@ -1,4 +1,5 @@
 // Server-only read adapter. Isolated from the periodic PMS sync.
+import {workstationReady,workstationRead} from "./desk-pms-link.ts";
 import {randomUUID} from "node:crypto";
 import {deskFields,type DeskAnswer} from "./desk-order.ts";
 
@@ -19,7 +20,9 @@ function settings():Settings{
   return {NUBO_DESK_ORDER_READ_URL:process.env.NUBO_DESK_ORDER_READ_URL,
           NUBO_DESK_ORDER_READ_TOKEN:process.env.NUBO_DESK_ORDER_READ_TOKEN};
 }
-export function orderConfiguration(env:Settings=settings()):"missing"|"incomplete"|"ready" {
+export function orderConfiguration(supplied?:Settings):"missing"|"incomplete"|"ready" {
+  if(supplied===undefined&&workstationReady())return "ready";
+  const env=supplied??settings();
   if(env.NUBO_DESK_ORDER_READ_URL===undefined&&env.NUBO_DESK_ORDER_READ_TOKEN===undefined)return "missing";
   return config(env)?"ready":"incomplete";
 }
@@ -68,10 +71,18 @@ async function boundedBody(res:Response){
   return JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes.subarray(0,offset))) as unknown;
 }
 
-export async function liveOrderQuery(input:unknown,signal:AbortSignal,env:Settings=settings(),send:typeof fetch=fetch):Promise<DeskAnswer>{
+export async function liveOrderQuery(input:unknown,signal:AbortSignal,env:Settings|undefined=undefined,send:typeof fetch=fetch):Promise<DeskAnswer>{
   const fields=deskFields(input);
   if(!fields)return {outcome:"invalid",via:"none"};
-  const endpoint=config(env);
+  if(env===undefined&&workstationReady()&&!signal.aborted){
+    const requestId=randomUUID(),sentAt=Date.now();
+    try{
+      const data=await workstationRead({propertyId:hotel,requestId,...fields},signal);
+      if(signal.aborted||!workstationReady())return unverified();
+      return evaluateOrder(data,requestId,sentAt,Date.now());
+    }catch{return unverified();}
+  }
+  const endpoint=config(env??settings());
   if(!endpoint||signal.aborted)return unverified();
   const requestId=randomUUID();
   const sentAt=Date.now();
