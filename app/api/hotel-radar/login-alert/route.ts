@@ -1,3 +1,4 @@
+import { getLineBridgeCredentials } from "@/lib/nubo-line-credential-bridge";
 import { createHash, createPublicKey, verify } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -59,7 +60,7 @@ async function authorized(req: Request, audience: string, revision: string): Pro
 }
 
 // This endpoint accepts no message, token, or recipient in its payload.
-// Destinations are the existing staff bot and the existing single-group LINE relay.
+// Destinations are the existing staff bot and the existing LINE guest-service group.
 export async function GET() {
   return Response.json({ status: "ready" }, { headers: { "Cache-Control": "no-store" } });
 }
@@ -107,27 +108,59 @@ async function telegram(text: string): Promise<string> {
 }
 
 async function line(text: string): Promise<string> {
-  const url = process.env.NUBO_HOTEL_LINE_RELAY_URL?.trim();
-  const secret = process.env.NUBO_HOTEL_LINE_RELAY_SECRET?.trim();
-  if (!url || !secret || digest(url) !== relayDigest) return "configuration";
-  const opts = { redirect: "error", cache: "no-store" } as const;
-  let stage = "unavailable";
+  // Match the staff account and its one configured group. This uses the same
+  // private bridge as guest services, without a second push on an unknown receipt.
+  let auth = await getLineBridgeCredentials();
+  if (!auth) {
+    const url = process.env.NUBO_HOTEL_LINE_RELAY_URL?.trim();
+    if (url && digest(url) === relayDigest) {
+      // Wake the configured bridge publisher only. Do not send via this relay.
+      await fetch(new URL("/health", url), { cache: "no-store", redirect: "error",
+        signal: AbortSignal.timeout(25000) }).catch(() => null);
+      await new Promise(resolve => setTimeout(resolve, 5500));
+      auth = await getLineBridgeCredentials();
+    }
+  }
+  if (!auth) return "missing_bridge";
+  if (auth.targetIds.length !== 1) return "target_count";
+  const id = auth.targetIds[0];
+  if (!/^C[0-9a-f]{32}$/i.test(id)) return "not_group";
+  const base = "https://api.line.me/v2/bot/";
+  const headers = { Authorization: "Bearer " + auth.accessToken, "Content-Type": "application/json" };
+  const opts = { headers, redirect: "error", cache: "no-store" } as const;
+  const lookup = async (path: string) => {
+    const response = await fetch(base + path, { ...opts, signal: AbortSignal.timeout(7500) });
+    if (!response.ok) throw new Error(String(response.status));
+    return response.json();
+  };
+  let stage = "account";
   try {
-    const ready = await fetch(new URL("/health", url), { ...opts, signal: AbortSignal.timeout(55000) });
-    const config = await ready.json();
-    if (!ready.ok || config.ok !== true || config.relayConfigured !== true ||
-        config.lineTokenConfigured !== true || config.guestTargetConfigured !== true)
-      return "configuration";
+    const bot = await lookup("info");
+    if (!bot.userId || digest(String(bot.displayName).normalize("NFKC").replace(/\s+/gu, "")) !== "c7dec71d6b431b6b73be4f751bcca39f1ca7904998bdf3a3ca09550ad8baa32e")
+      return "bot_mismatch";
+    stage = "line_group";
+    const group = await lookup("group/" + id + "/summary");
+    if (!group.groupName?.trim() || group.groupId !== id) return "group_mismatch";
+    stage = "quota";
+    const quota = await lookup("message/quota");
+    if (quota.type === "limited") {
+      const consumption = await lookup("message/quota/consumption");
+      if (!Number.isSafeInteger(quota.value) || !Number.isSafeInteger(consumption.totalUsage) ||
+          consumption.totalUsage < 0) return "quota";
+      if (consumption.totalUsage >= quota.value) return "exhausted";
+    } else if (quota.type !== "none") return "quota";
     if (!text) return "configured";
     stage = "unconfirmed";
-    const response = await fetch(url, { ...opts, method: "POST",
-      headers: { Authorization: "Bearer " + secret, "Content-Type": "application/json" },
-      body: JSON.stringify({ text }), signal: AbortSignal.timeout(20000) });
+    const response = await fetch(base + "message/push", { ...opts, method: "POST",
+      body: JSON.stringify({ to: id, messages: [{ type: "text", text }] }),
+      signal: AbortSignal.timeout(12000) });
+    if (response.status === 429) return "rate_limit";
+    if (!response.ok) return response.status < 500 ? "not_accepted" : stage;
     const data = await response.json();
-    if (response.ok && data.ok === true && data.sent === true && data.channel === "line")
-      return "accepted";
-    return data.ok === false ? "not_accepted" : stage;
-  } catch {
+    return data.sentMessages?.length === 1 && data.sentMessages[0]?.id ? "accepted" : stage;
+  } catch (error) {
+    if (error instanceof Error && error.message === "429") return "rate_limit";
+    if (error instanceof Error && error.message === "401") return "line_auth";
     return stage;
   }
 }
