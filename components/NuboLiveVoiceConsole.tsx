@@ -1,4 +1,6 @@
 "use client";
+import {JJ1Call,enterSCI,type Notice} from "@/lib/jj1-client";
+import {JJ1Offer} from "@/components/JJ1Offer";
 import {orderMessage,type DeskOrderMode} from "@/lib/desk-order";
 import {submitDeskOrder} from "@/lib/desk-order-client";
 import { trackStaffTurn, staffTool } from "@/lib/nubo-staff-client";
@@ -38,7 +40,7 @@ import { inventoryPurpose } from "@/lib/nubo-booking-handoff";
 import type { RoomPhotoRequest } from "@/lib/nubo-room-photos";
 import { reportRoomVoiceFailure } from "@/lib/nubo-room-voice-status";
 
-type Props = { trial?:{orderMode?:DeskOrderMode;independent?:boolean;assist?:boolean;replyFix?:boolean;mask?:boolean;relay?:boolean;cam?:boolean;lock22?:boolean;audio?:InstantAudio;fast?:boolean;shortCue?:boolean}; room: string | null; onBackup: () => void; deskFaceAutoWakeEnabled?: boolean };
+type Props = { trial?:{sci?:boolean;orderMode?:DeskOrderMode;independent?:boolean;assist?:boolean;replyFix?:boolean;mask?:boolean;relay?:boolean;cam?:boolean;lock22?:boolean;audio?:InstantAudio;fast?:boolean;shortCue?:boolean}; room: string | null; onBackup: () => void; deskFaceAutoWakeEnabled?: boolean };
 const actionStyle: React.CSSProperties = {
   position: "fixed", zIndex: 105, bottom: "max(28px,env(safe-area-inset-bottom))",
   left: "50%", transform: "translateX(-50%)", background: "#132b48", color: "#fff",
@@ -70,6 +72,9 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
   const [deskPresence] = useState(() => new DeskCallPresence());
   const isDesk = deskFaceAutoWakeEnabled && room === null;
   const orderMode=isDesk?trial?.orderMode:undefined;
+  const jj1=!!(isDesk && trial?.sci && orderMode==="practice");
+  const currentJJ1=useRef<JJ1Call|null>(null);
+  const [notice,showJJ1]=useState<Notice>({message:""});
   const [orderNote,setOrderNote]=useState("");
   const instant = useRef<InstantAudio | undefined>(undefined);
   const [audioCheck,setAudioCheck] = useState("");
@@ -204,7 +209,13 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
 
     const music=roomMusicTurn(()=>roomHasMusic(room) && !stopping,
       ({name,args})=>roomYouTube(name,args));
-    const bookingLink = loadGuestBookingLink();
+    const bookingLink = jj1?Promise.resolve(null):loadGuestBookingLink();
+    const sci=jj1 ? new JJ1Call(showJJ1,flow=>{
+      if(stopping||document.hidden)return;
+      enterSCI(flow);
+      active.current?.();
+    }):null;
+    currentJJ1.current=sci;
     const recentAlerts = new Map<string, number>();
     let orderRequest:AbortController|undefined;
     function cancelOrder(){
@@ -217,6 +228,7 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
       clearTimeout(flushTimer);
       if (stopping) return;
       if (lastSpeaker === "guest" && words.trim()) {
+        if(sci)void sci.finish(words.trim());
         if(!orderMode){handoff.finishGuestSpeech();recordNuboQuestion(words.trim());}
       } else if (lastSpeaker === "assistant") {
         handoff.endReply();
@@ -231,6 +243,7 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
       lastSpeaker=""; words="";
     };
     if(guard?.relay)guard.onTransfer=()=>{
+      sci?.reset();
       cancelOrder();
       clearTimeout(flushTimer);flushLastQuestion();handoff.reset();resetLink();
       setTranscript("");setPhoto(null);languageWords="";languageTime?.reset();
@@ -323,7 +336,7 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
         if (speaker !== lastSpeaker || Date.now() - lastDelta > 1600) {
           if (lastSpeaker === "assistant" && speaker === "guest") handoff.interrupt();
           flush();
-          if (speaker === "guest") {cancelOrder();handoff.guestTurn();}
+          if (speaker === "guest") {cancelOrder();handoff.guestTurn();sci?.begin();}
           else handoff.playback(true);
         }
         lastDelta = Date.now();
@@ -352,6 +365,7 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
           if(!orderMode){trackStaffTurn(words);handoff.guestTranscript(words);}
         } else {
           if(room) music.reply();
+          sci?.reply(delta);
           handoff.replyTranscript(delta);
           if (!player.paused) handoff.spoken();
         }
@@ -362,6 +376,11 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
         if (stopping) return { ok: false };
         const { room: current, musicEnabled } = getNuboGuestConfigSnapshot();
         if ((current?.roomNumber ?? null) !== room) return { ok: false, error: "room_changed" };
+        if(sci&&name!=="end_voice_call"){
+          if(name!=="desk_lookup_source_order"&&name!=="jj1_quote")return {ok:false,error:"test_only"};
+          const done=avatar.current?.beginLookup("pms_lookup_reservation");
+          try{return await sci.tool(name,args)}finally{done?.()}
+        }
         if(orderMode && name==="desk_lookup_source_order"){
           cancelOrder();handoff.invalidate();resetLink();
           const controller=orderRequest=new AbortController();
@@ -453,7 +472,7 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
           deskGate.finishGreeting(performance.now(), heard);
           if (faceCall && connected && !heard) recordDeskQuiet();
         }
-        flushLastQuestion();cancelOrder();
+        flushLastQuestion();cancelOrder();sci?.reset();if(currentJJ1.current===sci)currentJJ1.current=null;
         stopping = true;
         setAudioCheck("");
         music.dispose();
@@ -483,7 +502,7 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
     });
     liveCall.current = stop;
     active.current = () => {
-      flushLastQuestion();cancelOrder();
+      flushLastQuestion();cancelOrder();sci?.reset();if(currentJJ1.current===sci)currentJJ1.current=null;
       stopping = true;
       music.dispose();
       avatar.current?.reset();
@@ -516,7 +535,8 @@ export function NuboLiveVoiceConsole({ trial,room, onBackup, deskFaceAutoWakeEna
       blockedBookingUrl={link.blocked ? link.url : undefined} onBookingClick={url => handoff.manual(url)}
       getRoomPhotoFloor={() => handoff.roomPhotoFloor()}>
     </NuboConciergeKiosk>
-    {orderMode&&<output role="status" style={{position:"fixed",zIndex:112,bottom:"max(6px,env(safe-area-inset-bottom))",left:"50%",transform:"translateX(-50%)",fontSize:13,lineHeight:1.35,padding:"4px 10px",pointerEvents:"none",whiteSpace:"nowrap",borderRadius:12,background:"#091a30ed",color:orderMode==="practice"?"#ffda96":"#9feecf"}}>
+    {jj1&&<JJ1Offer notice={notice} confirm={()=>void currentJJ1.current?.confirm()} cancel={()=>currentJJ1.current?.reset()} />}
+    {orderMode&&!jj1&&<output role="status" style={{position:"fixed",zIndex:112,bottom:"max(6px,env(safe-area-inset-bottom))",left:"50%",transform:"translateX(-50%)",fontSize:13,lineHeight:1.35,padding:"4px 10px",pointerEvents:"none",whiteSpace:"nowrap",borderRadius:12,background:"#091a30ed",color:orderMode==="practice"?"#ffda96":"#9feecf"}}>
       {orderMode==="practice"?"T2 · 虛構訂單演練":"T2 · 來源單號即時查詢"}{orderNote?"　"+orderNote:""}
     </output>}
     <audio autoPlay hidden ref={audio} />

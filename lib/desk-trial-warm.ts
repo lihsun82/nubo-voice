@@ -45,7 +45,7 @@ export function prepareTrialDesk(ctx:AudioContext,language:NuboKioskLanguage,
     await pc.setLocalDescription(await pc.createOffer());
     await gather(pc,signal);
     const res=await fetch("/api/web-voice",{method:"POST",cache:"no-store",redirect:"error",signal,
-      headers:{"Content-Type":"application/json","X-Nubo-Web-App":"1","X-Nubo-Desk-Trial":"1",
+      headers:{"Content-Type":"application/json","X-Nubo-Web-App":"1","X-Nubo-Desk-Trial":typeof location!=="undefined"&&location.pathname==="/jj1"?"sci3":"1",
         "X-Nubo-Desk-Speaker":"live-v2","X-Nubo-Prepare":shortCue?"desk-d":"desk-c",
         ...(shortCue&&selected?{"X-Nubo-Selected-Language":language}:{})},
       body:JSON.stringify({sdp:pc.localDescription?.sdp,language})});

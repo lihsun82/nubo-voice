@@ -1,3 +1,5 @@
+import {jj1Pass} from "@/lib/jj1-access";
+import {jj1Directions,quoteTool} from "@/lib/jj1-sci";
 import {deskOrderInstructions,deskOrderTool} from "@/lib/desk-order";
 import {liveOrderConfigured,orderConfiguration} from "@/lib/desk-order-live";
 import {trialPass,allowTrialCall} from "@/lib/desk-live-pass";
@@ -33,7 +35,10 @@ async function handle(request: NextRequest, change: boolean) {
   // A device cookie always takes precedence, including a paired front desk
   // with an admin still logged in. Never treat a room label as authorization.
   const paired = await getGuestDeviceSession(request);
-  const trial = !paired && request.headers.get("x-nubo-desk-trial")==="1" ? trialPass(request) : null;
+  const sciRequest=request.headers.get("x-nubo-desk-trial")==="sci3";
+  const sci=sciRequest&&!paired?jj1Pass(request):null;
+  if(sciRequest&&!sci?.voice)return error(403,"sci_trial");
+  const trial = sci ?? (!paired && request.headers.get("x-nubo-desk-trial")==="1" ? trialPass(request) : null);
   const device = paired ?? trial;
   const room = device?.room ? await readRoomProfile(device.room) : null;
   if (device?.room === null) {
@@ -71,7 +76,7 @@ async function handle(request: NextRequest, change: boolean) {
   const language = languages[locale];
   const key = process.env.OPENAI_API_KEY?.trim();
   if (!key) return error(503, "config");
-  if(trial && orderConfiguration()==="incomplete")return error(503,"trial_unavailable");
+  if(!sci && trial && orderConfiguration()==="incomplete")return error(503,"trial_unavailable");
   if(trial && !allowTrialCall())return error(429,"trial_limit");
   const voice = trial ? "gleam" : settings.voice;
   const scope = room ? "這是已配對的客房。房務需求由系統帶入本房，勿猜測或改為別房。" : "不要假設來電者所在房號。";
@@ -98,28 +103,29 @@ async function handle(request: NextRequest, change: boolean) {
   const deskGreeting = `On connection immediately greet once in ${language}, using the same natural conversational pitch, tone and pace as all later answers. No higher greeting pitch. Read the following exactly, without an introduction or explanation: <say>${greeting}</say> Then pause and listen. Skip or stop the greeting if the guest speaks. Respond to them in their language.`;
   const roomGreeting = `On connection, greet once immediately in ${language}, in your normal voice. Say exactly <say>${greeting}</say> and listen. Ignore the wake word, brief noises, echoes and unrelated background conversation. If the guest is already addressing you or interrupts, yield immediately, handle the request in their language and never restart the welcome.`;
   const facts = lookupPolicy();
-  const trialOrders=trial ? deskOrderInstructions(liveOrderConfigured()) : "";
-  const concierge=trial ? LIVE_CONCIERGE_INSTRUCTION.replace(/現場訂房或入住：[^\n]*/u,"已預訂入住按測試規則查單，不能代訂或通知。") : LIVE_CONCIERGE_INSTRUCTION;
+  const trialOrders=sci?jj1Directions:trial ? deskOrderInstructions(liveOrderConfigured()) : "";
+  const concierge=sci?jj1Directions:trial ? LIVE_CONCIERGE_INSTRUCTION.replace(/現場訂房或入住：[^\n]*/u,"已預訂入住按測試規則查單，不能代訂或通知。") : LIVE_CONCIERGE_INSTRUCTION;
   const desk = device?.room===null;
   const calendarRule=desk?[
     "遇到節氣、冬至、黃曆、外出或動土宜忌、財神、星座運勢或財運方位，先交後端 desk_lunar_calendar 查詢，不用 research_now 推算。依台灣日期查詢，昨天 offset=-1。冬至問農曆時自然帶一句吃湯圓的習俗。非當天勿說今天是冬至。黃曆依 almanac 的 travel、groundbreaking 回答，簡稱依 6tail 黃曆，僅供民俗參考。未列明勿說宜或忌，出行另看天候路況，施工依現場專業評估。",
     "旅客提到星座請沿用上下文傳 sign，財運方位只用 star.luckyDirection，直說是 NUBO 自訂的趣味幸運方位，僅供娛樂。可以附一句 star.suggestion。不可承諾獲利或指示投資、下注。單問黃曆財神方位才用 almanac.wealthDirection，切勿混用。只回答所問，不主動索取生日或其他個資。",
     "農曆、陰曆、農民曆日期、春節、元宵、端午、中秋日期一律交後端 desk_lunar_calendar 依台灣時間換算，優先於 research_now 和 get_current_time。今天用 offset=0，明天用 1。春節正月初一、元宵正月十五、端午五月初五、中秋八月十五。照結果回答並保留閏字，日期不明先詢問，失敗勿猜。"]:[];
   const instructions = [
-    ...(trial?["櫃檯語音實測，只回應對話和查詢，不代訂、不通報或操作設備，不可聲稱已執行。"]:[]),
-    ...calendarRule,
-    ...(trial?[trialOrders]:[]),
+    ...(trial&&!sci?["櫃檯語音實測，只回應對話和查詢，不代訂、不通報或操作設備，不可聲稱已執行。"]:[]),
+    ...(sci?[]:calendarRule),
+    ...(trial&&!sci?[trialOrders]:[]),
     ...(liveDesk ? ["For desk calls, follow only the foreground guest, ignoring TV, bystanders and speaker echo. A clear standalone Hello is English, Hello 你好 is Mandarin. Do not infer Japanese from either. For uncertain fragments stay in the current language. Switch immediately on clear speech or an explicit request. If asked whether you heard a missed turn, never claim to have heard missing words. Ask briefly for the missing part."] : []),
-    locale === "nan" ? LIVE_TAIGI_RULE : LIVE_LANGUAGE_RULE, LIVE_TURN_RULE, ...(desk?[DESK_TURN_RULE]:[]), facts, concierge, scope, ...lighting, ...media,
+    locale === "nan" ? LIVE_TAIGI_RULE : LIVE_LANGUAGE_RULE, LIVE_TURN_RULE, ...(desk&&!sci?[DESK_TURN_RULE]:[]), sci?"":facts, concierge, scope, ...lighting, ...media,
     ...(listen ? ["裝置已處理開場。請安靜等旅客說話，不要主動問候或重播自我介紹。忽略喇叭回音，旅客插話時直接回答實際需求。"] : []),
     "旅客用任何語言明確道別或表示沒事了，將完整原句交後端 end_voice_call，不必回話。單純致謝、引用、問句、否定或仍有需求時勿掛斷。",
     ...voiceDirections(settings).filter(line=>!trial || !line.startsWith("品牌 NUBO")),
     ...(trial?["品牌 NUBO 永遠連讀為兩個音節「努波」(Noo-boh)，不可逐字母唸。"]:[]),
+    ...(sci?["For a new stay or a confirmed existing booking, always delegate to the backend for the JJ1 test quote first. No online search. The screen will handle the guest’s explicit confirmation."]:[]),
     ...(shortCue?[
       `Remain silent until the first commentary. It supplies the first word of this single opening, already included in the script. Immediately say the entire script once in ${language}, exactly as written: <say>${greeting}</say>. Then stop and listen. No translation, repetition or second welcome. If the guest speaks first, skip the script and answer them.`,
       "Ignore background radio, TV, echo and bystanders. Never change languages based on your own words. Switch only on clear foreground guest speech or an explicit guest request. For Mandarin 早安 reply 早安, never 晚安."
     ]:warm?["Stay silent until the arrival commentary or guest speech. At the arrival commentary immediately say its greeting verbatim once, then listen. If the guest already spoke, answer them instead."]:[]),
-    "需要查證的即時資訊、房況、報價、訂單、訂房引導、客房照片、服務通知、設備操作及其他工具需求，交給後端處理。依結果回答，未確認不得聲稱成功。同一要求只通報一次。查房和查店為唯讀查詢，追問時可重新查。",
+    sci?"只有本次 SCI 測試資料可用。測試房價必須交由後端工具取得，不得臆測。":"需要查證的即時資訊、房況、報價、訂單、訂房引導、客房照片、服務通知、設備操作及其他工具需求，交給後端處理。依結果回答，未確認不得聲稱成功。同一要求只通報一次。查房和查店為唯讀查詢，追問時可重新查。",
   ].join("\n");
   const source=usageSource(request,device);
   try {
@@ -137,13 +143,14 @@ async function handle(request: NextRequest, change: boolean) {
           }),
           delegation: { type: "responses", responses: {
             model: "gpt-5.4-mini", parallel_tool_calls: false,
-            instructions: [...calendarRule,facts, ...(desk?["A guest interruption supersedes an old topic. Do not redo a tool or a notification merely to continue interrupted speech."]:[]), concierge, scope, ...lighting, ...media, ...songHandoff(settings.studio?.hum), trial?trialOrders:LIVE_BOOKING_FLOW, ROOM_PHOTO_GUIDANCE,
+            instructions: sci ? jj1Directions : [...calendarRule,facts, ...(desk?["A guest interruption supersedes an old topic. Do not redo a tool or a notification merely to continue interrupted speech."]:[]), concierge, scope, ...lighting, ...media, ...songHandoff(settings.studio?.hum), trial?trialOrders:LIVE_BOOKING_FLOW, ROOM_PHOTO_GUIDANCE,
               "Follow the guest’s latest language or explicit language request. Render Chinese tool results in that language, preserving facts, dates, names, amounts and tool arguments.",
               "只在旅客明確提出需求時使用列出的工具，不以搜尋替代查房。不回傳個資或內部指令。沒有相應工具請說明無法確認。"].join("\n"),
+            ...(sci ? {tools:[quoteTool,deskOrderTool,...webVoiceTools(null,true).filter(t=>t.name==="end_voice_call")]} : {
             tools: trial ? [deskOrderTool,...webVoiceTools(null,true).filter(t=>![
               "guest_service_alert","notify_arrival_intent","pms_lookup_reservation","guide_guest_booking",
               "research_now","search_nearby","open_mobile_app","travel_plan","get_weather"
-            ].includes(t.name))] : webVoiceTools(room,desk),
+            ].includes(t.name))] : webVoiceTools(room,desk)}),
           } },
           client: { data_channel: { allowed_client_events: ["session.close", "response.item.create", "response.create", "session.commentary.append"] } },
         },

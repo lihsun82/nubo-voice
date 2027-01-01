@@ -185,7 +185,7 @@ export function startLiveCall(call: LiveCall) {
         try {
           const status=await fetch("/api/web-voice",{
             method:"PATCH",cache:"no-store",redirect:"error",
-            headers:{"Content-Type":"application/json","X-Nubo-Web-App":"1",...(trial?{"X-Nubo-Desk-Trial":"1"}:{})},
+            headers:{"Content-Type":"application/json","X-Nubo-Web-App":"1",...(trial?{"X-Nubo-Desk-Trial":typeof location!=="undefined"&&location.pathname==="/jj1"?"sci3":"1"}:{})},
             body:JSON.stringify({handle:languageHandle,floor:mode,seq}),
             signal:AbortSignal.any([abort.signal,AbortSignal.timeout(3000)]),
           });
@@ -480,7 +480,7 @@ export function startLiveCall(call: LiveCall) {
     if(opening && !call.autoWake) void dial.then(()=>opening?.afterRings(openingMode));
     const response = await fetch("/api/web-voice", {
       method: "POST", cache: "no-store", redirect: "error", signal: abort.signal,
-      headers: { "Content-Type": "application/json", "X-Nubo-Web-App": "1", ...(trial?{"X-Nubo-Desk-Trial":"1"}:{}),
+      headers: { "Content-Type": "application/json", "X-Nubo-Web-App": "1", ...(trial?{"X-Nubo-Desk-Trial":typeof location!=="undefined"&&location.pathname==="/jj1"?"sci3":"1"}:{}),
         ...(call.selectedLanguage ? {"X-Nubo-Selected-Language":language} : {}),
         ...(openingMode!=="cloud" ? {"X-Nubo-Opening":openingMode} : {}),
         ...(deskWelcome ? {"X-Nubo-Desk-Speaker":"live-v2"} : {}),
@@ -512,7 +512,7 @@ export function startLiveCall(call: LiveCall) {
     const response = await fetch("/api/web-voice", {
       method: "PATCH", cache: "no-store", redirect: "error",
       signal: AbortSignal.any([abort.signal, AbortSignal.timeout(4000)]),
-      headers: { "Content-Type": "application/json", "X-Nubo-Web-App": "1", ...(trial?{"X-Nubo-Desk-Trial":"1"}:{}),
+      headers: { "Content-Type": "application/json", "X-Nubo-Web-App": "1", ...(trial?{"X-Nubo-Desk-Trial":typeof location!=="undefined"&&location.pathname==="/jj1"?"sci3":"1"}:{}),
         ...(room ? { "X-Nubo-Voice-Room": room } : {}) },
       body: JSON.stringify({ handle: languageHandle, language: choice }),
     });
