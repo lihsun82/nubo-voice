@@ -8,8 +8,9 @@ import {prepareInstantAudio,type InstantAudio} from "@/lib/nubo-instant-opening"
 import {JJ1Call,requestJJ1,type Notice,message} from "@/lib/jj1-client";
 import {keyName,speechFor} from "@/lib/jj1-sci";
 import {Frame,Summary} from "./frame";
+import StaffCard from "./StaffCard";
 
-type Connected={voice:boolean;voiceReady:boolean};
+type Connected={voice:boolean;voiceReady:boolean;staffEntry?:boolean};
 const examples=["今晚兩個人住一晚，有房嗎？","訂單編號零零一二三四五六，我姓林。","訂單編號零零一二三四五七，我姓林。"];
 export default function JJ1(){
  const [phase,setPhase]=useState<"loading"|"entry"|"ready"|"speech"|"manual"|"permission">("loading");
@@ -86,7 +87,8 @@ export default function JJ1(){
     <span>測試單號 00123456，姓林。核對後說「確認入住」。</span></div>
    {access?.voice?<><p className="jj1-fine">面向鏡頭等候迎賓，戴口罩可按住說話。僅與同意測試者使用，語音會送往雲端辨識，聲紋只在本機暫存。</p>
     <button className="jj1-main" onClick={start}>啟動語音櫃檯　→</button></>:<p className="jj1-fine">{access?.voiceReady?"目前連結限按鍵驗收。":"語音服務尚未就緒，仍可進行按鍵演練。"}</p>}
-   <button className="jj1-secondary" onClick={()=>{setNote("");setPhase("manual")}}>按鍵演練　·　免開鏡頭</button></>}
+   <button className="jj1-secondary" onClick={()=>{setNote("");setPhase("manual")}}>按鍵演練　·　免開鏡頭</button>
+   {access?.staffEntry&&<StaffCard/>}</>}
   {note&&<p className="jj1-warn" role="alert">{note}</p>}
   {phase==="entry"&&<form onSubmit={e=>{
    e.preventDefault();

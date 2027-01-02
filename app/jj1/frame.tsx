@@ -9,7 +9,7 @@ export function Frame({children,stage=0}:{children:React.ReactNode;stage?:number
      <li key={s} className={stage>=i+1?"on":""} aria-current={stage===i+1?"step":undefined}>{i+1}　{s}</li>)}</ol>}
     {children}
    </div>
-   <footer>僅供演練。請勿提供真實個資、證件或卡號。<br/>不佔房、不扣款、不簽發實體房卡。</footer>
+   <footer>T3 入住演練不佔房、不扣款、不發實卡。<br/>請勿輸入真實個資、證件或卡號。</footer>
   </div>
  </main>;
 }

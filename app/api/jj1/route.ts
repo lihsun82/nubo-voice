@@ -33,7 +33,7 @@ export async function POST(req:NextRequest){
    const result=await sci({op:"health"},req.signal);
    if(result.status!==200||!("step" in result.body)||result.body.step!=="online")return json({},503);
    const voiceReady=!!process.env.OPENAI_API_KEY?.trim()&&(await readWebVoice()).settings.enabled;
-   const res=json({sandbox:"SCI-JJ1-T3",voiceReady,voice:(issued?.voice??session?.voice) && voiceReady});
+   const res=json({sandbox:"SCI-JJ1-T3",voiceReady,staffEntry:(issued?.voice??session?.voice)===true,voice:(issued?.voice??session?.voice) && voiceReady});
    if(issued)res.cookies.set(jj1Cookie,issued.value,{httpOnly:true,sameSite:"strict",secure:true,path:"/",expires:new Date(issued.expiresAt)});
    return res;
   }
