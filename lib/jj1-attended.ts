@@ -54,11 +54,14 @@ export function newRelay(){
    const desk=present(v,session);
    if(op.op==="read"&&exact(op,"op ref")){
     if(desk)v.beat=now;
-   }else if(!desk&&op.op==="request"&&exact(op,"attended op ref reserved room single version")&&op.version===v.version&&
+   }else if(!desk&&op.op==="request"&&exact(op,"attended op ref reserved room single version")&&
      op.attended===true&&op.reserved===true&&op.single===true&&typeof op.room==="string"&&/^[1-9][0-9]{2,3}$/.test(op.room)){
+    if(op.version!==v.version)return fail(412);
     if(v.confirmed){if(v.room!==op.room)return fail(409)}
     else{
-      if(!v.choices.includes(op.room)||v.state!=="paired"||now-v.beat>90000||now>=v.until)return fail(409);
+      if(v.state!=="paired"||now>=v.until)return fail(409);
+      if(now-v.beat>90000)return fail(503);
+      if(!v.choices.includes(op.room))return fail(422);
       v.state="requested";v.room=op.room;v.confirmed=now;v.deadline=now+180000;
     }
    }else if(op.op==="stop"&&exact(op,"op ref")&&openState(v.state)){

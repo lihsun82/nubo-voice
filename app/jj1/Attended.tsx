@@ -7,8 +7,8 @@ const labels:Record<string,string>={
 };
 const time=(t:number)=>new Date(t).toLocaleTimeString("zh-TW",{hour12:false,timeZone:"Asia/Taipei"});
 async function exchange(body:object):Promise<View>{
- const res=await fetch("/api/jj1/attended",{method:"POST",credentials:"same-origin",cache:"no-store",redirect:"error",
-  headers:{"content-type":"application/json","x-jj1":"T5"},body:JSON.stringify(body),signal:AbortSignal.timeout(6500)});
+ const res=await fetch("/api/jj1/onsite",{method:"POST",credentials:"same-origin",cache:"no-store",redirect:"error",
+  headers:{"content-type":"application/json","x-jj1":"T52"},body:JSON.stringify(body),signal:AbortSignal.timeout(6500)});
  if(!res.ok)throw Error(String(res.status));
  return res.json();
 }
@@ -16,12 +16,14 @@ export default function Attended({desk}:{desk:boolean}){
  const [view,setView]=useState<View|null>(null),[note,setNote]=useState(""),[busy,setBusy]=useState(false);
  const [code,setCode]=useState(""),[room,setRoom]=useState(""),[held,setHeld]=useState(false),[ready,setReady]=useState(false);
  const [preview,setPreview]=useState(false),[reported,setReported]=useState("");
+ const [problem,setProblem]=useState("");
  const [candidates,setCandidates]=useState("");
  const [lost,setLost]=useState(false),inflight=useRef(false),seq=useRef(0);
- const storage=desk?"jj1-attended-desk-v2":"jj1-attended-tablet-v2";
+ const storage=desk?"jj1-attended-desk-v3":"jj1-attended-tablet-v3";
  const ref=view?.ref,stage=view?.state;
  const version=useRef(0);
  function show(data:View){
+  if(data.state!=="paired"||data.version!==version.current)setProblem("");
   if(data.version!==version.current){
    version.current=data.version;setRoom("");setHeld(false);setReady(false);setPreview(false);
   }
@@ -41,7 +43,7 @@ export default function Attended({desk}:{desk:boolean}){
     }catch(e){
      if(!disposed&&turn===seq.current){
       setNote("連線中斷或配對已失效。請勿重送，先核對原工單。");setLost(true);
-      if(e instanceof Error&&["403","404"].includes(e.message))return;
+      if(e instanceof Error&&["403","404"].includes(e.message)){sessionStorage.removeItem(storage);return}
      }
     }
    }
@@ -52,23 +54,30 @@ export default function Attended({desk}:{desk:boolean}){
  },[ref,stage,storage]);
  async function send(op:string,fields:object={}){
   if(inflight.current)return;
-  inflight.current=true;seq.current++;setBusy(true);setNote("");
+  inflight.current=true;seq.current++;setBusy(true);setNote("");setProblem("");
   try{show(await exchange({op,...(ref?{ref}:{}),...fields}));setCode("")}
   catch(e){
-   if(ref){setLost(true);setNote("尚未確認回應，請勿再次送出。正在查詢原請求。")}
+   if(op==="request"&&e instanceof Error&&["409","412","422","503","403"].includes(e.message)){
+    const why:Record<string,string>={"409":"配對狀態已改變，請先核對目前的進度。","412":"選房版本已更新，請重新核對。","422":"房號不在這次的候選清單，請重新核對。","503":"值守櫃檯已離線，請等候恢復。","403":"JJ1 測試登入已逾時，請重新登入。"};
+    setProblem("本次確認未送達。"+why[e.message]+"（"+e.message+"）");setPreview(false);
+   }else if(ref){setLost(true);setNote("尚未確認回應，請勿再次送出。正在查詢原請求。")}
    else setNote(e instanceof Error&&e.message==="429"?"操作次數過多，請稍候。":"請確認配對碼、櫃檯連線及 JJ1 測試登入仍有效。")
   }finally{inflight.current=false;setBusy(false)}
  }
- const request=()=>send("request",{version:view?.version,room,attended:ready,reserved:held,single:true});
+ const request=()=>{
+  if(!view||view.state!=="paired"||!Number.isSafeInteger(view.version)||!preview||!canSelect)return;
+  void send("request",{version:view.version,room,attended:ready,reserved:held,single:true});
+ };
  const canSelect=!!view?.choices.includes(room)&&!busy&&!lost&&!!view?.online&&held&&ready&&/^[1-9]\d{2,3}$/.test(room);
  const tick={width:22,height:22,minHeight:22,margin:"0 9px 0 0",display:"inline-block",verticalAlign:"middle",accentColor:"#84dccc"};
  return <main className="jj1" data-jj1="T5"><div className="jj1-wrap">
-  <header><div><span className="jj1-moon"/><b>AINUBO</b> HOTELS</div><small>JJ1　實卡 T5.1</small></header>
+  <header><div><span className="jj1-moon"/><b>AINUBO</b> HOTELS</div><small>JJ1　實卡 T5.2</small></header>
   <div className="jj1-panel">
    <p className="jj1-tag">錦新館　／　{desk?"值守櫃檯":"現場員工"}　／　NUBOMoney</p>
    <h1 aria-live="polite">{stage==="paired"&&desk?"已配對，等待選房":stage==="paired"&&preview?"最後確認":stage?labels[stage]:desk?"接收單次演練":"現場配對"}</h1>
    <div className="jj1-tips"><b>{view?.room?view.room+" 房　·　":""}無單實體房卡　·　1 張　·　10 分鐘</b>
     <p>這張卡可以開房門。</p><span>不辦理入住、不扣款，不可用於自助退房。演練後請收回房卡。</span></div>
+   {problem&&<p role="alert" className="jj1-warn">{problem}</p>}
    {!view&&(desk?<><p>只接收一筆現場確認。請保持此頁開啟，並核對已登入本館 PMS。</p>
     <label>已核對的候選空房（用空格分隔）<input value={candidates} onChange={e=>setCandidates(e.target.value)} autoComplete="off"/></label>
     <button className="jj1-main" disabled={busy||!candidates.trim()} onClick={()=>send("listen",{choices:candidates.trim().split(/[,，、\s]+/)})}>開啟本次接收</button></>:
