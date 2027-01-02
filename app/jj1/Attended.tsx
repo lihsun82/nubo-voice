@@ -1,6 +1,6 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
-type View={ref:string;state:string;room?:string;until:number;code?:string;online:boolean;deadline?:number;confirmed?:number;start?:string;end?:string};
+type View={version:number;choices:string[];ref:string;state:string;room?:string;until:number;code?:string;online:boolean;deadline?:number;confirmed?:number;start?:string;end?:string};
 const labels:Record<string,string>={
  waiting:"等待 JJ1 配對",paired:"現場選房",requested:"已收到現場確認",reviewing:"正在核對 PMS 房況",
  submitted:"已送出一張工單",taken:"已確認取卡",stopped:"本次已停止",expired:"本次已逾時",uncertain:"請現場核對原工單"
@@ -16,10 +16,15 @@ export default function Attended({desk}:{desk:boolean}){
  const [view,setView]=useState<View|null>(null),[note,setNote]=useState(""),[busy,setBusy]=useState(false);
  const [code,setCode]=useState(""),[room,setRoom]=useState(""),[held,setHeld]=useState(false),[ready,setReady]=useState(false);
  const [preview,setPreview]=useState(false),[reported,setReported]=useState("");
+ const [candidates,setCandidates]=useState("");
  const [lost,setLost]=useState(false),inflight=useRef(false),seq=useRef(0);
- const storage=desk?"jj1-attended-desk":"jj1-attended-tablet";
+ const storage=desk?"jj1-attended-desk-v2":"jj1-attended-tablet-v2";
  const ref=view?.ref,stage=view?.state;
+ const version=useRef(0);
  function show(data:View){
+  if(data.version!==version.current){
+   version.current=data.version;setRoom("");setHeld(false);setReady(false);setPreview(false);
+  }
   sessionStorage.setItem(storage,data.ref);
   setView(data);setNote("");setLost(false);
  }
@@ -54,18 +59,19 @@ export default function Attended({desk}:{desk:boolean}){
    else setNote(e instanceof Error&&e.message==="429"?"操作次數過多，請稍候。":"請確認配對碼、櫃檯連線及 JJ1 測試登入仍有效。")
   }finally{inflight.current=false;setBusy(false)}
  }
- const request=()=>send("request",{room,attended:ready,reserved:held,single:true});
- const canSelect=!busy&&!lost&&!!view?.online&&held&&ready&&/^[1-9]\d{2,3}$/.test(room);
+ const request=()=>send("request",{version:view?.version,room,attended:ready,reserved:held,single:true});
+ const canSelect=!!view?.choices.includes(room)&&!busy&&!lost&&!!view?.online&&held&&ready&&/^[1-9]\d{2,3}$/.test(room);
  const tick={width:22,height:22,minHeight:22,margin:"0 9px 0 0",display:"inline-block",verticalAlign:"middle",accentColor:"#84dccc"};
  return <main className="jj1" data-jj1="T5"><div className="jj1-wrap">
-  <header><div><span className="jj1-moon"/><b>AINUBO</b> HOTELS</div><small>JJ1　實卡 T5</small></header>
+  <header><div><span className="jj1-moon"/><b>AINUBO</b> HOTELS</div><small>JJ1　實卡 T5.1</small></header>
   <div className="jj1-panel">
    <p className="jj1-tag">錦新館　／　{desk?"值守櫃檯":"現場員工"}　／　NUBOMoney</p>
    <h1 aria-live="polite">{stage==="paired"&&desk?"已配對，等待選房":stage==="paired"&&preview?"最後確認":stage?labels[stage]:desk?"接收單次演練":"現場配對"}</h1>
    <div className="jj1-tips"><b>{view?.room?view.room+" 房　·　":""}無單實體房卡　·　1 張　·　10 分鐘</b>
     <p>這張卡可以開房門。</p><span>不辦理入住、不扣款，不可用於自助退房。演練後請收回房卡。</span></div>
    {!view&&(desk?<><p>只接收一筆現場確認。請保持此頁開啟，並核對已登入本館 PMS。</p>
-    <button className="jj1-main" disabled={busy} onClick={()=>send("listen")}>開啟本次接收</button></>:
+    <label>已核對的候選空房（用空格分隔）<input value={candidates} onChange={e=>setCandidates(e.target.value)} autoComplete="off"/></label>
+    <button className="jj1-main" disabled={busy||!candidates.trim()} onClick={()=>send("listen",{choices:candidates.trim().split(/[,，、\s]+/)})}>開啟本次接收</button></>:
     <form onSubmit={e=>{e.preventDefault();void send("pair",{code})}}>
      <label>本次配對碼<input autoComplete="off" inputMode="numeric" value={code} maxLength={12} placeholder="12 位數字" onChange={e=>setCode(e.target.value.replace(/\D/g,"").slice(0,12))}/></label>
      <button className="jj1-main" disabled={busy||code.length!==12}>配對並選房</button></form>)}
@@ -73,8 +79,12 @@ export default function Attended({desk}:{desk:boolean}){
    {view&&["waiting","paired"].includes(view.state)&&<p className="jj1-fine">配對與選房至 {time(view.until)}（台灣時間）</p>}
    {!desk&&view?.state==="paired"&&<>
     {!view.online&&<p className="jj1-warn">值守櫃檯離線，無法送出。</p>}
-    {!preview?<><label>指定測試房號<input value={room} autoComplete="off" inputMode="numeric" placeholder="輸入現場保留的空房房號" maxLength={4}
-     onChange={e=>{setRoom(e.target.value.replace(/\D/g,"").slice(0,4));setHeld(false);setReady(false)}}/></label>
+    {view.version>1&&<p className="jj1-warn">上一間房況不符，未送出工單。請重新選房並確認。</p>}
+    {!preview?<><p>請從剛核對的空房中，選擇你已保留的測試房。送單前會再核對一次。</p>
+     <div role="group" aria-label="候選房號" style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(96px,1fr))",gap:9}}>
+      {view.choices.map(n=><button key={n} aria-pressed={room===n} style={room===n?{background:"#a2ebd5",color:"#112638"}:{}}
+        onClick={()=>{setRoom(n);setHeld(false);setReady(false)}}>{n} 房</button>)}
+     </div>
      <p><label><input type="checkbox" checked={held} style={tick} onChange={e=>setHeld(e.target.checked)}/>我有製卡授權，已確認這間房無住客，並保留至演練結束和房卡失效，不會派給旅客。</label></p>
      <p><label><input type="checkbox" checked={ready} style={tick} onChange={e=>setReady(e.target.checked)}/>我在 NUBOMoney 前，卡道及取卡口已清空、沒有人在操作，我會親自收卡。</label></p>
      <button className="jj1-main" disabled={!canSelect} onClick={()=>setPreview(true)}>核對房號及效期</button></>:
@@ -93,6 +103,7 @@ export default function Attended({desk}:{desk:boolean}){
     <p>完成既有 PMS 操作後，依真實工單回報。以下按鈕只更新進度。</p>
     <label>PMS 工單起始時間<input type="datetime-local" value={reported} onChange={e=>setReported(e.target.value)}/></label>
     <button disabled={busy||lost||!reported} onClick={()=>send("submit",{start:reported})}>回報 PMS 已接受</button>
+    <button disabled={busy||lost} onClick={()=>send("unavailable",{version:view?.version})}>房況不符且未送單，退回 JJ1 重選</button>
     <button disabled={busy||lost} onClick={()=>send("reject")}>未送單，停止演練</button>
    </>}
    {desk&&stage==="submitted"&&<button disabled={busy||lost} onClick={()=>send("taken")}>回報已核實取卡</button>}
